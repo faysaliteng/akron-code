@@ -2,6 +2,7 @@
 // asks, and then finishes it itself: without this mark it took the reload for a closed window and closed the window.
 export function reloadPage(w = window) {
   w.__akronReloadAt = Date.now();
+  if (w.__akronLeaving && w.__akronLeaving.stops(true)) return; // Rust version: its web view does not hold the load back by itself; the editor asks
   w.location.reload();
 }
 

@@ -812,7 +812,9 @@ ipcMain.handle('autobot:netPolicySet', async (e, patch) => {
     const ic = require('../ipc-confirm');
     const loose = ic.featureLoosenings(store.getFeatures(), next);
     if (loose.length && !(await ic.confirm(e, { lines: loose }))) return { ...np.list(), declined: true };
-    store.setFeatures(next);
+    // Every window learns of it, the asking one too: each keeps a copy of all switches and sends it whole with its next change,
+    // so an old copy would turn Local-only off again (seen on 27 December 2026).
+    const features = store.setFeatures(next); broadcastToOthers(null, { type: 'features', features });
   }
   return np.list();
 });

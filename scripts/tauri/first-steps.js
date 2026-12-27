@@ -104,9 +104,11 @@ async function run(bin, which, shots) {
         await app.until(`document.body.innerText.includes(${JSON.stringify(ANSWER)})`, { ms: 40000, what: 'the answer on the page' }); return `${ai.asked.length} requests`;
       });
       await sleep(200); // sooner than the page's own save to the library (1.5 s): the next start has to make up for it
+      await app.page("localStorage.setItem('akron.test.last', 'six'); true"); // the very last thing it keeps
       await step(app, 'the app quits by itself', async () => { if (!await app.quit()) throw new Error('it had to be ended'); });
       app = await launch({ ...how, bin, asPerson: true, home });
       await step(app, 'after a new start all chats are there', async () => { await app.until(chat, { ms: 30000 }); await opens(garden, sun); await opens(bangla, thanks); await opens(had.pageChat, 'All right.'); });
+      await step(app, 'what the page kept in its last moment is there', async () => { const v = await app.page("localStorage.getItem('akron.test.last')"); if (v !== 'six') throw new Error(`it is ${v}`); });
       await step(app, 'the search finds the new chat, and it opens with question and answer', async () => {
         await finds('marmalade', 'marmalade');
         let n = []; for (let i = 0; i < 50 && n.length !== 4; i++) { if (i) await sleep(100); n = await app.node("return require('app/electron/session-db.js').listConversations().then((l) => (l.conversations || l.items || l).map((c) => c.title))"); }
@@ -145,6 +147,24 @@ async function run(bin, which, shots) {
         const places = () => [project, app.home, path.join(app.home, 'Akron Bot')].map((d) => path.join(d, 'typed.txt')).find((f) => fs.existsSync(f) && fs.readFileSync(f, 'utf8').trim() === '42-typed');
         const until = Date.now() + 10000; while (Date.now() < until && !places()) await sleep(150);
         if (!places()) throw new Error('the command left no trace'); return `ran in ${path.basename(path.dirname(places()))}`;
+      });
+      const asks = async () => { const texts = []; const until = Date.now() + 10000; while (texts.length < 2 && Date.now() < until) { texts.push(...(await app.held()).filter((h) => h.op === 'dialog.message').map((h) => JSON.stringify(h.a))); await sleep(150); } return texts; };
+      await step(app, 'a file that is not saved holds the window and the whole app back, and nothing is lost', async () => {
+        await app.held(); await app.answer('dialog.message', { response: 0, checkboxChecked: false });
+        await app.page("(() => { const i = document.querySelector('.monaco-editor textarea.inputarea, .monaco-editor .native-edit-context, .cm-content'); i.focus(); return __t.type(i, 'let c = 4; '); })()"); await sleep(400);
+        for (const how of ["electron.BrowserWindow.getAllWindows()[0].close()", 'electron.app.quit()']) {
+          await app.node(`${how}; return 1`); const t = await asks();
+          if (t.length !== 2 || !/Save changes to hello\.js before closing/.test(t[0]) || !/Unsaved changes to hello\.js will be lost/.test(t[1])) throw new Error(`${how}: asked ${t.length} times: ${t.join(' ').slice(0, 300)}`);
+          await sleep(500); if (!(await app.windows()).length) throw new Error(`${how}: the window is gone`);
+          if (!await app.page("[...document.querySelectorAll('.view-lines,.cm-content,textarea')].some((e) => (e.innerText || e.value || '').replace(/\\u00a0/g, ' ').includes('let c = 4;'))")) throw new Error(`${how}: the text is gone`);
+        }
+        if (fs.readFileSync(path.join(project, 'hello.js'), 'utf8').includes('let c = 4;')) throw new Error('it was saved without a yes');
+      });
+      await step(app, 'with a yes it is saved, and then the window closes', async () => {
+        await app.held(); await app.answer('dialog.message', { response: 1, checkboxChecked: false });
+        await app.node('electron.BrowserWindow.getAllWindows()[0].close(); return 1');
+        const until = Date.now() + 12000; let left = 1; while (left && Date.now() < until) { await sleep(200); left = await Promise.race([app.windows().then((w) => w.length, () => 0), sleep(3000).then(() => 0)]); }
+        const now = fs.readFileSync(path.join(project, 'hello.js'), 'utf8'); if (!now.includes('let c = 4;')) throw new Error(`the file is ${JSON.stringify(now)}`); if (left) throw new Error('the window is still there');
       });
     }
   } finally { await app.quit(); if (ai) ai.close(); if (home) { require('./drive').endHosts(home); await sleep(300); } if (home) fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }

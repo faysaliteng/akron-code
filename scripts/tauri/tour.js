@@ -71,7 +71,7 @@ rl.on('line', (l) => { let m; try { m = JSON.parse(l); } catch (_) { return; } i
 
 async function tour(bin, { only = '', show = false, atoms = false, clis = null } = {}) {
   const ai = await madeUpAi(); const relay = await require('./made-up-relay').madeUpRelay(); let bad = 0; let good = 0;
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-drive-'))); const tools = path.join(home, 'made-up-tools'); fs.mkdirSync(tools); if (clis) for (const c of clis) require('./tour-clis').wrapped(tools, c); else madeUpAgent(tools);
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-drive-'))); const tools = path.join(home, 'made-up-tools'); fs.mkdirSync(tools); if (clis) for (const c of clis.filter((e) => e.bin)) require('./tour-clis').wrapped(tools, c); else madeUpAgent(tools);
   const PATH = `${tools}${path.delimiter}${win ? process.env.PATH || process.env.Path : '/usr/bin:/bin:/usr/sbin:/sbin'}`;
   // What the Electron version left in the store of its browser pane: somebody was signed in to the page that this walk serves.
   const old = require('../../test/helpers/old-cookies'); try { old.store(path.join(home, 'userdata'), 'autobot', [{ host: '127.0.0.1', name: 'login', ...(win ? { plain: 'alice' } : { sealed: old.sealed('127.0.0.1', 'alice') }), secure: false }]); } catch (e) { console.log(`     no made-up cookies: ${e.message}`); }
@@ -105,7 +105,7 @@ async function tour(bin, { only = '', show = false, atoms = false, clis = null }
       if (only && !only.toLowerCase().split(',').some((o) => feature.toLowerCase().includes(o))) continue;
       for (const [name, fn] of checks) {
         const t = Date.now();
-        try { const note = await fn(); good += 1; console.log(`ok   ${feature}: ${name} (${Date.now() - t} ms)${note ? ` ${String(typeof note === 'string' ? note : J(note)).slice(0, 200)}` : ''}`); } catch (e) { bad += 1; if (process.env.AKRON_LOOK) console.log(`     the page shows: ${await app.page('document.documentElement.lang + " " + document.body.innerText.slice(-600)').catch((x) => x.message)}`); console.log(`FAIL ${feature}: ${name} (${Date.now() - t} ms) ${String((e && e.message) || e).split('\n').slice(0, 3).join(' | ').slice(0, 700)}`); }
+        try { const note = await fn(); good += 1; console.log(`ok   ${feature}: ${name} (${Date.now() - t} ms)${note ? ` ${String(typeof note === 'string' ? note : J(note)).slice(0, process.env.AKRON_CLI_STAGES ? 6000 : 200)}` : ''}`); } catch (e) { bad += 1; if (process.env.AKRON_LOOK) console.log(`     the page shows: ${await app.page('document.documentElement.lang + " " + document.body.innerText.slice(-600)').catch((x) => x.message)}`); console.log(`FAIL ${feature}: ${name} (${Date.now() - t} ms) ${String((e && e.message) || e).split('\n').slice(0, 3).join(' | ').slice(0, 700)}`); }
       }
     }
   } finally { if (bad && process.env.AKRON_TAIL) console.log(app.log().slice(-4000)); await app.quit(); ai.close(); relay.close(); }

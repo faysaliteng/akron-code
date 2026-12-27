@@ -18,13 +18,13 @@ The Rust version replaces the old one on a system when none of its features is o
 
 |  | lines | macOS: works / open / worse / missing | Windows: works / open / worse / missing | Linux: works / open / worse / missing |
 |---|---|---|---|---|
-| Features | 47 | 40 / 7 / 0 / 0 | 0 / 47 / 0 / 0 | 0 / 47 / 0 / 0 |
+| Features | 50 | 40 / 10 / 0 / 0 | 0 / 50 / 0 / 0 | 0 / 50 / 0 / 0 |
 | Channels | 715 | 554 / 161 / 0 / 0 | 0 / 715 / 0 / 0 | 0 / 715 / 0 / 0 |
-| Electron calls and events in use | 199 | 144 / 55 / 0 / 0 | 17 / 182 / 0 / 0 | 17 / 181 / 1 / 0 |
+| Electron calls and events in use | 199 | 144 / 55 / 0 / 0 | 16 / 183 / 0 / 0 | 16 / 182 / 1 / 0 |
 
 | From the code alone | lines | macOS: works / worse / missing | Windows: works / worse / missing | Linux: works / worse / missing |
 |---|---|---|---|---|
-| Features | 47 | 47 / 0 / 0 | 47 / 0 / 0 | 47 / 0 / 0 |
+| Features | 50 | 50 / 0 / 0 | 50 / 0 / 0 | 50 / 0 / 0 |
 | Channels | 715 | 715 / 0 / 0 | 715 / 0 / 0 | 715 / 0 / 0 |
 | Electron calls and events in use | 199 | 199 / 0 / 0 | 199 / 0 / 0 | 198 / 1 / 0 |
 | Pages and views (files) | 190 | 190 / 0 / 0 | 190 / 0 / 0 | 190 / 0 / 0 |
@@ -75,6 +75,9 @@ The Rust version replaces the old one on a system when none of its features is o
 | Updates of the app | open | open | open | works | 1 / 0 / 0 of 10 | macOS: the walk through the app (tour.js): 1 | the version people have today becomes this one, with all that it kept (over-old.js); Windows, Linux: the walk through the app (tour.js) |
 | Languages of the window | works | open | open | works | - | macOS: the walk through the app (tour.js): 1 | Windows, Linux: the walk through the app (tour.js) |
 | Right-click menus | works | open | open | works | - | macOS: links, words, pictures, fields, spelling (page-proof.js): 11 | Windows, Linux: links, words, pictures, fields, spelling (page-proof.js) |
+| Questions of a page wait for their answer | open | open | open | works | - | - | yes, no, a long wait, a message (page-proof.js) |
+| Unsaved work: asked before a window closes, reloads or the app quits | open | open | open | works | - | - | a changed file in the editor (first-steps.js); what the page kept in its last moment (first-steps.js) |
+| Every setting stays after a new start | open | open | open | works | - | - | each switch, choice and field of every settings page (tour-settings.js) |
 | Secrets of an Electron user are taken over | works | open | open | works | - | macOS: a saved key is opened (first-steps.js): 1 | Windows, Linux: a saved key is opened (first-steps.js) |
 | Settings, chats and projects of an Electron user are taken over | works | open | open | works | - | macOS: all that a made-up user had (first-steps.js): 6 | Windows, Linux: all that a made-up user had (first-steps.js) |
 | Sign-ins of the browser pane are taken over | works | open | open | works | - | macOS: the walk through the app (tour.js): 1 | Windows, Linux: the walk through the app (tour.js) |
@@ -211,6 +214,7 @@ The Rust version replaces the old one on a system when none of its features is o
 | `Session.clearStorageData` | works | open | open | ipc/ipc-features-2.js, verify-ui.js |  |
 | `Session.defaultSession` | works | open | open | extensionhost.js, ipc/ipc-self-heal.js, ipc/ipc-storage.js, main.js +1 |  |
 | `Session.extensions` | works | open | open | extensionhost.js, ide/lsp-registry.js, ipc/ipc-windows-extensions.js, linear-api.js +2 |  |
+| `Session.flushStorageData` | works | open | open | main.js | the system WebView writes by itself, sometimes too late for a program that ends: what the page kept last goes along to the next start (leaving.js) |
 | `Session.fromPartition` | works | open | open | extensionhost.js, ipc/ipc-features-2.js, ipc/ipc-windows-extensions.js, window-security.js |  |
 | `Session.loadExtension` | open | open | open | ipc/ipc-windows-extensions.js | the app shows an extension's pages itself and runs its background script in a page nobody sees; chrome.extension.getBackgroundPage answers nothing |
 | `Session.protocol` | works | open | open | cli-runner.js |  |
@@ -455,7 +459,7 @@ From the code.
 | Clipboard: read by script | works | works | works | 1 |  |
 | Clipboard: write by script | works | works | works | 9 |  |
 | Window dragging by CSS (-webkit-app-region) | works | works | works | 5 |  |
-| Browser storage (localStorage) | works | works | works | 36 | what an Electron copy kept there comes along once (area `takeover`) |
+| Browser storage (localStorage) | works | works | works | 36 |  |
 | requestIdleCallback | works | works | works | 1 |  |
 | OffscreenCanvas | works | works | works | 1 |  |
 | Notifications of the browser | works | works | works | 1 |  |

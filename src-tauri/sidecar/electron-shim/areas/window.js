@@ -170,7 +170,8 @@ function install(electron, hello, platform = process.platform) {
     const timer = setInterval(() => {
       const w = electron.BrowserWindow.getFocusedWindow(); const wc = w && w.webContents;
       if (!w || w._destroyed || !w._created || w._preload !== 'main' || w._asked || wc.isLoading()) return;
-      const asked = Date.now(); const id = setInterval(() => {
+      let asked = Date.now(); const id = setInterval(() => {
+        if (w._questions) asked = Date.now(); // it waits for the person (../questions.js)
         const past = Date.now() - asked; if (past < SILENT_MS) return;
         clearInterval(id); if (past < SILENT_MS + 5000 && !w._destroyed) { w._silent = true; w.emit('unresponsive'); } else w._asked = false; // the computer slept
       }, 1000); if (id.unref) id.unref();
@@ -193,6 +194,8 @@ function install(electron, hello, platform = process.platform) {
   own0.clearStorageData = () => area.call('clear', { what: 'all' }).then(() => undefined);
 
   require('../links').install(electron, area, platform);
+  require('../questions').install(electron, area);
+  electron.ipcMain.on('akron-shell:close-window', (e) => { const w = electron.BrowserWindow.fromWebContents(e.sender); if (w) w.close(); }); // the page's own window.close()
   require('../menu-keys').install(electron, platform, require('../../channel'));
 
   // ---- Windows: the three buttons of a window without a title bar

@@ -271,6 +271,7 @@ test('split view and more windows (electron/window-modes.js): two halves, each w
   right._onPage({ e: 'loaded', u: 'tauri://localhost/index.html' }); await turn();
   const to = (w) => h.wrote.filter((m) => m.w === w._label).map((m) => JSON.stringify(m)).join('\n');
   assert.match(to(right), /chat%207/); assert.match(to(right), /right/); assert.doesNotMatch(to(left), /chat%207/, 'the other chat opens in the new window only'); assert.match(to(left), /left/);
+  for (const w of [left, right]) w.webContents.executeJavaScript = async () => ({ stop: false, last: [] }); // the page is asked first (leaving.js)
   assert.deepEqual(await handlers['autobot:closeSplit'](from(left)), { ok: true }); await turn(20);
   assert.equal(right.isDestroyed(), true); assert.equal(left.isDestroyed(), false); assert.equal(left.isMaximized(), true, 'zoomed again, as it was'); assert.deepEqual(left.getMinimumSize(), [360, 600]);
 });

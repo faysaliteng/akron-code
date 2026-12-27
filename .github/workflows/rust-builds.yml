@@ -312,6 +312,11 @@ jobs:
         if: ${{ !cancelled() && steps.where.outcome == 'success' }}
         timeout-minutes: 20
         run: sh scripts/tauri/on-screen.sh node scripts/tauri/tour.js "$BIN" --show --atoms 2>&1 | tee test-output/tour-atoms.txt
+      - name: Every setting changed, the app started again, and put back (tour-settings.js)
+        id: every_setting
+        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        timeout-minutes: 30
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/tour-settings.js "$BIN" --show 2>&1 | tee test-output/tour-settings.txt
       - name: Notification with its click, akron:// link, start at login (system-proof.js, macOS and Windows)
         id: system_proof
         if: ${{ !cancelled() && runner.os != 'Linux' && steps.where.outcome == 'success' }}

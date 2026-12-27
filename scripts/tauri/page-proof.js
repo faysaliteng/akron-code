@@ -289,6 +289,24 @@ document.getElementById('login').addEventListener('submit', async (e) => {
         return [gone, came]; })()`, { ms: 60000 });
       assert.match(String((await app.page('window.autobot.getVersion()')).app), /^\d/); return Array.isArray(n) ? `${n[0]} given up, ${n[1]} came` : n;
     });
+    // window.confirm and window.alert of the app's own pages. The page stands still meanwhile, so the answer is set before it asks.
+    const asked = async (js, answer) => { await app.held(); await app.answer('dialog.message', { response: answer, checkboxChecked: false }); return { said: await app.page(js), box: (await app.held()).filter((h) => h.op === 'dialog.message').map((h) => JSON.stringify(h.a)) }; };
+    await check('question', 'yes is yes and no is no, with the whole text in the box', async () => {
+      const text = 'Delete the notebook "a & b"?\n\nIt moves to the Trash. \u09b9\u09cd\u09af\u09be\u0981'; const js = `window.confirm(${JSON.stringify(text)})`;
+      const yes = await asked(js, 1); const no = await asked(js, 0); assert.strictEqual(yes.said, true); assert.strictEqual(no.said, false); assert.equal(yes.box.length, 1);
+      for (const part of ['a & b', 'It moves to the Trash. \u09b9\u09cd\u09af\u09be\u0981']) assert.ok(yes.box[0].includes(part), yes.box[0].slice(0, 300));
+    });
+    await check('question', 'a message is shown, and what follows waits for it', async () => { const r = await asked("(() => { const t = Date.now(); window.alert('six'); return typeof t; })()", 0); assert.equal(r.said, 'number'); assert.equal(r.box.length, 1); assert.match(r.box[0], /six/); });
+    const slow = async (ms, js) => { // a person who takes that long
+      await node(`const d = electron.dialog; const was = d.showMessageBox; d.showMessageBox = () => { d.showMessageBox = was; return new Promise((r) => setTimeout(() => r({ response: 1, checkboxChecked: false }), ${ms})); }; return true;`);
+      const t = Date.now(); return [await app.page(js, { ms: ms + 20000 }), Date.now() - t];
+    };
+    await check('question', 'the page waits as long as the person takes', async () => { const [said, ms] = await slow(75000, "window.confirm('six?')"); assert.strictEqual(said, true); assert.ok(ms >= 74000, `${ms} ms`); return `${ms} ms`; });
+    await check('question', 'meanwhile the back end works on, and the window tells of it afterwards', async () => {
+      await app.page("window.__later = 0; window.addEventListener('message', (e) => { if (e.data === 'later') window.__later += 1; }); true");
+      const waits = slow(3000, "window.confirm('six?')"); await sleep(1000); const n = await node('win.webContents.executeJavaScript("window.postMessage(\'later\', \'*\')").catch(() => {}); return 7;', { ms: 1500 }); assert.equal(n, 7);
+      assert.strictEqual((await waits)[0], true); await app.until('window.__later === 1');
+    });
     if (win32 && results.some((r) => !r.ok && /known (?:colours|text)/.test(r.name))) {
       // Which kind of page it is that gives no picture or no PDF: one line for each, no check of its own.
       const file = path.join(app.home, 'kind.html'); fs.writeFileSync(file, '<!doctype html><title>kind</title><p>kind');
