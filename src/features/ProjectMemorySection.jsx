@@ -70,7 +70,7 @@ export function ProjectMemorySection({ cwd, only = null }) {
             <button type="button" className="pmem-file-head" aria-expanded={isOpen} onClick={() => { setOpen(isOpen ? '' : f.key); setEditing(''); }}>
               <Icon name={isOpen ? 'CaretDown' : 'CaretRight'} size={11} />
               <span className="pmem-label">{f.label}</span>
-              <code className="pmem-rel">{f.rel}</code>
+              {f.rel !== f.label && <code className="pmem-rel">{f.rel}</code>}
               <span className="pmem-grow" />
               <span className="muted pmem-meta">{f.exists ? (f.bullets.length ? `${f.bullets.length} note${f.bullets.length === 1 ? '' : 's'}` : (f.bytes < 1024 ? `${f.bytes} bytes` : `${Math.round(f.bytes / 1024)} KB`)) : 'not started'}</span>
             </button>

@@ -251,7 +251,7 @@ module.exports = (x) => {
     put('hello.js', 'const a = 2;\n'); await send(`/add-dir ${P}`); await sleep(1200); await send('/diff'); await app.until("document.body.innerText.includes('+const a = 2;')", { ms: 15000, what: 'the change in the chat' }); git(['checkout', '--', 'hello.js']);
   }]);
 
-  // The panel beside the chat (EnvPanelRows.jsx). After /add-dir above, so that the chat has the project's folder.
+  // The panel beside the chat (EnvPanelRows.jsx).
   const panel = async () => {
     if (await app.page("Boolean(document.querySelector('[data-testid=env-panel]'))")) return;
     await app.page("__t.click(document.querySelector('.conv-overview-badge') ? document.querySelector('.conv-overview-badge').closest('button') : [...document.querySelectorAll('button')].find((b) => /overview/i.test(b.title || b.getAttribute('aria-label') || ''))); true"); await sleep(400);
@@ -260,7 +260,7 @@ module.exports = (x) => {
   const press = (sel) => app.page(`__t.click(document.querySelector(${J(sel)})); true`);
   F('Memory, notebooks, documents, notepads',
     ['the panel beside the chat: the instructions open, are written and saved', async () => {
-      await panel(); await app.until("document.querySelector('[data-testid=env-instructions]')"); await press('[data-testid=env-instructions]'); await app.until("document.querySelector('.envpanel .pmem-file-head')"); await press('.envpanel .pmem-file-head'); await sleep(300);
+      await send(`/add-dir ${P}`); await sleep(1200); await panel(); await app.until("document.querySelector('[data-testid=env-instructions]')"); await press('[data-testid=env-instructions]'); await app.until("document.querySelector('.envpanel .pmem-file-head')"); await press('.envpanel .pmem-file-head'); await sleep(300);
       await app.page("__t.click([...document.querySelectorAll('.envpanel .pmem-row button')].find((b) => /Start this file|Edit/.test(b.textContent))); true"); await app.until("document.querySelector('.envpanel .pmem-editor')");
       await app.page("(() => { const b = document.querySelector('.envpanel .pmem-editor'); b.focus(); return __t.type(b, 'Count in sixes.'); })()"); await app.page("__t.click([...document.querySelectorAll('.envpanel .pmem-row button')].find((b) => b.textContent === 'Save')); true");
       await until(() => fs.existsSync(at('AGENTS.md')) && fs.readFileSync(at('AGENTS.md'), 'utf8').includes('Count in sixes.'), 'the instructions in the project'); await press('[data-testid=env-instructions]'); await app.until("document.querySelector('[data-testid=env-instructions]').innerText.includes('AGENTS.md')"); fs.rmSync(at('AGENTS.md'));
