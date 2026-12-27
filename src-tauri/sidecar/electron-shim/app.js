@@ -110,7 +110,7 @@ class App extends EventEmitter {
   getBadgeCount() { return this._badge; }
   setLoginItemSettings() {}
   getLoginItemSettings() { return { openAtLogin: false, openAsHidden: false, wasOpenedAtLogin: false, wasOpenedAsHidden: false, restoreState: false, executableWillLaunchAtLogin: false, launchItems: [] }; }
-  getGPUFeatureStatus() { return {}; }
+  getGPUFeatureStatus() { return { gpu_compositing: (channel.hello() || {}).noCard ? 'disabled_software' : 'enabled' }; } // `noCard`: said by the shell at the start (src-tauri/src/host.rs)
   getGPUInfo() { return Promise.resolve({}); }
   disableHardwareAcceleration() { if (process.platform === 'win32') channel.hostQuiet('window.software'); }
   isHardwareAccelerationEnabled() { return true; }

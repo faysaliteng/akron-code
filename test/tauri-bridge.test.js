@@ -342,3 +342,12 @@ test('a typed array keeps its kind on the way: sound of the microphone arrives a
   assert.ok(Buffer.isBuffer(C.decode(C.encode(new Uint8Array([9]))))); // bytes stay what they were
   assert.ok(Buffer.isBuffer(C.fromWire({ '\u0000t': 'view', k: 'constructor', d: 'AAAA' }))); // an unknown kind is bytes, never something else
 });
+
+test('no graphics card: the shell says it, and the page leaves out what the processor would draw at every frame', () => {
+  const channel = require('../src-tauri/sidecar/channel'); const { App } = require('../src-tauri/sidecar/electron-shim/app'); const app = { getGPUFeatureStatus: App.prototype.getGPUFeatureStatus }; const { softGfx } = require('../electron/gpu-safe'); const was = channel.hello;
+  try {
+    channel.hello = () => ({ noCard: true }); assert.equal(softGfx({ disable: false }, app.getGPUFeatureStatus()), true);
+    channel.hello = () => ({ noCard: false }); assert.equal(softGfx({ disable: false }, app.getGPUFeatureStatus()), false);
+    channel.hello = () => null; assert.equal(softGfx({ disable: false }, app.getGPUFeatureStatus()), false);
+  } finally { channel.hello = was; }
+});
