@@ -114,9 +114,9 @@ pub fn is_visible(w: &tauri::Window<Wry>) -> bool {
     #[cfg(not(target_os = "macos"))]
     w.is_visible().unwrap_or(false)
 }
-/// A test with a microphone that WebKit makes up; the real one is never opened by a test.
-#[cfg(all(feature = "drive", any(target_os = "macos", target_os = "linux")))]
-fn made_up_microphone() -> bool {
+/// A test with a microphone that the web view makes up; the real one is never opened by a test.
+#[cfg(feature = "drive")]
+pub(super) fn made_up_microphone() -> bool {
     std::env::var_os("AKRON_MOCK_MIC").is_some()
 }
 

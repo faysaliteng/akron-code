@@ -142,9 +142,14 @@ pub fn builder<'a>(mut wb: WebviewWindowBuilder<'a, Wry, AppHandle>, label: &str
     // Nobody gets at the developer tools by himself, nor another program (Safari) from outside: see `tools`.
     wb = wb.devtools(false);
     #[cfg(windows)]
-    if let Some(more) = drawing() {
-        // The first two are what wry gives by itself; naming any of them takes its own away.
-        wb = wb.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required {more}"));
+    {
+        let more = drawing();
+        #[cfg(feature = "drive")]
+        let more = if super::page::made_up_microphone() { Some(format!("--use-fake-device-for-media-stream {}", more.unwrap_or(""))) } else { more.map(str::to_string) };
+        if let Some(more) = more {
+            // The first two are what wry gives by itself; naming any of them takes its own away.
+            wb = wb.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required {more}"));
+        }
     }
     let Some(p) = plans(|all| all.remove(label)) else { return wb };
     if flag(&p, "frameless") == Some(true) {
