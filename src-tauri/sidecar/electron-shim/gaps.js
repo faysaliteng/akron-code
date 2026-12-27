@@ -29,6 +29,7 @@ const api = {
   'BrowserWindow.setIcon': none('the program and its packages carry the same picture'),
   'BrowserWindow.setMenuBarVisibility': none('Windows and Linux: the shell gets no menu bar at all, and the app never showed it there; its shortcuts go through menu-keys.js'),
   'BrowserWindow.setTitleBarOverlay': written('the window\'s own strip with its buttons', { win32: 'worse' }),
+  'Clipboard.read': none('swoopdive/src/own/hands.js reads the clipboard that it is given, not the one of Electron'),
   'CommandLine.appendSwitch': none('switches of Chromium; there is no Chromium'),
   'CommandLine.getSwitchValue': none('as above'), 'CommandLine.hasSwitch': none('as above'), 'CommandLine.removeSwitch': none('as above'),
   'ContentTracing.startRecording': none('only the developers\' speed probe uses it'), 'ContentTracing.stopRecording': none('as above'),

@@ -20,13 +20,13 @@ The Rust version replaces the old one on a system when none of its features is o
 |---|---|---|---|---|
 | Features | 47 | 39 / 8 / 0 / 0 | 0 / 47 / 0 / 0 | 0 / 47 / 0 / 0 |
 | Channels | 708 | 314 / 394 / 0 / 0 | 0 / 708 / 0 / 0 | 0 / 708 / 0 / 0 |
-| Electron calls and events in use | 196 | 137 / 59 / 0 / 0 | 17 / 179 / 0 / 0 | 17 / 178 / 1 / 0 |
+| Electron calls and events in use | 198 | 138 / 60 / 0 / 0 | 18 / 180 / 0 / 0 | 18 / 179 / 1 / 0 |
 
 | From the code alone | lines | macOS: works / worse / missing | Windows: works / worse / missing | Linux: works / worse / missing |
 |---|---|---|---|---|
 | Features | 47 | 47 / 0 / 0 | 47 / 0 / 0 | 47 / 0 / 0 |
 | Channels | 708 | 708 / 0 / 0 | 708 / 0 / 0 | 708 / 0 / 0 |
-| Electron calls and events in use | 196 | 196 / 0 / 0 | 196 / 0 / 0 | 195 / 1 / 0 |
+| Electron calls and events in use | 198 | 198 / 0 / 0 | 198 / 0 / 0 | 197 / 1 / 0 |
 | Pages and views (files) | 189 | 189 / 0 / 0 | 189 / 0 / 0 | 189 / 0 / 0 |
 | Browser abilities the window uses | 20 | 20 / 0 / 0 | 20 / 0 / 0 | 20 / 0 / 0 |
 
@@ -161,6 +161,7 @@ The Rust version replaces the old one on a system when none of its features is o
 | `BrowserWindow.webContents` | works | open | open | computer-hud.js, computer.js, doc-studio.js, extensionhost.js +25 |  |
 | `Clipboard.readImage` | open | open | open | native-clipboard.js |  |
 | `Clipboard.readText` | open | open | open | commands.js, native-clipboard.js |  |
+| `Clipboard.write` | open | open | open | swoopdive/src/own/hands.js |  |
 | `Clipboard.writeImage` | open | open | open | ctx-image-items.js, ipc/ipc-features-2.js, window-modes.js |  |
 | `Clipboard.writeText` | open | open | open | ctx-image-items.js, native-clipboard.js |  |
 | `CommandLine.appendSwitch` | works | open | open | app-system.js, keychain-policy.js, main.js, perf-probe.js | switches of Chromium; there is no Chromium |
