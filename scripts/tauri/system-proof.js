@@ -21,6 +21,10 @@ async function main(bin) {
   // Windows shows notifications only of a program that it knows: an installed one by its line in the Start menu or its package.
   // This one was never installed, so it is made known here. Without that Windows drops them without a word.
   if (process.platform === 'win32' && process.env.GITHUB_ACTIONS) sh('reg', 'add', 'HKCU\\Software\\Classes\\AppUserModelId\\com.akronbot.app', '/v', 'DisplayName', '/t', 'REG_SZ', '/d', 'Akron Code', '/f');
+  // GitHub has switched off the program that draws the banners of macOS, and with it the question whether an app may show any.
+  if (mac && process.env.GITHUB_ACTIONS) {
+    const gui = `gui/${process.getuid()}`; sh('/bin/launchctl', 'enable', `${gui}/com.apple.notificationcenterui.agent`); sh('/bin/launchctl', 'bootstrap', gui, '/System/Library/LaunchAgents/com.apple.notificationcenterui.plist'); sh('/bin/launchctl', 'kickstart', `${gui}/com.apple.notificationcenterui.agent`); await sleep(4000);
+  }
   const app = await launch({ bin, unseen: false, env: { AKRON_DRIVE_SINGLE: '1' }, onLog: process.env.AKRON_LOG ? (t) => process.stderr.write(t) : null });
   const picture = (name) => { if (keep) try { screen(path.join(keep, `${process.platform}-${name}.png`)); } catch (e) { console.log(`     no picture: ${e.message.split('\n')[0]}`); } };
   const check = async (group, name, fn) => {

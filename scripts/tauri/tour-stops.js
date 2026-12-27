@@ -57,8 +57,10 @@ module.exports = (x) => {
     ...(show ? [['it sees the screen of this computer', async () => {
       await fine("A.computerUseGrant('full', {})").catch(() => {});
       // Linux: WebKitGTK tells nothing of the app's own page. SwoopDive works in other programs, so one stands in front.
+      // macOS: a machine nobody works at has the Finder in front, with no window at all.
+      const there = mac && process.env.GITHUB_ACTIONS; if (there) { execFileSync('/usr/bin/open', ['-a', 'TextEdit', at('README.md')]); await sleep(6000); }
       const other = !win && !mac ? require('child_process').spawn('zenity', ['--info', '--title', 'Made up window', '--text', 'Made up words', '--width', '420'], { stdio: 'ignore' }) : null;
-      try { if (other) { other.on('error', () => {}); await sleep(3000); } const r = await call("A.swoopdive('see', {})", { ms: 60000 }); assert.ok(r && r.ok === true && r.elements.length, J(r).slice(0, 400)); if (other) has(r, 'Made up'); return `${J(r.app).slice(0, 100)}, ${r.elements.length} things`; } finally { if (other) other.kill(); }
+      try { if (other) { other.on('error', () => {}); await sleep(3000); } const r = await call("A.swoopdive('see', {})", { ms: 60000 }); assert.ok(r && r.ok === true && r.elements.length, J(r).slice(0, 400)); if (other) has(r, 'Made up'); if (there) { execFileSync('/usr/bin/osascript', ['-e', 'tell application "TextEdit" to quit saving no']); has(r, 'README'); } return `${J(r.app).slice(0, 100)}, ${r.elements.length} things`; } finally { if (other) other.kill(); }
     }]] : []));
 
   F('Voice: typing, reading aloud, talking',
