@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from './Icon.jsx';
 import { onActivateKey } from '../utils/a11y.js';
 import { pathToFileUrl } from './mediaFileUrl.mjs';
@@ -664,7 +665,7 @@ export function MediaDocCard({ target, cwd, onPromptAction, onOpenInIde, onOpenM
         )}
       </div>
 
-      {zoomOpen && imgSrc && (
+      {zoomOpen && imgSrc && createPortal(
         <div className="media-doc-lightbox" role="dialog" aria-modal="true" aria-label={fileName} onClick={() => setZoomOpen(false)}>
           <img src={imgSrc} alt={fileName} />
           <div className="media-doc-actions" onClick={(e) => e.stopPropagation()}>
@@ -672,7 +673,7 @@ export function MediaDocCard({ target, cwd, onPromptAction, onOpenInIde, onOpenM
             <button type="button" className="media-doc-btn" onClick={() => runAction('saveAs')}>Save As…</button>
             <button type="button" className="media-doc-btn" data-dismiss onClick={() => setZoomOpen(false)}>Close</button>
           </div>
-        </div>
+        </div>, document.body,
       )}
     </div>
   );

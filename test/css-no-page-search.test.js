@@ -30,7 +30,7 @@ test('the settings are a child of .app and the side pane one of .main-split, as 
   assert.match(fs.readFileSync(path.join(SRC, 'components', 'settings', 'SettingsModalBody.jsx'), 'utf8'), /return \(\s*(?:<>\s*)?<div className="modal-overlay settings-fullscreen"/);
 });
 
-test('the chat beside the editor is a layer group of its own', () => {
-  const css = fs.readFileSync(path.join(SRC, 'ide', 'ide.css'), 'utf8');
-  assert.match(css, /\.ide-dock-body \.chat \{ isolation: isolate; \}/);
+test('the messages are a layer group of their own, and what lies over the window is not drawn inside them', () => {
+  assert.match(fs.readFileSync(path.join(SRC, 'styles', 'app-1-base.css'), 'utf8'), /\n\.chat \{[^}]*isolation: isolate; \}/);
+  assert.match(fs.readFileSync(path.join(SRC, 'components', 'MediaDocCard.jsx'), 'utf8'), /createPortal\(\s*<div className="media-doc-lightbox"/);
 });
