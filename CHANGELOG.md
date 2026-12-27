@@ -35,8 +35,10 @@ All notable changes to **Akron Code** are documented here.
 
 - **"Publish it", "send it" or "wipe it, please" always reach the AI with its tools.** A small helper model could take such a short order for small talk, above all in other languages, and then the AI could only answer in words. Now only greetings, thanks and praise are answered without tools.
 
-**SwoopDive 0.13.2**
+**SwoopDive 0.13.3**
 
+- It no longer waits a guessed time between two acts when the page is there already, and after a new address it looks at the new page, not at the one it is leaving.
+- Buttons whose name also holds their keys, and a field with the same name as its heading, are found at once.
 - **It keeps up with things that move.** The AI writes a short program, and SwoopDive's hands run it on every new picture while the AI thinks on.
 - **What the computer itself asks, SwoopDive answers:** whether an app may use something, or the password for an installation, if you gave it one. A tick in the settings, on from the start, turns that off.
 - **Three seconds instead of a refusal** for Force Quit, the browser's tools for programmers and lines in a terminal that wipe a lot, when you did not order them.

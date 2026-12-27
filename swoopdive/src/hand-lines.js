@@ -202,6 +202,7 @@ function readLine(line) {
   let s = String(line).replace(/\r$/, ''); const lead = /^\s*(?:[-*•]\s+|\d{1,2}[.)]\s+)?/.exec(s)[0]; s = s.slice(lead.length);
   const set = /^(`{1,2}|\*\*)([a-z{].*)\1\s*$/i.exec(s); if (set && !set[2].includes(set[1])) s = set[2]; // the whole line as code, or in bold type
   // Some services end a line with the sign of a web page for it. In what is to be typed, <br> may be meant; </br> is never.
+  if (/^(?:click|double|right|drag|key|scroll|open|wait|mark|look)\b/i.test(s)) s = s.replace(/\\n\s*(?:look|wait)?\s*$/i, ''); /* a line end written out as two letters, as after a text; a look comes by itself */
   s = s.replace(/\s*<\/br\s*>\s*$/i, ''); if (!/^(?:(?:if|unless|until|each)\b.*?:\s+)?(?:type|fill|set)\b/i.test(s)) s = s.replace(/\s*<br\s*\/?\s*>\s*$/i, '');
   // Some models put a tag of their own around their lines ("<target>click 275 194" ... "look</target>"). What they think aloud in one stays talk.
   const tag = /^<\/?([a-z][\w-]{0,20})>\s*(.*)$/i.exec(s); if (tag && !/^(?:think|thinking|thought|reason|reasoning|analysis)$/i.test(tag[1])) return readLine(tag[2]);
@@ -259,6 +260,7 @@ function readLine(line) {
     case 'mark': { const k = readMark(t); return k ? { steps: [], mark: k } : null; }
     case 'remember': case 'forget': case 'learn': case 'lesson': { const k = readKeep(verb, t); return k ? { steps: [], keep: k } : null; }
     case 'skill': case 'findskill': case 'newskill': case 'lastskill': case 'editskill': case 'dropskill': case 'offskill': case 'onskill': { const k = readSkill(verb, t); return k ? { steps: [], skill: k } : null; }
+    case 'camera': case 'webcam': return !t || /^(?:look|on|picture|once(?: more)?|again|now|please)\b.{0,40}$/i.test(t) ? { steps: [], skill: { op: 'camera' } } : null; // what the user shows: the host opens it, and the picture comes with the next screen
     case 'setting': case 'settings': return { steps: [], skill: { op: 'setting' } }; // something about SwoopDive itself: the host reads it out of the user's words
     case 'plan': { const k = /^(?:add|change|yes|pause|go|now|skip|delete|back|list)\b/i.test(t) ? readPlan(t) : null; return k ? { steps: [], plan: k } : null; }
     case 'think': { const m = /^(hard|deeply|carefully|longer|fast|quickly|shortly)\W*$/i.exec(t); return m ? { steps: [], think: !/^(?:fast|quick|short)/i.test(m[1]) } : null; }

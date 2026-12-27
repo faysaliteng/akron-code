@@ -127,3 +127,10 @@ test('every AI is told where the passwords lie: in SwoopDive itself, and not in 
   const lines = require('../src/line-driver'); const text = Object.values(lines).filter((x) => typeof x === 'string').join('\n') + require('fs').readFileSync(require('path').join(__dirname, '../src/claude-driver.js'), 'utf8') + require('fs').readFileSync(require('path').join(__dirname, '../src/live-loop.js'), 'utf8');
   assert.strictEqual((text.match(/own password manager, which opens by itself in the password field/g) || []).length >= 2, true); assert.match(text, /unless the user names that one/);
 });
+
+test('the end is written as a sentence, in other words each time: what of it stands on the screen proves it, and nobody is asked again and again', async () => {
+  const run = async (ends) => { const f = fake(['click Create\n', ...ends]); const page = '"Invite: contribute #4" text 9,9'; const t = desk(['"Create" button 5,5', page]); const has = (x) => page.toLowerCase().includes(String(x).toLowerCase()); t.shows = has; const was = t.call; const asked = [];
+    t.call = async (name, a) => { if (name !== 'swoopdive_finish') return was(name, a); asked.push(a); return a.expect && !has(a.expect) ? { content: [{ type: 'text', text: `Not done yet: "${a.expect}" is not on the screen.` }], screen: page, whole: true, rich: true } : was(name, a); }; const r = await make(f, t).run({ task: 'Invite them' }); return { r, asked }; };
+  const one = await run(['done Invite: contribute #4 is open in the project, so all three are sent: issues #9 and #128 went before.\n', 'done It is there | Never asked.\n']); assert.equal(one.r.status, 'done', one.r.message); assert.match(one.r.message, /all three are sent/); assert.deepEqual(one.asked.map((a) => a.expect), ['Invite: contribute #4']);
+  const two = await run(['done All three of them have got their message from me now.\n', 'done The three messages are out and nothing is left to do.\n', 'done Everybody has been invited, that was the whole job.\n', 'done And once more.\n']); assert.equal(two.r.status, 'done', two.r.message); assert.equal(two.asked.length, 2, 'said twice, in whatever words, it is believed');
+});
