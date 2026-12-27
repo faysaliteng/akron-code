@@ -9,7 +9,7 @@ Item 46s. These numbers come from measuring Akron Code on a real computer, not f
 | **Memory (RAM)** | 8 GB | 16 GB or more (Swarm teams, the IDE with language servers, SwoopDive) |
 | **Free disk** | 6 GB to install (the app is about 1.3 GB, and the agent CLIs you use install on first use: all eight took 2.4 GB), then keep at least 2 GB free | 10 GB or more |
 | **Processor** | 64-bit, 4 cores | 8 cores or more |
-| **macOS** | macOS 12 Monterey or later, Apple silicon (M1 or later) | the latest macOS |
+| **macOS** | macOS 13.3 Ventura or later, Apple chip or Intel | the latest macOS |
 | **Windows** | Windows 10 or 11, 64-bit, x64 or ARM64 | Windows 11 |
 | **Linux** | 64-bit glibc distribution on x64 or ARM64 (Ubuntu 22.04+, Debian 12+, Fedora 38+ and similar) | a current LTS release |
 | **Phone (Akron Remote)** | Android 7.0 (API 24) or iPhone with iOS 15, plus a computer running Akron Code | a current Android or iOS |
@@ -71,8 +71,8 @@ The Mac build after 1.8.71 no longer carries Git, Python, Node.js, the language 
 - **Memory, 8 GB minimum.** A working window measured about 1.2 GB, and about 1.6 GB with two agent CLIs. The operating system and a browser take 3 to 4 GB on top. 8 GB leaves room for that; below it the system starts swapping. **16 GB recommended**, because each extra Swarm worker or agent CLI adds roughly 150 to 250 MB (measured above), and the IDE's language servers and SwoopDive add more. The startup check allows half a gigabyte of slack, because an 8 GB computer reports a little under 8 GiB to the system.
 - **Disk.** The installed app measured 3.1 to 3.3 GB up to 1.7.49; from 1.7.50 it is 1.3 GB, plus 50 to 610 MB for each agent CLI on first use (2.4 GB for all eight), so the total is about the same. An update downloads the new version next to the old one, and chats, logs and checkpoints grow over time. 6 GB free to install; the startup check warns when the drive that holds Akron's data has less than 2 GB free.
 - **Processor, 4 cores.** Measured use was about a third of one core on average while working, with short peaks near half a core, so the processor is rarely the limit. 4 cores keep the window responsive while agents, git and a language server run at the same time; 8 is recommended for Swarm and the IDE.
-- **macOS 12 or later, Apple silicon only.** Read from the shipped bundle: `LSMinimumSystemVersion` 12.0 (Electron 43) and an `arm64`-only binary. The mac build (`npm run dist:mac`) builds for the host's architecture, and there is no Intel build. The older pages said macOS 11; that was wrong for the current Electron and has been corrected.
-- **Windows 10 or 11.** From `package.json`: the NSIS installer is built for x64 and ARM64, the portable build for x64. Electron 43 does not run on Windows 8.1 or older. Not measured here.
+- **macOS 13.3 or later.** From 1.9.0 on: `src-tauri/src/older.rs`, because the web view of an older macOS lacks what the page needs. On an older Mac the app says so and brings 1.8.70 back. There are packages for Apple chips and for Intel; the Intel one was started on GitHub's Intel Mac, nobody has worked with it yet.
+- **Windows 10 or 11.** From `package.json`: the NSIS installer is built for x64 and ARM64, the portable build for x64. The window is drawn by WebView2, which Windows 11 has and Windows 10 gets with its updates; the installer fetches it when it is missing.
 - **Linux.** From `package.json`: AppImage and `.tar.gz` for x64 and ARM64. The distribution list is the one already published on the download page. Not measured here.
 - **Phone app.** From the mobile project: Android `minSdkVersion = 24` (Android 7.0) in `mobile/android/variables.gradle`, and iOS 15.0 (`IPHONEOS_DEPLOYMENT_TARGET` in `mobile/ios/App/App.xcodeproj` and `.iOS(.v15)` in `CapApp-SPM/Package.swift`). The phone only shows and steers; the work runs on the computer.
 
@@ -85,7 +85,7 @@ The Mac build after 1.8.71 no longer carries Git, Python, Node.js, the language 
 | Memory | `os.totalmem()` | under 7.5 GiB (8 GB minus slack) |
 | Free disk | `fs.statfsSync()` on Akron's data folder (or its nearest existing parent) | under 2 GB |
 | Cores | `os.availableParallelism()` (or `os.cpus().length`) | under 4 |
-| macOS | Electron's `process.getSystemVersion()`, else the Darwin version from `os.release()` | under 12 |
+| macOS | `process.getSystemVersion()`, else the Darwin version from `os.release()` | under 13 (under 13.3 the app does not start and says so) |
 | Windows | build number from `os.release()` | older than Windows 10 (build 10240) |
 
 A value that cannot be read never raises a notice. The notice goes to the window over the `akron:notice` channel, and the preload hands it to the app's normal notice toast. Tests: `test/system-check.test.js`.

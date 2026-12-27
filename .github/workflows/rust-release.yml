@@ -93,6 +93,10 @@ jobs:
           for s in node git python lsp; do again node scripts/vendor-$s.js; node scripts/vendor-$s.js --check; done
           again node scripts/speech-engine.js
           node scripts/speech-engine.js --check
+      - name: SwoopDive's own program (it sees the screen and moves the mouse; on Windows the app has it made)
+        if: runner.os != 'Windows'
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then bash scripts/build-computer-helper.sh; lipo build/computer-helper/akron-computer-helper -verify_arch arm64 x86_64; else bash scripts/build-computer-helper-linux.sh; fi
       - name: Page and protected licence files
         env:
           NODE_OPTIONS: --max-old-space-size=4096

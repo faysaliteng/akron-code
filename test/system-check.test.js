@@ -23,7 +23,7 @@ test('each value below the minimum is named once, with what is needed', () => {
   assert.match(p[0].text, /^4 GB of memory \(8 GB is the minimum, 16 GB recommended\)$/);
   assert.match(p[1].text, /^1\.2 GB free disk space .*at least 2 GB/);
   assert.match(p[2].text, /^2 processor cores \(4 is the minimum\)$/);
-  assert.match(p[3].text, /^macOS 11 \(macOS 12 or later is needed\)$/);
+  assert.match(p[3].text, /^macOS 11 \(macOS 13 or later is needed\)$/);
   const text = sc.formatNotice(p);
   assert.match(text, /^This computer is below Akron Code's minimum: 4 GB of memory/);
   assert.match(text, /will still run/);
@@ -41,7 +41,8 @@ test('macOS version comes from Electron, or from the Darwin kernel when Electron
   assert.equal(sc.macVersionFromDarwin('20.6.0'), 11);
   assert.equal(sc.macVersionFromDarwin('x'), null);
   assert.deepEqual(sc.checkSystem({ ...good, osVersion: null, release: '20.6.0' }).map((x) => x.key), ['os']);
-  assert.deepEqual(sc.checkSystem({ ...good, osVersion: null, release: '21.1.0' }), []);
+  assert.deepEqual(sc.checkSystem({ ...good, osVersion: null, release: '21.6.0' }).map((x) => x.key), ['os'], 'macOS 12: 1.9.0 needs 13.3');
+  assert.deepEqual(sc.checkSystem({ ...good, osVersion: null, release: '22.4.0' }), []);
 });
 
 test('Windows: 10 and 11 pass, 8.1 does not', () => {
