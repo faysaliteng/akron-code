@@ -225,4 +225,17 @@ async function careAt(native, el, pt) {
   if (!g && el && el.frame && !el.secure && !has && Math.max(el.frame.w, el.frame.h) <= LARGEST && Math.max(el.frame.w, el.frame.h) >= LEAST) { const [n] = await nameIcons(native, [el.frame]); if (n) g = { ...el.frame, ...n }; }
   return g && CAREFUL[g.id] ? { word: CAREFUL[g.id], say: g.say, frame: { x: g.x, y: g.y, w: g.w, h: g.h } } : null;
 }
-module.exports = { nameIcons, lookAt, ahead, wanted, careAt, wordless, recognise, sayOf, CAREFUL, SURE, drawings, classify, votes, decide, readModel, SIDE };
+// Signs that mean "send" in one program or another. What the model does not know for sure counts as one of them.
+const MAY_SEND = new Set(['send', 'arrow-up', 'arrow-right', 'chevron-up', 'chevron-right', 'chevrons-right', 'triangle-up', 'arrowhead', 'play', 'fast-forward', 'next-track', 'check', 'check-double', 'share', 'share-out', 'upload', 'cloud-up', 'reply-all', 'mail', 'mail-open', 'chat', 'chats', 'telegram', 'whatsapp', 'messenger', 'signal', 'megaphone', 'broadcast', 'rocket', 'locate', 'compass', 'plane', 'thumb-up', 'login', 'open-outside']);
+const FIELDS = /field|combo|text ?area|check|radio|switch|slider|tab$|pop-?up|menu|cell|stepper/;
+/**
+ * "Ask first", and something is written that could go out: may a press on this send it, though no word on it says so? A button whose sign is known and harmless (a bin has its own rule, a magnifier, a cross) goes on;
+ * an arrow in a circle or a sign nobody has seen does not. Like careAt it only ever adds care.
+ */
+async function maySend(native, el, pt) {
+  const f = el && el.frame; if (el && (el.secure || FIELDS.test(el.kind || '') || (!wordless(el) && !HOLDS.test(el.kind || '')))) return null; // it has a name, and is judged by that
+  const g = ((native && seen.get(native)) || []).filter((b) => inside(pt.x, pt.y, b)).sort((p, q) => p.w * p.h - q.w * q.h)[0]; if (g) return MAY_SEND.has(g.id) ? { say: g.say, frame: { x: g.x, y: g.y, w: g.w, h: g.h } } : null;
+  const control = !!el && !!f && wordless(el) && (PRESSED.test(el.kind || '') ? f.h <= LARGEST * 1.5 && f.w <= LARGEST * 6 : Math.max(f.w, f.h) <= LARGEST); if (!control) return null; // a field to paint in, a page, a map: nothing there says that it is a button
+  const [n] = Math.max(f.w, f.h) <= LARGEST && Math.max(f.w, f.h) >= LEAST ? await nameIcons(native, [f]) : []; return !n || MAY_SEND.has(n.id) ? { say: n ? n.say : '', frame: f } : null;
+}
+module.exports = { maySend, nameIcons, lookAt, ahead, wanted, careAt, wordless, recognise, sayOf, CAREFUL, SURE, drawings, classify, votes, decide, readModel, SIDE };

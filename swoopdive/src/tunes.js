@@ -38,10 +38,12 @@ function same(heard, own, { off = 0.45, beat = 0.75 } = {}) {
 /** The tune among all the tones that were heard: what plays along is much softer than most of it. `size` says how strong a tone was; without it nothing is left out. */
 const SOFT = 0.33; const strong = (l) => { const s = l.map((x) => x.size).filter((x) => x > 0).sort((a, b) => b - a); return s.length ? s[Math.floor(s.length / 3)] * SOFT : 0; };
 function leads(l) { const t = l.filter((x) => x.tone != null); const least = strong(t); return t.filter((x) => x.size == null || x.size >= least); }
+/** A tone that stands apart before an even row (the click with which it was started, the end of something else) is none of it. */
+function trimmed(l) { if (l.length < 5) return l; const g = l.slice(1).map((x, i) => x.at - l[i].at); const rest = g.slice(1); const m = mid(rest); return rest.every((x) => Math.abs(Math.log2(x / m)) < 0.2) && Math.abs(Math.log2(g[0] / m)) > 0.35 ? l.slice(1) : l; }
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']; const nameOf = (t) => { const n = Math.round(t); return `${NAMES[((n % 12) + 12) % 12]}${Math.floor(n / 12) - 1}`; };
 /** "C4 E4 G4", or steps from the first tone, "0 4 7": the tones of a tune, or null. */
 function readTune(t) {
   const l = String(t).trim().split(/[\s,]+/).filter(Boolean); if (l.length < 3 || l.length > 40) return null; if (l.every((x) => /^[+-]?\d{1,2}$/.test(x))) return l.map((x) => ({ tone: 60 + Number(x), at: null }));
   const out = []; for (const x of l) { const m = /^([A-Ga-g])([#♯b♭]?)(-?\d)?$/.exec(x); if (!m) return null; const base = NAMES.indexOf(m[1].toUpperCase()) + (/[#♯]/.test(m[2]) ? 1 : m[2] ? -1 : 0); out.push({ tone: base + 12 * ((m[3] == null ? 4 : Number(m[3])) + 1), at: null }); } return out;
 }
-module.exports = { beatOf, tuneIn, apart, same, nameOf, readTune, leads };
+module.exports = { beatOf, tuneIn, apart, same, nameOf, readTune, leads, trimmed };

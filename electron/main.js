@@ -1244,6 +1244,8 @@ app.whenReady().then(() => {
   if (!runStartup) return;
   try { secretstore.migrateLegacySafeStorage(); } catch (_) {}
   // Installers for versions older than this one are never needed again (the current one stays as the delta base).
+  // A Mac gives an app from the Dock only the four folders of the system: the ones a terminal of the user knows are added behind them, so a CLI that npm or a Node manager put in place is found.
+  setTimeout(() => { try { require('../swoopdive/src/user-path').freshPath().catch(() => {}); } catch (_) {} }, 1500).unref?.();
   setTimeout(() => { try { updater.pruneInstalledUpdates({ currentVersion: app.getVersion() }); } catch (_) {} }, 30000).unref?.();
   if (process.platform === 'darwin') setTimeout(() => { secretstore.migrateLegacyFromKeychain({ service: `${app.getName()} Safe Storage`, account: `${app.getName()} Key` }).catch(() => {}); }, 20000); // never on the main thread
   // Windows: DPAPI-wrap the secrets key (safeStorage is ready now); build the low-integrity sandbox helper.

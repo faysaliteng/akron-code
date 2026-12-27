@@ -89,6 +89,8 @@ function groundOf(shapes, box) {
 }
 
 /** Words of the windows behind: half covered and dim, they are read a little differently each time ("Search or enter", "arch or ent"). That is no news. What was there a moment ago is still known, also when one look missed it. */
+/** What a text says, to compare it: its words, or the signs when there is nothing else (★, →, 😀). The pictures of an icon font say nothing. */
+const saysOf = (t) => plain(t || '') || String(t || '').replace(/[\p{Co}\s]/gu, '');
 const letters = (t) => (String(t).match(/[\p{L}\p{N}]/gu) || []).length;
 const pairsOf = (t) => { const s = new Set(); const w = t.replace(BETWEEN, ''); for (let i = 0; i + 1 < w.length; i++) s.add(w.slice(i, i + 2)); return s; };
 function alike(before, t, cx, cy) {
@@ -147,8 +149,8 @@ function screenWords({ snapshot = null, lines = null, menus = null, shapes = nul
     // A heading says its words itself: its text lies in it. The same word beside it, as "urgent" on two cards next to each other, is another one.
     const last = list[list.length - 1]; if (e.kind === 'text' && last && plain(words || v) && last.said === plain(words || v) && Math.abs(last.p[1] - p[1]) <= 6 && (last.frame ? inside(e.center.x, e.center.y, last.frame) : Math.abs(last.p[0] - p[0]) <= 6)) continue;
     if (!words && !v && !like && !/field|area|button|combo/.test(e.kind)) continue; for (const w of [words, v]) if (plain(w).length > 1) { known.add(plain(w)); stands(plain(w), e); } else if (plain(w)) single.push([plain(w), e.center.x, e.center.y]);
-    const state = STATE.test(e.kind) && /^[01]$/.test(v) ? (v === '1' ? ' (on)' : ' (off)') : v && plain(v) !== plain(words) ? ` = "${cut(v, e.whole ? 500 : 80)}"${e.max != null ? ` (${short(e.min)} to ${short(e.max)})` : ''}` : '';
-    list.push({ rank: !lines && rankOf(e) === 2 ? 1 : rankOf(e), signs: [words, v].map(plain).filter((w) => w.length === 1).map((w) => [w, e.center.x, e.center.y]), knows: [words, v].map(plain).filter((w) => w.length > 1), said: plain(words || v), frame: e.frame, id: words || !/text$/.test(e.kind) || /field|area/.test(e.kind) ? `c:${label}:${e.kind}` : `c:text:${plain(v)}`, line: `${words ? `"${cut(words, e.whole ? 500 : 60)}" ` : ''}${e.kind}${state}${skin(e, words || v)}`, p, left: e.frame ? at(e.frame.x, 0)[0] : undefined, end: `${like}${e.focused ? ' has the keyboard' : ''}${e.enabled === false ? ' (disabled)' : ''}${e.covered ? ' (covered)' : ''}${e.card ? (e.filled ? ' (a card field, filled in)' : ' (a card field)') : e.secure ? ' (password: the user types it)' : ''}` });
+    const state = STATE.test(e.kind) && /^[01]$/.test(v) ? (v === '1' ? ' (on)' : ' (off)') : v && saysOf(v) !== saysOf(words) ? ` = "${cut(v, e.whole ? 500 : 80)}"${e.max != null ? ` (${short(e.min)} to ${short(e.max)})` : ''}` : '';
+    list.push({ rank: !lines && rankOf(e) === 2 ? 1 : rankOf(e), signs: [words, v].map(plain).filter((w) => w.length === 1).map((w) => [w, e.center.x, e.center.y]), knows: [words, v].map(plain).filter((w) => w.length > 1), said: plain(words || v), frame: e.frame, id: words || !/text$/.test(e.kind) || /field|area/.test(e.kind) ? `c:${label}:${e.kind}` : `c:text:${saysOf(v)}`, line: `${words ? `"${cut(words, e.whole ? 500 : 60)}" ` : ''}${e.kind}${state}${skin(e, words || v)}`, p, left: e.frame ? at(e.frame.x, 0)[0] : undefined, end: `${like}${e.focused ? ' has the keyboard' : ''}${e.enabled === false ? ' (disabled)' : ''}${e.covered ? ' (covered)' : ''}${e.card ? (e.filled ? ' (a card field, filled in)' : ' (a card field)') : e.secure ? ' (password: the user types it)' : ''}` });
   }
   // Too many to tell them all: the order on the screen stays, but what matters least is left out. Its words are not known then: they come with the text.
   let told = list; if (list.length > CONTROLS) {

@@ -1,4 +1,4 @@
-'use strict'; require('./helpers/seal');
+'use strict';
 // A board with one empty place: the AI says the order, the hands find the way and make every move with a real click that is looked after.
 const test = require('node:test'); const assert = require('node:assert'); const { readRows, sayRows, boardOf, wayTo, alike } = require('../src/board'); const { readLine } = require('../src/hand-lines'); const { unpack } = require('../src/packed'); const { createNoticed } = require('../src/noticed'); const W = require('./helpers/world'); const { B, T, sleep } = W; const k = W();
 const rnd = (seed) => { let a = seed >>> 0; return (n) => { a = (Math.imul(a, 1103515245) + 12345) >>> 0; return Math.floor((a / 4294967296) * n); }; };

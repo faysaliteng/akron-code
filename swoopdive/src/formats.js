@@ -42,7 +42,7 @@ const openai = {
     const messages = [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: given.length ? [...(picture ? see(text, picture) : [{ type: 'text', text }]), ...given] : picture ? see(text, picture) : text }]; const first = given.length ? messages[messages.length - 1] : null; const parts = new WeakMap(); // what a message of the user is made of: each part can be cut by itself
     const user = (words) => { for (const w of words) messages.push({ role: 'user', content: w }); };
     return {
-      messages, user, show(more) { messages.push({ role: 'user', content: more.flatMap((p) => see(p.label, p)) }); },
+      messages, user, show(more) { messages.push({ role: 'user', content: more.flatMap((p) => (p.data == null ? [{ type: 'text', text: p.label }] : see(p.label, p))) }); },
       answer(m) {
         messages.push({ role: 'assistant', content: m.text || (m.calls.length ? null : '(…)'), ...(m.thought ? { reasoning_content: m.thought } : {}), ...(m.details ? { reasoning_details: m.details } : {}),
           ...(m.calls.length ? { tool_calls: m.calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: object(c.args) ? c.args || '{}' : '{}' }, ...(c.extra ? { extra_content: c.extra } : {}) })) } : {}) });
@@ -73,7 +73,7 @@ const openai = {
     messages: bend.between ? talk.messages.flatMap((m, i, all) => (m.role === 'user' && i && all[i - 1].role === 'tool' ? [{ role: 'assistant', content: 'I see.' }, m] : [m])) : talk.messages,
   }),
   /** A step on a screen needs a quick look, not a long thought. */
-  wish: (model, hard = false, muse = false) => (EFFORT.test(model) ? { reasoning_effort: hard ? 'high' : 'low' } : muse && /deepseek/i.test(model) ? { thinking: { type: 'enabled' } } : /deepseek|glm|kimi|qwen|hy\d/i.test(model) ? { thinking: { type: 'disabled' } } : {}),
+  wish: (model, hard = false, muse = false, deep = false) => (EFFORT.test(model) ? { reasoning_effort: hard ? 'high' : deep ? 'medium' : 'low' } : muse && /deepseek/i.test(model) ? { thinking: { type: 'enabled' } } : /deepseek|glm|kimi|qwen|hy\d/i.test(model) ? { thinking: { type: 'disabled' } } : {}),
   read(m) {
     m.first = () => m.calls[0] || null; // the call that is being written, as far as it is there
     return (j) => {
@@ -104,7 +104,7 @@ const anthropic = {
     const bare = () => { let had = false; for (const m of messages) if (m.role === 'assistant') { const c = m.content.filter((b) => !THOUGHT.test(b.type)); if (c.length !== m.content.length) { had = true; m.content = c.length ? c : [say('(…)')]; } } return had; };
     const cut = () => { const done = old.cut(); if (done) bare(); return done; };
     return {
-      system, messages, user, show(more) { const c = more.flatMap((p) => [say(p.label), see(p)]); const last = messages[messages.length - 1]; if (last.role === 'user') last.content.push(...c); else messages.push({ role: 'user', content: c }); },
+      system, messages, user, show(more) { const c = more.flatMap((p) => (p.data == null ? [say(p.label)] : [say(p.label), see(p)])); const last = messages[messages.length - 1]; if (last.role === 'user') last.content.push(...c); else messages.push({ role: 'user', content: c }); },
       answer(m) { const c = m.blocks.filter((b) => b.type !== 'text' || String(b.text).trim()); messages.push({ role: 'assistant', content: c.length ? c : [say('(…)')] }); },
       results(list, pic, words) {
         const content = list.map((r) => { const b = { type: 'tool_result', tool_use_id: r.id, content: [say(full(r) || 'Done.')], ...(r.isError ? { is_error: true } : {}) }; if (r.screen) old.add({ cost: tokens(r.screen), whole: r.whole !== false, cut: () => { b.content = [say(short(r))]; } }); return b; });
@@ -135,7 +135,7 @@ const anthropic = {
       messages: talk.messages.map((m, i) => (i === last && m.role === 'user' ? { ...m, content: m.content.map((b, k) => (k === m.content.length - 1 ? { ...b, ...mark } : b)) } : m)),
     };
   },
-  wish: (model, hard = false, muse = false) => (/claude/i.test(model) || EFFORT.test(model) ? { output_config: { effort: hard ? 'high' : 'low' } } : openai.wish(model, hard, muse)),
+  wish: (model, hard = false, muse = false, deep = false) => (/claude/i.test(model) || EFFORT.test(model) ? { output_config: { effort: hard ? 'high' : deep ? 'medium' : 'low' } } : openai.wish(model, hard, muse, deep)),
   read(m) {
     m.blocks = []; const parts = []; m.first = () => { const i = m.blocks.findIndex((b) => b && b.type === 'tool_use'); return i < 0 ? null : { id: m.blocks[i].id, name: m.blocks[i].name, args: parts[i] || '' }; };
     const close = (i) => { const b = m.blocks[i]; if (!b || b.type !== 'tool_use' || b.closed) return; const raw = parts[i] || ''; b.closed = true; const c = { id: b.id, name: b.name, args: raw || JSON.stringify(b.input || {}) }; b.input = object(c.args) || {}; m.calls.push(c); };

@@ -65,3 +65,12 @@ test('hand: who has SwoopDive wait is not told that they used the mouse, and the
     assert.doesNotMatch(said, /mouse|acted after/); assert.match(said, /had SwoopDive wait just then/); assert.match(then, /^Done/); assert.strictEqual(clicks(w).pop(), 'Reviews');
   }
 });
+
+test('hand: after a pause in the middle of a list the steps that are still open are named, in their order and without what is typed', async () => {
+  const run = async (steps) => { const w = k.screen(SHOP(), { inWords: false, stepMs: 4000 }); w.onDid = () => w.touch(); await w.tools.call('swoopdive_start', { task: 'open the reviews' });
+    try { const step = w.tools.call('swoopdive_steps', { steps }); await sleep(100); await w.tools.hold(true, 'you paused it'); await sleep(300); await w.tools.hold(false); return text(await step); } finally { await w.tools.close(); } };
+  const said = await run([{ action: 'wait', ms: 300, full: true }, { action: 'key', combo: 'cmd+a' }, { action: 'type', text: 'I have a bad shoulder' }, { action: 'click', name: 'Reviews' }]);
+  assert.match(said, /had SwoopDive wait just then/); assert.match(said, /Still open of these steps, in this order: .*press cmd\+a; type 21 characters; click Reviews\./); assert.doesNotMatch(said, /shoulder/);
+  const many = await run([{ action: 'wait', ms: 300, full: true }, ...Array.from({ length: 20 }, () => ({ action: 'click', name: 'Cart' }))]); const at = Number(/^Step (\d+) of 21 /.exec(many)[1]); assert.ok(many.includes(`; and ${21 - at + 1 - 12} more.`), many);
+  const last = await run([{ action: 'wait', ms: 300, full: true }]); assert.doesNotMatch(last, /Still open/, 'where nothing comes after it there is nothing to name');
+});

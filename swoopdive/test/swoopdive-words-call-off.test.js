@@ -1,4 +1,4 @@
-'use strict'; require('./helpers/seal');
+'use strict';
 /** "Order two", and then "no wait, make that four": what the user says while it works counts at once. Lines that have not begun are called off, the one under way ends cleanly, and the AI gets the words right away. */
 const test = require('node:test'); const assert = require('node:assert'); const W = require('./helpers/world'); const { B, T, sleep } = W; const k = W(); const LATE = 900; // ms that a slow machine may take
 const NAMES = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta']; const page = () => [T('Cart', 200, 40), ...NAMES.map((n, i) => B(n, 100, 90 + i * 40)), B('Next', 300, 100), B('Four', 300, 200)];

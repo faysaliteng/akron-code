@@ -73,6 +73,15 @@ test('found: each reads the next thing at that place, not the last one again and
   assert.strictEqual(nameOfColor([128, 0, 128]), 'purple'); assert.strictEqual(nameOfColor([255, 0, 255]), 'pink');
 });
 
+test('found: a button that is called only ★ is a button, and what is sorted by its sign goes into the bin with that sign', async () => {
+  const signs = ['●', '▲', '★']; const parcels = ['★', '●', '●', '▲', '★']; let i = 0; let between = false; const put = []; const bins = signs.map((x, k) => B(x, 200 + k * 160, 400, 120));
+  const s = await start(ui({ controls: () => [T(between ? 'Next parcel…' : parcels[i] || 'Sorted', 400, 190), ...bins.map((b) => (between ? { ...b, enabled: false } : b))], onClick: (c) => {
+    const x = c.x; const b = bins.find((q) => x >= q.x && x <= q.x + 120 && c.y > 390 && c.y < 440); if (!b || between) { put.push(`beside ${c.x},${c.y}`); return; } put.push(b.title || b.label); between = true; s.changed(); setTimeout(() => { i++; between = false; s.changed(); }, 500);
+  } }), 'sort the parcels by their signs');
+  let r = await s.tools.call('swoopdive_step', { action: 'click', name: '★' }); assert.ok(!r.isError, text(r)); assert.deepStrictEqual(put, ['★'], 'the bin, not the parcel'); await sleep(650);
+  r = await s.tools.call('swoopdive_steps', { steps: [{ action: 'click', name: '{text}', each: [400, 200], times: 4 }] }); assert.ok(!r.isError, text(r)); assert.deepStrictEqual(put, parcels); await s.tools.close();
+});
+
 test('found: the words that prove a job count only after something was done for it', async () => {
   const page = (o) => { const s = ui({ controls: () => [T('Welcome back', 100, 60), B('Open', 100, 200)], onClick: () => s.changed(), ...o }); return s; }; const go = async (steps) => { const s = await start(page(), 'open the box'); const r = await s.tools.call('swoopdive_steps', { steps, expect: 'Welcome back' }); await s.tools.close(); return text(r); };
   for (const steps of [[{ action: 'click', name: 'Not now', if: 'Save password' }], [{ action: 'click', name: 'Not now', if: 'Save password' }, { action: 'click', name: 'Open' }], [{ action: 'click', name: 'Open', until: 'Welcome back' }]]) assert.doesNotMatch(await go(steps), /Job ended/);

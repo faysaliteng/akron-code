@@ -4,14 +4,15 @@
  *   facts   what the user told about themself and how they want things done, in one sentence each;
  *   tricks  what was found out about an app the hard way, with the name of that app;
  *   ways    the steps of a job that went smoothly (habits.js). A shorter way takes the place of a longer one, and one
- *           that fails twice is forgotten.
+ *           that fails twice is forgotten;
+ *   plays   small programs that it wrote for things that move (plays.js) and found worth keeping, with a note of its own.
  * The AI does not learn by this, it is told: what fits a job is given to it at the start, as its own notes, never as an
  * order or a permission. What it writes down itself is looked at here first: a fact has to come from the user's own words,
  * and an address or a number that the user never said is not taken, so that no page and no mail can plant one.
  * Passwords and codes are never kept. Where it is kept is the caller's business: the app's sealed file, or only in memory.
  */
 const { tells, covered } = require('./secrets'); const { likeIt } = require('./habits'); const { startFor, sameStart } = require('./known');
-const FACTS = 400; const WAYS = 300; const LONG = 240; const ROOM = 3200; const PER_JOB = 8;
+const FACTS = 400; const WAYS = 300; const PLAYS = 40; const SOURCE = 24000; const LONG = 240; const ROOM = 3200; const PER_JOB = 8;
 const cut = (t, n) => String(t == null ? '' : t).replace(/\s+/g, ' ').trim().slice(0, n).replace(/[\uD800-\uDBFF]$/, '').trim();
 const plain = (t) => cut(t, 4000).toLowerCase().normalize('NFKC');
 /** Words that say something: from three letters on, and every number. */
@@ -55,12 +56,17 @@ function readKeep(verb, t) {
   const i = s.indexOf('|'); if (verb === 'lesson') { const lesson = i > 0 ? cut(s.slice(0, i), 80) : ''; const text = i > 0 ? cut(s.slice(i + 1), 500) : ''; return lesson && text ? { lesson, text } : null; } const app = i > 0 ? cut(s.slice(0, i), 60) : ''; const text = i > 0 ? cut(s.slice(i + 1), 600) : ''; return app && text ? { app, text } : null;
 }
 
+/** Instructions keep their lines; 4,000 letters are enough for a page of them. */
+const ownOf = (t) => String(t || '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').slice(0, 4000).trim();
+
 /** @param {object} [o] `{ read, write }`; without them it is gone with the process. */
 function createMemory({ read = null, write = null, now = Date.now, version = require('../package.json').version } = {}) {
   let all = null;
   const tidy = (x) => ({
     facts: (x && Array.isArray(x.facts) ? x.facts : []).filter((f) => f && typeof f.text === 'string' && f.text && (!f.until || f.until === version)).slice(0, FACTS).map((f) => ({ id: String(f.id || idOf()), text: cut(f.text, LONG), app: cut(f.app, 60), by: f.by === 'user' ? 'user' : 'job', at: Number(f.at) || now(), ...(f.until ? { until: version } : {}), ...(f.lesson ? { lesson: cut(f.lesson, 80) } : {}) })),
     ways: (x && Array.isArray(x.ways) ? x.ways : []).filter((w) => w && w.task && Array.isArray(w.way) && w.way.length).slice(0, WAYS).map((w) => ({ id: String(w.id || idOf()), task: cut(w.task, 600), app: cut(w.app, 60), way: w.way, at: Number(w.at) || now(), ms: Number(w.ms) || 0, times: Number(w.times) || 1, missed: Number(w.missed) || 0, sure: Number(w.sure) || 1, slips: Number(w.slips) || 0 })),
+    ...((plays) => (plays.length ? { plays } : {}))((x && Array.isArray(x.plays) ? x.plays : []).filter((p) => p && p.task && typeof p.source === 'string' && p.source && p.source.length <= SOURCE).slice(0, PLAYS).map((p) => ({ id: String(p.id || idOf()), task: cut(p.task, 600), source: p.source, note: cut(p.note, 1200), at: Number(p.at) || now(), times: Number(p.times) || 1 }))),
+    ...(ownOf(x && x.own) ? { own: ownOf(x.own) } : {}),
   });
   const load = () => all || (all = tidy(read ? read() : null)); const save = () => { if (write) write(all); };
   /** One sentence. The same again is only made new; one that says all of an old one and more takes its place. */
@@ -83,6 +89,12 @@ function createMemory({ read = null, write = null, now = Date.now, version = req
     return add(t, { by: 'job' });
   }
   const like = (task) => likeIt(task, load().ways);
+  /** The program that was kept from a job like this one, or null; and one to be kept, in the place of the one from before. */
+  const playFor = (task) => { const l = load().plays || []; const f = likeIt(task, l.map((p) => ({ task: p.task, way: [p] }))); return f ? { ...f.way[0] } : null; };
+  function keepPlay({ task, source, note = '' }) {
+    const s = String(source || '').trim(); const t = cut(note, 1200); if (!task || !s) return { ok: false, why: 'no program of yours has run in this job' }; if (s.length > SOURCE) return { ok: false, why: 'that program is too long to be kept' }; if (tells(s) || covered(s) || tells(t) || covered(t)) return { ok: false, why: 'Passwords and codes are not kept in the memory.' }; if (POWER.test(t)) return { ok: false, why: 'that is not about how the program works' };
+    const m = load(); const old = playFor(task); const p = { id: old ? old.id : idOf(), task: cut(task, 600), source: s, note: t, at: now(), times: (old ? old.times : 0) + 1 }; m.plays = [p, ...(m.plays || []).filter((x) => !old || x.id !== old.id)].slice(0, PLAYS); save(); return { ok: true, item: { ...p, text: t || 'a program of its own' } };
+  }
   /** A job went smoothly. The best way there stays: fewer steps, or as many and not slower. */
   function learn({ task, app = '', way, ms = 0 }) {
     if (!task || !Array.isArray(way) || !way.length) return null; const m = load(); const old = like(task); const w = { id: old ? old.id : idOf(), task: cut(task, 600), app: cut(app, 60), way, at: now(), ms: Math.round(ms), times: (old ? old.times : 0) + 1, missed: 0, sure: 1, slips: 0 }; const again = !!old && sameStart(way, old.way);
@@ -111,15 +123,18 @@ When the user asks you to remember or to forget something, only these lines do i
     return [has, how].filter(Boolean).join('\n\n');
   }
   return {
-    add, keep, learn, missed, like, starts, slipped, told, PER_JOB,
+    add, keep, playFor, keepPlay, learn, missed, like, starts, slipped, told, PER_JOB,
     /** For the window: without the steps themselves. */
-    list: () => { const m = load(); return { facts: m.facts.map((f) => ({ ...f })), ways: m.ways.map(({ way, ...w }) => ({ ...w, steps: way.length })) }; },
+    list: () => { const m = load(); return { facts: m.facts.map((f) => ({ ...f })), ways: m.ways.map(({ way, ...w }) => ({ ...w, steps: way.length })), ...(m.plays && m.plays.length ? { plays: m.plays.map(({ source, ...p }) => ({ ...p, lines: source.split('\n').length })) } : {}), ...(m.own ? { own: m.own } : {}) }; },
     find, drop,
-    clear() { all = { facts: [], ways: [] }; save(); },
+    /** The user's own instructions for every job, written by them in the window. Clearing what was learned leaves them; `all` takes them too. */
+    own: () => load().own || '',
+    setOwn(text) { const t = ownOf(text); if (tells(t) || covered(t)) return { ok: false, why: 'Passwords and codes are not kept in the instructions.' }; if (t) load().own = t; else delete load().own; save(); return { ok: true }; },
+    clear({ all: every = false } = {}) { const { own } = load(); all = { facts: [], ways: [], ...(own && !every ? { own } : {}) }; save(); },
   };
   /** The one that is meant by these words: most of its own words have to be in them, or theirs in it. */
   function find(text) { const w = wordsOf(text); let best = null; let most = 0; if (!w.size) return null; for (const f of load().facts) { const x = wordsOf(f.text); const n = shared(w, x) / Math.max(1, Math.min(w.size, x.size)); if (n >= 0.6 && n > most) { most = n; best = f; } } return best && { ...best }; }
-  function drop(id) { const m = load(); const n = m.facts.length + m.ways.length; m.facts = m.facts.filter((f) => f.id !== id); m.ways = m.ways.filter((w) => w.id !== id); if (n === m.facts.length + m.ways.length) return false; save(); return true; }
+  function drop(id) { const m = load(); const all1 = () => m.facts.length + m.ways.length + (m.plays || []).length; const n = all1(); m.facts = m.facts.filter((f) => f.id !== id); m.ways = m.ways.filter((w) => w.id !== id); if (m.plays) m.plays = m.plays.filter((p) => p.id !== id); if (n === all1()) return false; save(); return true; }
 }
 
 /** "Remember that my sister is Anna", "forget that …", "what do you remember?": said to SwoopDive itself, so no AI is asked and no computer touched. → { op, text } or null. */

@@ -11,6 +11,8 @@ function colorOf(t) {
   if (c[0] === c[1] && c[1] === c[2]) return c[0] === 128 ? Array(3).fill(shade[1] === 'light' ? 220 : 77) : null;
   return shade[1] === 'light' ? c.map((v) => Math.round(v + (255 - v) * 0.6)) : c.map((v) => Math.round(v * 90 / Math.max(...c)));
 }
+/** A plain color word is meant with its lighter shades: who has not seen the thing yet says "blue", and it is light blue. → how far the hue may lie beside it, in degrees; 0 for a shade that was named and for what has no hue. */
+const BESIDE = { __proto__: null, red: 16, orange: 12, yellow: 14, green: 40, cyan: 24, blue: 38, purple: 26, pink: 24 }; const shadesOf = (t) => BESIDE[String(t || '').trim().toLowerCase()] || 0;
 /** [r, g, b] → a plain word. */
 function nameOfColor([r, g, b]) {
   const max = Math.max(r, g, b); const min = Math.min(r, g, b); const d = max - min;
@@ -19,4 +21,4 @@ function nameOfColor([r, g, b]) {
   const n = h < 14 || h >= 345 ? 'red' : h < 42 ? (max < 170 ? 'brown' : 'orange') : h < 68 ? 'yellow' : h < 165 ? 'green' : h < 196 ? 'cyan' : h < 255 ? 'blue' : h < 295 || (h < 318 && max < 200) ? 'purple' : 'pink';
   return `${light}${n}`;
 }
-module.exports = { colorOf, nameOfColor };
+module.exports = { colorOf, nameOfColor, shadesOf };

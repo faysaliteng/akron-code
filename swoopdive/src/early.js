@@ -41,7 +41,7 @@ function createLiveList(head = {}, ahead = null) {
   const items = []; let ended = false; let waiting = []; const tell = () => { const w = waiting; waiting = []; for (const f of w) f(); };
   const until = async (f) => { while (!f()) await new Promise((res) => waiting.push(res)); };
   const list = {
-    live: true, args: head, broken: false, begun: 0,
+    live: true, args: head, broken: false, begun: 0, asks: 0,
     start(i) { list.begun = Math.max(list.begun, i + 1); if (ahead) ahead(items.slice(list.begun)); },
     push(s) { items.push(s); tell(); if (ahead) ahead(items.slice(list.begun)); },
     /** The answer is there as a whole: `args` are the other arguments as they turned out. */
@@ -49,8 +49,10 @@ function createLiveList(head = {}, ahead = null) {
     /** The answer broke off or cannot be read: nothing more is done. */
     drop() { list.broken = true; ended = true; tell(); },
     /** Step i, once it is known; undefined when there is none. */
-    async at(i) { await until(() => i < items.length || ended); return list.broken || i >= Math.min(items.length, MOST) ? undefined : items[i] || {}; },
+    async at(i) { if (i > list.asks) { list.asks = i; tell(); } await until(() => i < items.length || ended); return list.broken || i >= Math.min(items.length, MOST) ? undefined : items[i] || {}; },
     async all() { await until(() => ended); return items; },
+    /** Resolves when the first n steps are over: the one after them is asked for. */
+    async past(n) { await until(() => list.asks >= n || list.broken); return !list.broken; },
     /** The same list, up to the first step that `fits` does not take: `cut` says which one that was. */
     upTo(fits) {
       const part = Object.create(list); part.cut = -1; const over = (i) => part.cut >= 0 && i >= part.cut;

@@ -331,8 +331,8 @@ func keptPicture() {
 // MARK: - The one door of the requests
 
 let KEPT_CMDS: Set<String> = ["click", "drag", "down", "up", "move", "scroll", "type", "paste", "key", "ax_tree", "ax_node", "hit", "menus", "caret", "list_at", "activate", "front", "person", "activity", "ping", "trusted", "hush", "browser", "keymap",
-                              "watch_start", "watch_stop", "watch_status", "diary", "patch", "ocr", "ocr_load", "frame", "shapes", "past", "moment", "react_start", "react_status", "react_stop", "spots_set", "spots_clear", "spots_status"]
-let KEPT_LOOKS: Set<String> = ["diary", "patch", "ocr", "frame", "shapes", "moment", "watch_status"], KEPT_IDLE: Set<String> = ["ping", "trusted", "watch_stop", "activity", "ocr_load", "react_status", "react_stop", "spots_status", "spots_clear", "keymap"]
+                              "watch_start", "watch_stop", "watch_status", "diary", "patch", "ocr", "ocr_load", "frame", "shapes", "past", "moment", "react_start", "react_status", "react_stop", "spots_set", "spots_clear", "spots_hold", "spots_status"]
+let KEPT_LOOKS: Set<String> = ["diary", "patch", "ocr", "frame", "shapes", "moment", "watch_status"], KEPT_IDLE: Set<String> = ["ping", "trusted", "watch_stop", "activity", "ocr_load", "react_status", "react_stop", "spots_status", "spots_clear", "spots_hold", "keymap"]
 
 /// Every request comes through here. Without a chosen window, and none before, nothing happens but the call of `handle`.
 func ruled(_ req: [String: Any]) throws -> [String: Any] {

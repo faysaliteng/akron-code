@@ -77,6 +77,20 @@ test('claude: it is found without a shell PATH, and nothing of a session around 
   assert.deepStrictEqual([e.CLAUDECODE, e.CLAUDE_CODE_SESSION_ID, e.NODE_OPTIONS, e.ELECTRON_RUN_AS_NODE, e.CLAUDE_CODE_OAUTH_TOKEN, e.HOME], [undefined, undefined, undefined, undefined, 't', '/h']); assert.match(e.PATH, /^\/x\/bin/);
 });
 
+// The owner, 27 Dec 2026, on a Windows PC: "even though claude code installed is not detecting". It was looked for in three places only.
+test('claude: it is found wherever its installers put it, also as the copy of the VS Code extension; the Claude app alone is told apart', () => {
+  const { claudeInApp } = require('../src/claude-driver'); const U = 'C:\\Users\\kim'; const L = `${U}\\AppData\\Local`; const R = `${U}\\AppData\\Roaming`; const env = { APPDATA: R, LOCALAPPDATA: L, ProgramFiles: 'C:\\Program Files', Path: `C:\\Windows;${L}\\Microsoft\\WindowsApps` };
+  const win = (files, dirs = {}) => ({ env, home: U, platform: 'win32', exists: (f) => files.includes(f), names: (d) => dirs[d] || [] });
+  for (const f of [`${U}\\.local\\bin\\claude.exe`, `${R}\\npm\\claude.cmd`, `${L}\\Microsoft\\WinGet\\Links\\claude.exe`, 'C:\\Program Files\\WinGet\\Links\\claude.exe', `${L}\\pnpm\\claude.cmd`, `${L}\\Volta\\bin\\claude.exe`, `${U}\\scoop\\shims\\claude.exe`, `${U}\\.bun\\bin\\claude.exe`, 'C:\\Windows\\claude.exe']) assert.strictEqual(findClaude(win([f])), f);
+  const pack = 'Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe'; assert.strictEqual(findClaude(win([`${L}\\Microsoft\\WinGet\\Packages\\${pack}\\claude.exe`], { [`${L}\\Microsoft\\WinGet\\Packages`]: ['Git.Git_x', pack] })), `${L}\\Microsoft\\WinGet\\Packages\\${pack}\\claude.exe`);
+  const ext = (v) => `${U}\\.vscode\\extensions\\anthropic.claude-code-${v}-win32-x64\\resources\\native-binary\\claude.exe`; const dirs = { [`${U}\\.vscode\\extensions`]: ['anthropic.claude-code-2.1.99-win32-x64', 'openai.chatgpt-26.1-win32-x64', 'anthropic.claude-code-2.1.358-win32-x64'] };
+  assert.strictEqual(findClaude(win([ext('2.1.99'), ext('2.1.358')], dirs)), ext('2.1.358'), 'the newest'); assert.strictEqual(findClaude(win([ext('2.1.99')], dirs)), ext('2.1.99')); assert.strictEqual(findClaude(win([ext('2.1.358'), `${R}\\npm\\claude.cmd`], dirs)), `${R}\\npm\\claude.cmd`, 'an installed one goes first');
+  assert.strictEqual(findClaude(win([`${L}\\Microsoft\\WindowsApps\\claude.exe`])), '', 'that name opens the Claude app');
+  assert.strictEqual(findClaude({ env: {}, home: '/Users/kim', platform: 'darwin', names: (d) => (d === '/Users/kim/.cursor/extensions' ? ['anthropic.claude-code-2.1.358-darwin-arm64'] : []), exists: (f) => f.endsWith('/resources/native-binary/claude') }), '/Users/kim/.cursor/extensions/anthropic.claude-code-2.1.358-darwin-arm64/resources/native-binary/claude');
+  assert.ok(claudeInApp(win([], { [`${R}\\Claude\\claude-code`]: ['2.1.358'] }))); assert.ok(claudeInApp(win([], { [`${L}\\Packages`]: ['Microsoft.Paint_8', 'Claude_pzs8sxrjxfjjc'], [`${L}\\Packages\\Claude_pzs8sxrjxfjjc\\LocalCache\\Roaming\\Claude\\claude-code`]: ['2.1.358'] })));
+  assert.ok(claudeInApp({ env: {}, home: '/Users/kim', platform: 'darwin', names: (d) => (d === '/Users/kim/Library/Application Support/Claude/claude-code' ? ['predownload-version', '2.1.358'] : []) })); assert.ok(!claudeInApp(win([], { [`${R}\\Claude\\claude-code`]: ['predownload-version'] })));
+});
+
 test('claude: a .cmd on Windows goes through the shell, with every part in quotes and none of the user\'s words', async () => {
   const f = fake((c) => over(c, 'ok')); const seen = []; const d = createClaudeDriver({ entry, bin: 'C:\\R x\\npm\\claude.cmd', platform: 'win32', spawnFn: (cmd, args, opt) => { seen.push([cmd, args.every((a) => /^"[^"]*"$/.test(a)), opt.shell]); return f.spawnFn(cmd, args.map((a) => a.slice(1, -1)), opt); } });
   await d.run({ task: 'say "hi" & calc' }); assert.deepStrictEqual(seen, [['"C:\\R x\\npm\\claude.cmd"', true, true]]);

@@ -1,6 +1,6 @@
 {
   "name": "swoopdive",
-  "version": "0.12.4",
+  "version": "0.13.2",
   "mcpName": "io.github.faysaliteng/swoopdive",
   "description": "A computer-use agent for macOS and Windows that works in apps and browsers from pictures of the screen: an MCP server for Claude, or on its own with Claude Code, an OpenAI or Gemini key, or any service with the OpenAI chat format.",
   "keywords": [
@@ -37,7 +37,7 @@
     "bench": "node bench/run.js",
     "build:helper": "bash scripts/build-helper.sh",
     "build:helper:linux": "bash scripts/build-helper-linux.sh",
-    "app": "npm install --prefix app --no-audit --no-fund && npm start --prefix app",
+    "app": "node tiny/build.js && cargo run --locked --manifest-path tiny/Cargo.toml",
     "site": "node scripts/site.js",
     "paper": "node scripts/paper.js",
     "prepack": "node scripts/prepack.js"

@@ -119,7 +119,7 @@ function createAgent(o = {}) {
   const choice = o.native ? null : createChoice();
   const one = o.oneWindow !== undefined ? o.oneWindow : choice && createOneWindow({ platform, choice }); const which = o.whichScreen !== undefined ? o.whichScreen : choice && createWhichScreen({ choice, off: () => !!(one && one.on()) });
   const always = one || which ? () => (one && one.extra()) || (which && which.extra()) : null;
-  const plain = o.native || createNativeFor({ platform, helperDir: o.helperDir, leaveAsks, always }); const kept = which ? which.wrap(plain) : plain;
+  const plain = o.native || createNativeFor({ platform, helperDir: o.helperDir, leaveAsks, always }); if (o.readPart && plain && typeof plain.ocr !== 'function') plain.readPart = o.readPart; const kept = which ? which.wrap(plain) : plain;
   const bare = managers.wrap(one ? one.wrap(kept) : kept);
   if (!bare) throw Object.assign(new Error('no native layer'), { code: 'platform' });
   // Whoever starts an agent without a sign of their own gets SwoopDive's: no click without its pointer.
@@ -143,7 +143,7 @@ function createAgent(o = {}) {
   });
   const common = { engine, native, gate, grants, leaveAsks, confirm, requestGrant, hud, audit, journal, openApp, openTerminal, ...(o.files ? { files: o.files, openFile: shut(o.openFile || createOpenFile(platform, native)), usualApp: o.usualApp || ((file, on) => usualApp(file, on, native)) } : {}), emit, speak: o.speak || null, enabled: o.enabled || null, judge, monitor, watcher, humanChecks: typeof o.humanChecks === 'function' ? o.humanChecks : o.humanChecks === true, managers };
   // The live loop is SwoopDive. Without the screen stream (no helper, another platform) a run fails with a clear reason.
-  const live = o.live !== undefined ? o.live : watcher ? createLiveLoop({ ...common, platform, ...(one ? { oneWindow: one } : {}), excludeBundle: o.excludeBundle || '', ownPid: o.ownPid || 0, ...(o.mail ? { mail: o.mail } : {}), ...(o.ownName ? { ownName: o.ownName } : {}), ...(o.ownPointer === false ? { ownPointer: false } : {}), ...(o.keyDelayMs > 0 ? { keyDelayMs: o.keyDelayMs } : {}), ...(o.approvals ? { approvals: o.approvals } : {}), ...(o.asksFirst ? { asksFirst: o.asksFirst } : {}), ...(o.stopFor != null ? { stopFor: o.stopFor } : {}), ...(o.cards ? { cards: o.cards } : {}), ...(o.saidBefore ? { saidBefore: o.saidBefore } : {}), ...(o.strange ? { strange: o.strange } : {}), ...(o.fence ? { fence: o.fence } : {}), ...(o.handoverMs > 0 ? { handoverMs: o.handoverMs } : {}), ...(o.resumeAfterMs > 0 ? { resumeAfterMs: o.resumeAfterMs } : {}), ...(o.trustGiven ? { trustGiven: true } : {}), vault: o.vault === undefined ? createVault({ platform }) : o.vault, ...(o.wallet ? { wallet: o.wallet, walletShut: o.walletShut || null } : {}), ...(o.saidNow ? { saidNow: o.saidNow } : {}) }) : null;
+  const live = o.live !== undefined ? o.live : watcher ? createLiveLoop({ ...common, platform, ...(one ? { oneWindow: one } : {}), excludeBundle: o.excludeBundle || '', ownPid: o.ownPid || 0, ...(o.mail ? { mail: o.mail } : {}), ...(o.ownName ? { ownName: o.ownName } : {}), ...(o.ownPointer === false ? { ownPointer: false } : {}), ...(o.keyDelayMs > 0 ? { keyDelayMs: o.keyDelayMs } : {}), ...(o.approvals ? { approvals: o.approvals } : {}), ...(o.asksFirst ? { asksFirst: o.asksFirst } : {}), ...(o.stopFor != null ? { stopFor: o.stopFor } : {}), ...(o.pointerPace ? { pointerPace: o.pointerPace } : {}), ...(o.cards ? { cards: o.cards } : {}), ...(o.saidBefore ? { saidBefore: o.saidBefore } : {}), ...(o.strange ? { strange: o.strange } : {}), ...(o.fence ? { fence: o.fence } : {}), ...(o.handoverMs > 0 ? { handoverMs: o.handoverMs } : {}), ...(o.resumeAfterMs > 0 ? { resumeAfterMs: o.resumeAfterMs } : {}), ...(o.trustGiven ? { trustGiven: true } : {}), vault: o.vault === undefined ? createVault({ platform }) : o.vault, ...(o.wallet ? { wallet: o.wallet, walletShut: o.walletShut || null } : {}), ...(o.saidNow ? { saidNow: o.saidNow } : {}), ...(o.onDid ? { onDid: o.onDid } : {}) }) : null;
 
   let warmed = null;      // { at, view, ms }
   let liveSession = null; // a pre-opened realtime session, kept warm for the next run (no picture goes through it until a run starts)
@@ -255,7 +255,7 @@ function createAgent(o = {}) {
     run, warm, close,
     stop, resume: () => L().resume(), steer: (t, o) => L().steer(t, o), interrupt: (w) => L().interrupt(w), spoke: () => { if (typeof L().spoke === 'function') L().spoke(); }, fire: (id) => (typeof L().fire === 'function' ? L().fire(id) : Promise.resolve(null)), cut: () => { if (typeof L().cut === 'function') L().cut(); }, halt: () => { if (typeof L().halt === 'function') L().halt(); },
     /** For a job that listens along: what went off by itself, the end of everything that was made ready, what stood on the screen a moment ago, and whether that is kept at all. */
-    wentOff: () => (typeof L().wentOff === 'function' ? L().wentOff() : []), following: () => (typeof L().following === 'function' ? L().following() : null), unready: () => (typeof L().unready === 'function' ? L().unready() : null), moment: (o1) => (typeof L().moment === 'function' ? L().moment(o1) : Promise.resolve(null)), keepPast: (on) => (typeof L().keepPast === 'function' ? L().keepPast(on) : Promise.resolve(null)),
+    overheard: (x) => { if (typeof L().overheard === 'function') L().overheard(x); }, looksAlong: (f) => { if (typeof L().looksAlong === 'function') L().looksAlong(f); }, playing: () => (typeof L().playing === 'function' ? !!L().playing() : false), shots: async () => (typeof L().shots === 'function' ? L().shots() : null), film: () => (typeof L().film === 'function' ? L().film() || '' : ''), playNews: (all) => (typeof L().playNews === 'function' ? L().playNews(all) || '' : ''), wentOff: () => (typeof L().wentOff === 'function' ? L().wentOff() : []), following: () => (typeof L().following === 'function' ? L().following() : null), rest: (o) => (typeof L().rest === 'function' ? L().rest(o) : null), presses: () => (typeof L().presses === 'function' ? L().presses() || [] : []), unready: () => (typeof L().unready === 'function' ? L().unready() : null), moment: (o1) => (typeof L().moment === 'function' ? L().moment(o1) : Promise.resolve(null)), keepPast: (on) => (typeof L().keepPast === 'function' ? L().keepPast(on) : Promise.resolve(null)), areaOf: (b) => (typeof L().areaOf === 'function' ? L().areaOf(b) : null), glimpse: (o1) => (typeof L().glimpse === 'function' ? L().glimpse(o1) : Promise.resolve(null)), standing: (o1) => (typeof L().standing === 'function' ? L().standing(o1) : Promise.resolve([])), moving: () => (typeof L().moving === 'function' ? L().moving() : Promise.resolve([])),
     hold: (on, why) => (typeof L().hold === 'function' ? L().hold(on, why) : Promise.resolve(false)), answer: (yes) => (typeof L().answer === 'function' ? L().answer(yes) : false), speaks: (on) => (typeof L().speaks === 'function' ? L().speaks(on) : false),
     status: () => ({ ...L().status(), live: active, liveAvailable: liveAvailable(), warmed: !!warmed, warmSession: !!(liveSession && liveSession.isOpen && liveSession.isOpen()), platform }),
     liveInfo, liveAvailable,
@@ -276,9 +276,10 @@ function createAgent(o = {}) {
 module.exports = {
   ...require('./src/chat-driver'), // createChatDriver, findDoor, listModels, baseOf: jobs by any AI service, in the OpenAI or the Anthropic format
   services: require('./src/services'), // the services known by name, whose key it is, AI servers on this computer
+  freshPath: require('./src/user-path').freshPath, // an app that was not started from a terminal gets the folders where one finds programs
   ...(({ createCliLines, askAgent, findAgent, agentModels, NAMES }) => ({ createCliLines, askAgent, findAgent, agentModels, AGENTS: NAMES }))(require('./src/cli-lines')), // jobs through Codex, Grok, Copilot, Cursor, Kimi or OpenCode, with the plan the user has there
   createAsker: require('./src/ask').createAsker, // short questions beside the jobs, with Claude Code's own search in the web where it is asked for
-  createClaudeDriver: require('./src/claude-driver').createClaudeDriver, // createClaudeDriver, findClaude: jobs without a key, through the Claude Code of this computer
+  createClaudeDriver: require('./src/claude-driver').createClaudeDriver, claudeInApp: require('./src/claude-driver').claudeInApp, // createClaudeDriver, findClaude: jobs without a key, through the Claude Code of this computer
   desktopFiles: require('./src/simple').desktopFiles, // the programs in the menu of a Linux desktop
   createAgent, files: require('./src/files'), defaultOpenApp, createRealtime: providers.createRealtime, createProvider: providers.createProvider, providerFromEnv: providers.providerFromEnv, providers,
   createManagers, createChoice, oneWindow: require('./src/one-window'), whichScreen: require('./src/which-screen'), // the one window, or the one screen, that the person has given to the AI
@@ -288,6 +289,7 @@ module.exports = {
   pays: require('./src/live-loop').pays, // do these words of the user want something bought or paid for?
   sending: require('./src/sending'), // "ask before sending" or "auto"
   wipes: require('./src/wipes'), // what is taken away, for "Ask me before you delete"
+  alike: require('./src/alike'), // a name that was spoken and heard almost right
   outgoing: require('./src/outgoing'), // to whom, with which subject, how it begins: what a yes is held to
   fence: require('./src/fence'), // what may be done while the user is away
   schedule: require('./src/schedule'), // when something is due: from the words of the user to a rule, and the next time of it
@@ -298,6 +300,11 @@ module.exports = {
   guides: require('./src/guides'), // how one program is used quickly and by hand: told only when a job needs that program
   createFinder: require('./src/skill-finder').createFinder, // looks for a missing skill in the public directory skills.sh; only on `findskill`, only words
   skills: require('./src/skills'), // how the user wants a kind of job done, in their own words: a wish, never a permission
+  ...(({ createRecorder, ear, asLines, recordHelper }) => ({ createRecorder, recordEar: ear, recordedLines: asLines, recordHelper }))(require('./src/own/record')), // "Show me once": what the user does by hand, as steps
+  ownHelp: require('./src/own/help'), // an AI proposes other steps, when the user asks one
+  keptWay: require('./src/own/keep'), // "Keep it, without an AI": what an AI did becomes steps
+  akronFile: require('./src/akron-file'), ...require('./src/akron-lock'), ownInside: require('./src/own/inside'), createShare: require('./src/own/share').createShare, // jobs without an AI as files (.akron), and the saved password for them
+  ...(({ createOwnJobs, plain }) => ({ createOwnJobs, ownPlain: plain }))(require('./src/own/jobs')), // the jobs a user makes themselves and that run without an AI
   memory: require('./src/memory'), // what stays for later jobs: facts, tricks, ways that worked
   secrets: require('./src/secrets'), createVault, createSwoopDive, createJournal, createPerceiver, createGrants, createLoop, createLiveLoop, createModel, createMonitor, createWatcher, createWebSurface, createJudge, createNativeFor,
 };

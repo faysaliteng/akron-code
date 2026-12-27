@@ -12,11 +12,11 @@ const { askWithDialog } = require('../src/dialog');
 
 const APPS = { Calculator: { name: 'Calculator', bundleId: 'com.apple.calculator', pid: 5 }, Terminal: { name: 'Terminal', bundleId: 'com.apple.Terminal', pid: 9 }, Safari: { name: 'Safari', bundleId: 'com.apple.Safari', pid: 7 }, Blender: { name: 'Blender', bundleId: 'org.blender', pid: 11 }, Harbor: { name: 'Harbor', bundleId: 'x.harbor', pid: 12 } };
 /** The real agent and live loop on a fake screen; `confirm` is the person at the dialog. */
-function setup({ approvals = 'ask', confirm = async () => true, stepMs = 3000, idleMs, focus = null, node = null, guides } = {}) {
+function setup({ approvals = 'ask', confirm = async () => true, stepMs = 3000, idleMs, focus = null, node = null, guides, hands = {} } = {}) {
   let id = 0; let front = APPS.Calculator; const did = []; const cards = []; const started = []; let userInput = null;
   let originX = 0; const s = { label: () => '7', shown: 'display 408' };
   const act = (k) => async (o) => { did.push([k, o]); id++; if (s.onDid) s.onDid(did.length); return { ok: true }; };
-  const native = { hit: async (p) => ({ ok: true, hit: true, app: front, node: { role: 'AXButton', title: s.label(p), x: 0, y: 0, w: 50, h: 50 } }), clickAt: act('click'), type: act('type'), key: act('key'), scroll: act('scroll'), drag: act('drag'), move: async () => ({ ok: true }), front: async () => ({ front }), activate: async () => ({ ok: true }), stop() {}, ...(node ? { node } : {}) };
+  const native = { hit: async (p) => ({ ok: true, hit: true, app: front, node: { role: 'AXButton', title: s.label(p), x: 0, y: 0, w: 50, h: 50 } }), clickAt: act('click'), type: act('type'), key: act('key'), scroll: act('scroll'), drag: act('drag'), move: async () => ({ ok: true }), front: async () => ({ front }), activate: async () => ({ ok: true }), stop() {}, ...(node ? { node } : {}), ...hands };
   const watcher = { start: async (o) => { started.push(o); id++; return { ok: true, scope: o.crop ? 'window' : 'display' }; }, stop: async () => ({ ok: true }), status: async () => ({ ok: true, frameId: id, stillMs: 500 }), settle: async () => { s.settles = (s.settles || 0) + 1; return {}; }, lastError: () => '',
     frame: async (o) => { s.frames = (s.frames || 0) + 1; watcher.last = o; return { ok: true, jpeg: 'QUJD', width: 200, height: 100, scale: 0.5, pointsWidth: 400, pointsHeight: 200, originX, frameId: id }; } };
   const engine = { see: async ({ app } = {}) => { const a = app ? APPS[app] : front; if (!a) throw new Error('not running'); return { text: s.shown, snapshot: { snap: 's', app: a, windowFrame: { x: 100, y: 50, w: 400, h: 200 }, focus, ...(s.more || {}), ...(s.windows ? { windows: s.windows } : {}), elements: s.elements ? s.elements() : [] } }; }, last: () => null };
@@ -46,6 +46,16 @@ test('mcp: a whole job: picture, a click at the picture\'s own pixels, a result 
   assert.match(text(await s.tools.call('swoopdive_finish', { result: '408, in 13 pt' })), /^Job ended \(done\): 408, in 13 pt(?! \(not confirmed)/, 'the size of a font is a setting, nobody writes it on the screen');
   assert.match(text(await s.tools.call('swoopdive_step', { action: 'look' })), /No job is running/);
   await s.tools.close();
+});
+
+test('mcp: what a program has said at its end is not lost when the words that prove the job come in the same answer, whether they prove it or not', async () => {
+  const eyes = async (q) => { await new Promise((r) => setTimeout(r, 5)); return { ok: true, frame: Date.now(), at: Date.now(), saw: (q.ask || []).map(() => [250, 250, 250]) }; }; let lamp = () => {}; const hands = { eyes, hand: async (q) => { if (q.do === 'click') lamp(); return { ok: true }; } };
+  for (const [source, says] of [['wait(30)\nclick(50, 40)\nnext()\nshows(["a red lamp"])\nwait(400)\nshows(["a red lamp"])\nnote("two lamps")\nreturn "both seen"', /Your program ended after [\d.]+ s: it gave back both seen\. .*Its notes: .*two lamps/], ['wait(30)\nclick(50, 40)\ntell("begun")\nnote("one lamp")\nwhile (true) next()', /Your program goes on, [\d.]+ s so far\..*one lamp/]]) {
+    for (const [words, over] of [['408', true], ['512', false]]) {
+      const s = setup({ hands }); s.shown = 'display 40'; lamp = () => { s.shown = 'display 408'; }; await s.tools.call('swoopdive_start', { task: 'watch the lamps', app: 'Calculator' }); s.tools.looksAlong((things) => (things.length ? [{ at: Date.now() - 20, has: [1], ms: 20 }] : [])); const l = createLiveList(); l.push({ action: 'react', when: 'program', ms: 60000, program: source }); const run = s.tools.call('swoopdive_steps', { steps: l }); await new Promise((r) => setTimeout(r, 600)); l.end({ expect: words }); const r = await run;
+      assert.match(r.played || '', says, `${words}: ${text(r)}`); assert.doesNotMatch(r.played, /Picture \d/, 'the picture of that step is an old one'); if (over) { assert.match(text(r), /Job ended \(done\)/); if (/shows/.test(source)) assert.match(s.tools.film(), /"a red lamp": \d.*Done: 0\.\d\d click 50 40\.$/, 'and it can still be told after the job when what was there'); } else { assert.doesNotMatch(text(r), /Job ended/); assert.match(text(r), says, 'and the AI reads it, since the job goes on'); } await s.tools.close();
+    }
+  }
 });
 
 test('mcp: without an app the whole screen is captured; "open" goes on in another app with its own approval', async () => {

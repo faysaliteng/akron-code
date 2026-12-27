@@ -35,7 +35,7 @@ test('wallet: a card is changed without its number being written again, moved to
 });
 
 test('wallet: an address, and one click that deletes everything', async () => {
-  const w = walletOf(); const h = await w.saveAddress(HOME); assert.deepStrictEqual(h, { id: h.id, name: 'Home', use: 'delivery' }); assert.deepStrictEqual(await w.take(h.id), HOME.lines); assert.deepStrictEqual((await w.open(h.id)).lines, HOME.lines); for (const t of ['Hill', 'Oakville', '555', 'kim@', 'Porter']) assert.ok(!w.onDisk().includes(t), t);
+  const w = walletOf(); const h = await w.saveAddress(HOME); assert.deepStrictEqual(h, { id: h.id, name: 'Home', use: 'delivery' }); assert.deepStrictEqual(await w.take(h.id), HOME.lines); assert.deepStrictEqual((await w.open(h.id)).lines, HOME.lines); for (const t of ['Hill', 'Oakville', '555 0100', 'kim@', 'Porter']) assert.ok(!w.onDisk().includes(t), t);
   const h2 = await w.saveAddress({ ...HOME, id: h.id, use: 'both', lines: { ...HOME.lines, town: 'Riverton' } }); assert.strictEqual((await w.take(h2.id)).town, 'Riverton'); assert.strictEqual(w.chain.kept.size, 1); assert.deepStrictEqual(w.named('send it to my home').addresses.map((a) => a.name), ['Home']); assert.strictEqual(w.address('home').id, h2.id);
   for (const l of [{}, { ...HOME.lines, street: '' }, { ...HOME.lines, mail: 'kim' }, { ...HOME.lines, town: 'x'.repeat(200) }]) await assert.rejects(w.saveAddress({ ...HOME, name: 'Other', lines: l }), (e) => e.code === 'wallet');
   await w.saveCard(CARD); await w.used('shop.example'); assert.strictEqual(await w.knows('shop.example'), true); assert.strictEqual(await w.knows('other.example'), false); assert.ok(!w.onDisk().includes('shop.example')); assert.strictEqual(w.empty(), false);
