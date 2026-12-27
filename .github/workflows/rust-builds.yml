@@ -118,8 +118,8 @@ jobs:
       fail-fast: false
       matrix:
         # Linux: the oldest Ubuntu there is; a program built there also starts on newer systems, never the other way round.
-        # A branch whose name begins with rust-lin or rust-win runs that system alone, without the long measurement.
-        include: ${{ fromJSON(startsWith(github.ref_name, 'rust-lin') && '[{"system":"linux","os":"ubuntu-22.04"}]' || startsWith(github.ref_name, 'rust-win') && '[{"system":"windows","os":"windows-2025"}]' || '[{"system":"windows","os":"windows-2025"},{"system":"linux","os":"ubuntu-22.04"},{"system":"macos","os":"macos-latest"}]') }}
+        # A branch whose name begins with rust-lin, rust-mac or rust-win runs that system alone, without the long measurement.
+        include: ${{ fromJSON(startsWith(github.ref_name, 'rust-lin') && '[{"system":"linux","os":"ubuntu-22.04"}]' || startsWith(github.ref_name, 'rust-mac') && '[{"system":"macos","os":"macos-latest"}]' || startsWith(github.ref_name, 'rust-win') && '[{"system":"windows","os":"windows-2025"}]' || '[{"system":"windows","os":"windows-2025"},{"system":"linux","os":"ubuntu-22.04"},{"system":"macos","os":"macos-latest"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     defaults:
@@ -275,7 +275,7 @@ jobs:
           ! grep -qE '^(FAIL|Error)|Error:' test-output/first-steps.txt && [ "$(grep -cE '^[0-9]+ of [0-9]+$' test-output/first-steps.txt)" = 4 ]
       - name: Somebody with a lot of data, how long the waits are (scripts/perf/scenes.js)
         id: scenes
-        if: ${{ !cancelled() && steps.where.outcome == 'success' && !startsWith(github.ref_name, 'rust-lin') && !startsWith(github.ref_name, 'rust-win') }}
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !startsWith(github.ref_name, 'rust-lin') && !startsWith(github.ref_name, 'rust-win') && !startsWith(github.ref_name, 'rust-mac') }}
         timeout-minutes: 30
         run: |
           unset AKRON_RAN # nothing beside the app while it is measured
