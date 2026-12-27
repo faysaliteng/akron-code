@@ -261,8 +261,9 @@ module.exports = (x) => {
   // The panel beside the chat (EnvPanelRows.jsx).
   const panel = async () => {
     if (await app.page("Boolean(document.querySelector('[data-testid=env-panel]'))")) return;
-    await app.page("__t.click(document.querySelector('.conv-overview-badge') ? document.querySelector('.conv-overview-badge').closest('button') : [...document.querySelectorAll('button')].find((b) => /overview/i.test(b.title || b.getAttribute('aria-label') || ''))); true"); await sleep(400);
-    await app.page("__t.click([...document.querySelectorAll('.overview-pop button')].find((b) => b.title === 'Environment')); true"); await app.until("document.querySelector('[data-testid=env-panel]')", { what: 'the panel beside the chat' });
+    await app.until("document.querySelector('.conv-overview-badge') || [...document.querySelectorAll('button')].some((b) => /overview/i.test(b.title || b.getAttribute('aria-label') || ''))", { what: 'the button for the overview' });
+    await app.page("__t.click(document.querySelector('.conv-overview-badge') ? document.querySelector('.conv-overview-badge').closest('button') : [...document.querySelectorAll('button')].find((b) => /overview/i.test(b.title || b.getAttribute('aria-label') || ''))); true");
+    await app.until("(() => { const b = [...document.querySelectorAll('.overview-pop button')].find((e) => e.title === 'Environment'); if (!b) return false; __t.click(b); return true; })()", { what: 'the button for the panel' }); await app.until("document.querySelector('[data-testid=env-panel]')", { what: 'the panel beside the chat' });
   };
   const press = (sel, words = '') => app.until(`(() => { const e = [...document.querySelectorAll(${J(sel)})].find((b) => !${J(words)} || ${words ? `/${words}/` : '/./'}.test(b.textContent)); if (!e || e.disabled) return false; __t.click(e); return true; })()`, { ms: 8000, what: `something to click: ${sel} ${words}` });
   F('Memory, notebooks, documents, notepads',
@@ -287,7 +288,7 @@ module.exports = (x) => {
   // What the views ask for when they open: each call once, with the made-up project. None of them signs in, installs,
   // opens anything or leaves this computer. Every one has to be answered, and not by an error of the code itself.
   F('Everything else (channels in none of the lines above)', ['every view gets an answer to what it asks', async () => {
-    const f = J(at('hello.js')); const asks = `autoCurateStatus() orgStatus() cyberhuntStatus() pluginCategories() suggestPlugins("tests",{}) pluginStats() registryStatus() pluginAuthStatus("made-up") parts("status") cliTerminalTurns("claude",{}) cliResumeId("made-up","claude")
+    const slow = []; const f = J(at('hello.js')); const asks = `autoCurateStatus() orgStatus() cyberhuntStatus() pluginCategories() suggestPlugins("tests",{}) pluginStats() registryStatus() pluginAuthStatus("made-up") parts("status") cliTerminalTurns("claude",{}) cliResumeId("made-up","claude")
       eventHookInfo() getSandbox() sandboxCheck({kind:"command",value:"ls"}) secretStatus() secretList() searchAll({query:"six",cwd:${p}}) searchFiles({query:"hello",cwd:${p}}) getMindmap(${p}) netPolicyList() claudeImportScan([]) getHooks(${p}) listCommands(${p}) listWorkspaceFiles(${p},"hel")
       mentionGit(${p}) mentionChats("a") mentionRules(${p}) resolveCommand("made-up","",${p}) projectMemoryList(${p}) getProjectMemory(${p}) listAuditLedger(5) listCheckpoints("made-up") turnDiffs("made-up","made-up",${p}) gitDiffFiles(${p}) sessionHealth({}) allSessionsHealth([]) searchSessionIndex({query:"six"}) proactiveState() getCuratedMemory()
       pushGetConfig() poolStatus() sessionLog("made-up") expandPath("~") inferWorkspace([${p}]) studioInspect({}) voiceStatus() projectTrustList(${p}) sideCalls("list") shellList() worktreeCheck(${p}) worktreeSleeping(${p}) specsList(${p}) jumpPorts([${p}]) sessionSearch("six") serverInfo() diff("a\\nb","a\\nc","x") resolveUrl("hello.js",${p})
@@ -297,11 +298,11 @@ module.exports = (x) => {
     const bad = []; let n = 0;
     for (const a of asks) {
       if (!await app.page(`typeof window.autobot[${J(a.slice(0, a.indexOf('(')))}] === 'function'`)) { bad.push(`${a}: no such call`); continue; }
-      const r = await call(`A.${a}.then((v) => ({ v: v === undefined ? null : v }), (e) => ({ no: String(e && e.message || e) }))`, { ms: 40000 }).catch((e) => ({ no: `not answered: ${e.message.slice(0, 80)}` })); n += 1;
+      const began = Date.now(); const r = await call(`A.${a}.then((v) => ({ v: v === undefined ? null : v }), (e) => ({ no: String(e && e.message || e) }))`, { ms: 40000 }).catch((e) => ({ no: `not answered: ${e.message.slice(0, 80)}` })); n += 1; if (Date.now() - began > 1500) slow.push(`${a.slice(0, 40)} ${Date.now() - began} ms`);
       const said = r.no || J(r.v).slice(0, 4000); if (r.no || /is not defined|is not a function|Cannot (read|set) prop|not (yet|available) in the Tauri build|No handler registered/.test(said)) bad.push(`${a.slice(0, 50)}: ${(r.no || said).slice(0, 160)}`);
       if (process.env.AKRON_LOOK) console.log(`     ${a.slice(0, 44)} ${said.slice(0, 150)}`);
     }
-    void f; assert.deepStrictEqual(bad, []); return `${n} calls`;
+    void f; assert.deepStrictEqual(bad, []); return `${n} calls${slow.length ? `; slow: ${slow.join(', ')}` : ''}`;
   }]);
 
   F('Crash reports and stall watch',
@@ -316,7 +317,7 @@ module.exports = (x) => {
   F('Languages of the window', ['another language is taken over, also one that is written from the right', async () => {
     const to = async (l) => { await app.page(`(() => { const s = JSON.parse(localStorage.getItem('autobot:settings') || '{}'); s.locale = ${J(l)}; localStorage.setItem('autobot:settings', JSON.stringify(s)); setTimeout(() => location.reload(), 50); return true; })()`); await sleep(1500); await app.until("document.querySelector('.inputbar textarea, textarea')", { ms: 30000 }); await sleep(500); };
     const look = () => app.page("(() => { const r = document.querySelector('[dir]'); return { dir: r && r.getAttribute('dir'), text: document.body.innerText.slice(0, 400) }; })()"); const en = await look();
-    await to('de'); const de = await look(); assert.notStrictEqual(de.text, en.text, `nothing changed: ${de.text.slice(0, 200)}`); await to('ar'); const ar = await look(); assert.strictEqual(ar.dir, 'rtl'); assert.match(ar.text, /[\u0600-\u06ff]/); return de.text.replace(/\s+/g, ' ').slice(0, 100);
+    await to('de'); const de = await look(); assert.notStrictEqual(de.text, en.text, `nothing changed: ${de.text.slice(0, 200)}`); await to('ar'); await app.until("document.querySelector('[dir]') && document.querySelector('[dir]').getAttribute('dir') === 'rtl'", { what: 'a page written from the right' }); const ar = await look(); assert.strictEqual(ar.dir, 'rtl'); assert.match(ar.text, /[\u0600-\u06ff]/); return de.text.replace(/\s+/g, ' ').slice(0, 100);
   }]);
   return stops;
 };

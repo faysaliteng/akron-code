@@ -81,7 +81,7 @@ document.getElementById('login').addEventListener('submit', async (e) => {
     const press = (m, label) => node(`require('./electron-shim/menu').onMenuClick({ id: ${JSON.stringify(m.template.find((t) => t.label === label).id)} }); await wait(300); return true;`);
     await check('menu', 'a link', async () => { const m = await menuAt('pa'); assert.deepStrictEqual(m.items, [mac ? 'Copy' : 'Copy (off)', 'Copy Link Address', 'Select All'], JSON.stringify(m)); /* a right click on a Mac selects what it hits */ assert.strictEqual(m.params.linkURL, 'https://example.com/x'); assert.strictEqual(m.params.linkText, 'a link'); return JSON.stringify(m.items); });
     // WebKitGTK takes a selection away when the right button comes down on it before it was ever drawn, 2 ms after it was made: no hand is that quick.
-    await check('menu', 'a selection', async () => { await app.page("getSelection().selectAllChildren(document.getElementById('pp')); true"); await sleep(250); const m = await menuAt('pp'); assert.strictEqual(m.params.selectionText, 'some plain words'); assert.ok(m.items.includes('Copy'), JSON.stringify(m.items)); return JSON.stringify(m.items); });
+    await check('menu', 'a selection', async () => { let m; for (let n = 0; n < 4; n += 1) { await app.page("getSelection().selectAllChildren(document.getElementById('pp')); true"); await sleep(250 * 2 ** n); m = await menuAt('pp'); if (m.params.selectionText) break; } assert.strictEqual(m.params.selectionText, 'some plain words'); assert.ok(m.items.includes('Copy'), JSON.stringify(m.items)); return JSON.stringify(m.items); });
     await check('menu', 'an image, and "Copy Image" puts it on the clipboard', async () => {
       const m = await menuAt('pi', 'getSelection().removeAllRanges()');
       assert.strictEqual(m.params.mediaType, 'image'); assert.strictEqual(m.params.hasImageContents, true);
@@ -295,6 +295,7 @@ document.getElementById('login').addEventListener('submit', async (e) => {
       for (const js of [true, false]) for (const url of [`${base}/colours`, 'data:text/html,<p>kind', require('url').pathToFileURL(file).href]) {
         const said = await node(`const t = Date.now(); let step = 'load'; const w = new electron.BrowserWindow({ show: false, width: 300, height: 200, webPreferences: { javascript: ${js}, partition: 'proof' } }); const all = (async () => { await w.loadURL(${JSON.stringify(url)}); step = 'picture after ' + (Date.now() - t); await w.webContents.capturePage(); step = 'PDF after ' + (Date.now() - t); await w.webContents.printToPDF({}); return 'all well after ' + (Date.now() - t); })().catch((e) => step + ': ' + e.message); try { return await Promise.race([all, wait(22000).then(() => 'stuck at ' + step)]); } finally { w.destroy(); }`, { ms: 40000 }).catch((e) => String(e.message).slice(0, 200));
         console.log(`     scripts ${js ? 'on ' : 'off'} ${url.slice(0, 5)}: ${said}`);
+        if (/stuck/.test(said)) console.log(app.log().split('\n').filter((l) => /^\[trace\] \d+ page/.test(l)).slice(-8).map((l) => `       ${l.slice(0, 240)}`).join('\n'));
       }
     }
   } finally {

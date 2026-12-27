@@ -63,7 +63,7 @@ pub fn starts(label: &str, url: &tauri::Url) {
 }
 /// The address that WebView2 tells, or the one that it hides.
 pub fn address(label: &str, url: String) -> String {
-    if url != "about:blank" {
+    if url != "about:blank" && !url.is_empty() {
         return url;
     }
     known_of(label, |k| k.inside.clone()).unwrap_or(url)
@@ -211,6 +211,11 @@ unsafe fn listen(app: AppHandle, label: &str, controller: ICoreWebView2Controlle
             // SAFETY: as above.
             unsafe { (args.IsSuccess(&mut good)?, args.WebErrorStatus(&mut why)?) };
             let refused = known_of(&label, |k| std::mem::take(&mut k.refused));
+            let now = taken(|p| unsafe { view.Source(p) });
+            crate::ops::trace(|| format!("page {label} completed: good {}, reason {}, refused {refused}, source {:?}", good.as_bool(), why.0, crate::ops::page::short(&now)));
+            if good.as_bool() && now.parse::<tauri::Url>().is_err() {
+                crate::host::page_ended(&label, &address(&label, String::new()));
+            }
             if good.as_bool() || (refused && why == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED) {
                 return Ok(());
             }

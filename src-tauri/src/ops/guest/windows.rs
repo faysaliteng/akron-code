@@ -625,6 +625,7 @@ unsafe fn starting(g: &Rc<Guest>, args: &ICoreWebView2NavigationStartingEventArg
         let scheme = url.split(':').next().unwrap_or("").to_ascii_lowercase();
         let web = scheme == "http" || scheme == "https";
         let redirect = flag(|b| args.IsRedirected(b));
+        crate::ops::trace(|| format!("guest {} starting {nav} {}: redirect {redirect}, expects {:?}, late {:?}, no {}", g.id, crate::ops::page::short(&url), g.expect.borrow(), g.late.borrow(), g.no.get()));
         let expected = !redirect && g.expect.borrow().as_deref().is_some_and(|e| same_address(e, &url));
         let go = |mine: bool| {
             if mine {
@@ -688,6 +689,7 @@ unsafe fn starting(g: &Rc<Guest>, args: &ICoreWebView2NavigationStartingEventArg
         if web || scheme == "file" || scheme == "blob" {
             let (mine, no) = (redirect && g.mine.get() == Some(nav), g.no.get());
             ask(id, "go", v, move |a| {
+                crate::ops::trace(|| format!("guest {id} answer for {}: {a:?}, no was {no}, is {:?}", crate::ops::page::short(&url), guest(id).map(|g| g.no.get())));
                 // Another address from the app in the meantime counts more than where the page wanted to go.
                 if let (Some(g), Some("allow")) = (guest(id).filter(|g| g.no.get() == no), a.as_ref().and_then(Value::as_str)) {
                     *g.expect.borrow_mut() = Some(url.clone());
@@ -717,6 +719,7 @@ unsafe fn completed(g: &Guest, args: &ICoreWebView2NavigationCompletedEventArgs)
         }
         let mine = g.mine.get() == Some(nav);
         let url = source(&g.view);
+        crate::ops::trace(|| format!("guest {} completed {nav} {}: http {http}, good {}, mine {mine}, loading {}", g.id, crate::ops::page::short(&url), flag(|b| args.IsSuccess(b)), g.loading.get()));
         if http > 0 {
             tell(g.id, "response", json!({ "url": url, "status": http, "main": true }));
         }

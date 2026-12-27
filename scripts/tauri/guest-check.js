@@ -98,7 +98,8 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
     if (only && part !== 'start' && !only.includes(part)) return;
     const t = Date.now(); let r;
     try { r = { part, name, ok: true, note: (await fn()) || '' }; } catch (e) { r = { part, name, ok: false, note: String(e.message || e).split('\n').slice(0, 4).join(' | ') }; }
-    r.ms = Date.now() - t; results.push(r); console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${part}: ${name} (${r.ms} ms)${r.note ? ` ${r.note}` : ''}`);
+    if (!r.ok) { const l = app.log().split('\n').filter((x) => /^\[trace\]|^\[guest\]/.test(x)); r.trace = l.slice(-25); await app.page("(() => { if (document.querySelector('.settings-modal')) __t.key(document.body, 'Escape'); return true; })()").catch(() => {}); }
+    r.ms = Date.now() - t; results.push(r); console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${part}: ${name} (${r.ms} ms)${r.note ? ` ${r.note}` : ''}`); if (r.trace) console.log(r.trace.map((x) => `     ${x.slice(0, 260)}`).join('\n'));
   };
   const want = (ok, what) => { if (!ok) throw new Error(what); };
   const MARK = [255, 0, 200];
@@ -117,8 +118,9 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
     }
     if (process.platform === 'darwin') { app.shot(f); const p = png(f); const k = p.w / W; const top = p.h - H * k; return { file: f, W, H, css: (x, y) => p.at(x * k, top + y * k) }; }
     await app.page(`(() => { for (const at of ['left:0;top:0', 'right:0;bottom:0']) { const e = document.createElement('i'); e.className = '__mark'; e.style.cssText = 'position:fixed;z-index:2147483647;width:8px;height:8px;background:rgb(${MARK});' + at; document.body.append(e); } return true; })()`); await sleep(500);
-    app.shot(f); await app.page("document.querySelectorAll('.__mark').forEach((e) => e.remove()); true");
-    const p = png(f); let [l, t, r, b] = [1e9, 1e9, -1, -1]; for (let y = 0; y < p.h; y += 2) for (let x = 0; x < p.w; x += 2) if (near(p.at(x, y), MARK, 16)) { l = Math.min(l, x); t = Math.min(t, y); r = Math.max(r, x + 2); b = Math.max(b, y + 2); }
+    // On a slow machine the marks are drawn later; what else has changed by then is drawn with them.
+    let p; let l; let t; let r; let b; for (const end = Date.now() + 20000; ;) { app.shot(f); p = png(f); [l, t, r, b] = [1e9, 1e9, -1, -1]; for (let y = 0; y < p.h; y += 2) for (let x = 0; x < p.w; x += 2) if (near(p.at(x, y), MARK, 16)) { l = Math.min(l, x); t = Math.min(t, y); r = Math.max(r, x + 2); b = Math.max(b, y + 2); } if ((r - l >= 100 && b - t >= 100) || Date.now() > end) break; await sleep(500); }
+    await app.page("document.querySelectorAll('.__mark').forEach((e) => e.remove()); true");
     if (r - l < 100 || b - t < 100) throw new Error(`the page is not to be found on the screen (${f})`); const k = (r - l) / W; return { file: f, W, H, css: (x, y) => p.at(l + x * k, t + y * k) };
   };
   const TAG = "[...document.querySelectorAll('webview')].find((e) => e.offsetWidth)";

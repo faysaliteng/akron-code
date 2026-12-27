@@ -83,8 +83,7 @@ async function run(bin, which, shots) {
         const said = JSON.parse(fs.readFileSync(path.join(home, 'userdata', 'page-storage.json'), 'utf8')); return `${said.set} taken over, ${said.kept} kept, no room for ${said.full.length}`;
       });
       for (const [, title, q, a] of had.chats) await step(app, `the chat "${title}" is in the list and opens with its messages`, async () => {
-        await app.page(`(() => { const e = __t.all('*').find((x) => x.children.length === 0 && x.textContent.trim() === ${JSON.stringify(title)}); if (!e) throw new Error('not in the list'); __t.click(e); return true; })()`);
-        await app.until(`document.body.innerText.includes(${JSON.stringify(q)}) && document.body.innerText.includes(${JSON.stringify(a)})`);
+        await opens(title, q, a);
       });
       await step(app, 'a chat that only the page had kept is in the list too', async () => { await opens(had.pageChat, 'All right.'); });
       await step(app, 'the key and the project are there, and the key can be opened', async () => {

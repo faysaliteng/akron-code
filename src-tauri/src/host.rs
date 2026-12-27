@@ -977,8 +977,17 @@ pub fn page_load(webview: &Webview<Wry>, payload: &tauri::webview::PageLoadPaylo
             tauri::webview::PageLoadEvent::Started => "started",
             tauri::webview::PageLoadEvent::Finished => "finished",
         };
+        crate::ops::trace(|| format!("page {} {e} {}", webview.label(), crate::ops::page::short(payload.url().as_str())));
         bridge::mark(&format!("page {} {e}", webview.label()));
         br.send(json!({ "t": "page", "w": webview.label(), "e": e, "u": crate::ops::page::address(webview.label(), payload.url().to_string()) }));
+    }
+}
+
+/// A page has ended to load under an address that Tauri does not take for one, so that it says nothing itself.
+#[cfg(windows)]
+pub fn page_ended(label: &str, url: &str) {
+    if let Some(br) = bridge::get() {
+        br.send(json!({ "t": "page", "w": label, "e": "finished", "u": url }));
     }
 }
 

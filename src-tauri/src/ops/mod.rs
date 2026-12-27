@@ -43,6 +43,17 @@ pub fn held<T>(f: impl FnOnce() -> T) -> Result<T, String> {
     Ok(f())
 }
 
+/// What a page does, line by line, for a check that failed (`AKRON_TRACE`; test builds only).
+#[allow(dead_code)]
+pub fn trace(what: impl FnOnce() -> String) {
+    #[cfg(feature = "drive")]
+    if std::env::var_os("AKRON_TRACE").is_some() {
+        eprintln!("[trace] {} {}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_millis() % 1_000_000), what());
+    }
+    #[cfg(not(feature = "drive"))]
+    let _ = what;
+}
+
 /// An event for the Node side: `channel.area('<area>').on('<event>', value => …)`.
 #[allow(dead_code)]
 pub fn event(area: &str, name: &str, value: Value) {

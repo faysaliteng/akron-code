@@ -88,6 +88,7 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
     ...(packaged || !engine ? {} : { AKRON_SPEECH_ENGINE: engine }), // "not packaged" would look for it in the source folder only (electron/voice/engine.js)
     // As a person starts it, with the first-run setup. The mark for windows is off, AKRON_TEST stays on (it keeps the app away from the person's real accounts); the AI tools it would fetch and
     // update by itself still stay away.
+    AKRON_TRACE: '1', // what the pages do, in the log (src-tauri/src/ops/mod.rs)
     ...(process.env.AKRON_RAN ? { AKRON_RAN: process.env.AKRON_RAN, AKRON_RAN_KEYS: ranKeys() } : {}), // sidecar/ran.js
     ...(asPerson ? { AKRON_NO_DIALOG: '', AKRON_ISOLATE_RUNTIMES: '1' } : {}),
     ...env,

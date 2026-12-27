@@ -44,8 +44,14 @@ function key(code) { alone(); if (process.platform !== 'darwin') throw new Error
 
 /** Windows: the list of notifications (Windows key and N), where one lies that was not shown because nobody is to be disturbed. */
 function notifications() {
-  alone();
+  alone(); const bell = find('Notifications'); if (bell) { click(bell.x, bell.y); return; }
   powershell(`Add-Type -Namespace A -Name K -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, System.UIntPtr e);'; [A.K]::keybd_event(0x5B,0,0,[UIntPtr]::Zero); [A.K]::keybd_event(0x4E,0,0,[UIntPtr]::Zero); [A.K]::keybd_event(0x4E,0,2,[UIntPtr]::Zero); [A.K]::keybd_event(0x5B,0,2,[UIntPtr]::Zero)`);
 }
 
-module.exports = { notifications, click, find, shownNames, banner, key, powershell };
+/** Windows: what lies in the list of notifications for a program, by its app user model id, and whether anything is let through at all. */
+function listed(id) {
+  alone();
+  return powershell(`[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null; $n = @(); try { $n = @([Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory('${id}') | ForEach-Object { $_.Content.InnerText }) } catch { $n = @('error: ' + $_.Exception.Message) }; $s = ''; try { $s = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('${id}').Setting } catch { $s = 'error: ' + $_.Exception.Message }; 'setting ' + $s + '; ' + $n.Count + ' in the list: ' + ($n -join ' | ')`);
+}
+
+module.exports = { listed, notifications, click, find, shownNames, banner, key, powershell };

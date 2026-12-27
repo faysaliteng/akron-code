@@ -160,7 +160,9 @@ fn download(label: &str, e: tauri::webview::DownloadEvent<'_>) -> bool {
 
 /// May the window go to this address? `None`: not such a window, the app's own rule decides.
 pub fn may_open(label: &str, url: &Url) -> Option<bool> {
-    Some(match way(label, url, os::frame())? {
+    let way = way(label, url, os::frame())?;
+    crate::ops::trace(|| format!("page {label} wants {}: {}", short(url.as_str()), match way { Way::Open => "open", Way::Shut => "shut", Way::Ask => "ask" }));
+    Some(match way {
         Way::Open => {
             #[cfg(windows)]
             os::starts(label, url);
@@ -169,6 +171,10 @@ pub fn may_open(label: &str, url: &Url) -> Option<bool> {
         Way::Shut => false,
         Way::Ask => os::hold(label, url).unwrap_or_else(|| contents().get(label).is_some_and(|p| p.free)),
     })
+}
+/// The beginning of an address, for a line of a log.
+pub fn short(url: &str) -> String {
+    url.chars().take(60).collect()
 }
 enum Way {
     Open,

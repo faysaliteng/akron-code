@@ -17,8 +17,8 @@ const J = JSON.stringify;
 const win = process.platform === 'win32'; const mac = process.platform === 'darwin';
 
 /** The last "DO Tool {json}" in a text; the JSON ends where it is whole, whatever the chat adds behind it. */
-function order(t) {
-  const i = t.lastIndexOf('DO '); const m = i < 0 ? null : /^DO (\w+) (?=\{)/.exec(t.slice(i)); if (!m) return null; const rest = t.slice(i + m[0].length);
+function order(t, word = 'DO') {
+  const i = t.lastIndexOf(`${word} `); const m = i < 0 ? null : /^[A-Z]+ (\w+) (?=\{)/.exec(t.slice(i)); if (!m) return null; const rest = t.slice(i + m[0].length);
   for (let e = rest.indexOf('}'); e >= 0; e = rest.indexOf('}', e + 1)) { try { JSON.parse(rest.slice(0, e + 1)); return { name: m[1], arguments: rest.slice(0, e + 1) }; } catch (_) { /* further */ } }
   return null;
 }
@@ -35,7 +35,9 @@ function madeUpAi() {
       if (refuse > 0) { refuse -= 1; res.statusCode = 429; res.setHeader('content-type', 'application/json'); res.end(J({ error: { message: 'full', type: 'rate_limit' } })); return; }
       const text = (m) => (typeof m.content === 'string' ? m.content : (m.content || []).map((p) => p.text || '').join('\n'));
       const last = q.messages[q.messages.length - 1]; let call = null; let words = `The made-up AI heard ${q.messages.length} messages.`;
-      if (last.role === 'tool') words = `The tool said: ${text(last).slice(0, 300)}`;
+      const offers = (m) => m && (q.tools || []).some((t) => t.function.name === m.name); const own = q.messages.filter((m) => m.role === 'user' && /\bTHEN \w+ \{/.test(text(m))).pop(); const next = own && order(text(own), 'THEN');
+      if (last.role === 'tool' && offers(next) && !q.messages.slice(q.messages.indexOf(own)).some((m) => (m.tool_calls || []).some((c) => c.function.name === next.name))) call = next; // "DO one {...} THEN other {...}"
+      else if (last.role === 'tool') words = `The tool said: ${text(last).slice(0, 300)}`;
       else { const m = order(text(last)); if (m && (q.tools || []).some((t) => t.function.name === m.name)) call = m; else if (/LINK http/.test(text(last))) words = `Here is [the made-up page](${/LINK (http\S+)/.exec(text(last))[1]}) for you.`; else if (/tomatoes/.test(text(last))) words = 'Tomatoes need six hours of sun.'; }
       const base = { id: 'x', created: 1, model: 'made-up-1' }; const usage = { prompt_tokens: 5, completion_tokens: 6, total_tokens: 11 };
       const message = call ? { role: 'assistant', content: null, tool_calls: [{ index: 0, id: `c${asked.length}`, type: 'function', function: call }] } : { role: 'assistant', content: words };

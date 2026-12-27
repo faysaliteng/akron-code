@@ -307,6 +307,11 @@ jobs:
         if: ${{ !cancelled() && steps.where.outcome == 'success' }}
         timeout-minutes: 30
         run: sh scripts/tauri/on-screen.sh node scripts/tauri/tour.js "$BIN" --show 2>&1 | tee test-output/tour.txt
+      - name: Every function that no other step calls, one by one (tour-atoms.js)
+        id: atoms
+        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        timeout-minutes: 20
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/tour.js "$BIN" --show --atoms 2>&1 | tee test-output/tour-atoms.txt
       - name: Notification with its click, akron:// link, start at login (system-proof.js, macOS and Windows)
         id: system_proof
         if: ${{ !cancelled() && runner.os != 'Linux' && steps.where.outcome == 'success' }}
