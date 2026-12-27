@@ -651,6 +651,11 @@ mod drive {
     pub fn test(v: &WebView, a: &Value) -> Answer<Value> {
         let own = v.toplevel().and_then(|w| w.downcast::<gtk::Window>().ok()).ok_or("no window")?;
         match text(a, "do") {
+            // The process that draws this page ends, as in a crash.
+            "crash" => {
+                v.terminate_web_process();
+                Ok(json!({ "ended": true }))
+            }
             "rightClick" => {
                 let (x, y) = (number(a, "x").unwrap_or(0.0), number(a, "y").unwrap_or(0.0));
                 for kind in [gdk::EventType::ButtonPress, gdk::EventType::ButtonRelease] {

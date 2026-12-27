@@ -36,7 +36,7 @@ function madeUpAi() {
       const text = (m) => (typeof m.content === 'string' ? m.content : (m.content || []).map((p) => p.text || '').join('\n'));
       const last = q.messages[q.messages.length - 1]; let call = null; let words = `The made-up AI heard ${q.messages.length} messages.`;
       if (last.role === 'tool') words = `The tool said: ${text(last).slice(0, 300)}`;
-      else { const m = order(text(last)); if (m && (q.tools || []).some((t) => t.function.name === m.name)) call = m; else if (/tomatoes/.test(text(last))) words = 'Tomatoes need six hours of sun.'; }
+      else { const m = order(text(last)); if (m && (q.tools || []).some((t) => t.function.name === m.name)) call = m; else if (/LINK http/.test(text(last))) words = `Here is [the made-up page](${/LINK (http\S+)/.exec(text(last))[1]}) for you.`; else if (/tomatoes/.test(text(last))) words = 'Tomatoes need six hours of sun.'; }
       const base = { id: 'x', created: 1, model: 'made-up-1' }; const usage = { prompt_tokens: 5, completion_tokens: 6, total_tokens: 11 };
       const message = call ? { role: 'assistant', content: null, tool_calls: [{ index: 0, id: `c${asked.length}`, type: 'function', function: call }] } : { role: 'assistant', content: words };
       const why = call ? 'tool_calls' : 'stop';
@@ -71,6 +71,8 @@ async function tour(bin, { only = '', show = false } = {}) {
   const ai = await madeUpAi(); let bad = 0; let good = 0;
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-drive-'))); const tools = path.join(home, 'made-up-tools'); fs.mkdirSync(tools); madeUpAgent(tools);
   const PATH = `${tools}${path.delimiter}${win ? process.env.PATH || process.env.Path : '/usr/bin:/bin:/usr/sbin:/sbin'}`;
+  // What the Electron version left in the store of its browser pane: somebody was signed in to the page that this walk serves.
+  const old = require('../../test/helpers/old-cookies'); try { old.store(path.join(home, 'userdata'), 'autobot', [{ host: '127.0.0.1', name: 'login', ...(win ? { plain: 'alice' } : { sealed: old.sealed('127.0.0.1', 'alice') }), secure: false }]); } catch (e) { console.log(`     no made-up cookies: ${e.message}`); }
   const app = await launch({ bin, home, unseen: !show && process.platform !== 'linux', env: { PATH, ...(show ? { AKRON_DRIVE_HOLD: '1' } : {}) }, onLog: process.env.AKRON_LOG ? (t) => process.stderr.write(t) : null });
   const P = path.join(app.home, 'my-project'); const at = (...x) => path.join(P, ...x);
   const put = (f, t) => { fs.mkdirSync(path.dirname(at(f)), { recursive: true }); fs.writeFileSync(at(f), t); };
@@ -88,7 +90,8 @@ async function tour(bin, { only = '', show = false } = {}) {
   const reads = (text, ms = 40000) => app.until(`document.body.innerText.includes(${J(text)})`, { ms, what: `"${text}" on the page` });
   /** Sends a message and waits for a new answer that holds these words. */
   const answers = async (text, words, ms = 40000) => { const n = `document.body.innerText.split(${J(words)}).length`; await loaded(); const was = await app.page(n); await send(text); await app.until(`${n} > ${was}`, { ms, what: `a new "${words}" on the page` }); };
-  const x = { answers, app, ai, P, at, put, git, call, fine, until, asked, yes, box, loaded, send, reads, show };
+  const op = (name, a) => app.node(`return require('./channel').host(${J(name)}, { w: electron.BrowserWindow.getAllWindows()[0]._label, label: electron.BrowserWindow.getAllWindows()[0]._label, ...${J(a)} })`);
+  const x = { answers, op, app, ai, P, at, put, git, call, fine, until, asked, yes, box, loaded, send, reads, show };
 
   fs.mkdirSync(P, { recursive: true }); fs.writeFileSync(path.join(app.home, '.gitconfig'), '[user]\n\tname = Alice\n\temail = alice@example.test\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n[core]\n\tautocrlf = false\n');
   put('hello.js', 'const a = 1;\nfunction six() { return 6; }\nmodule.exports = { six };\n'); put('src/other.js', 'module.exports = 2; // marmalade\n'); put('README.md', '# My project\n'); put('package.json', '{ "name": "my-project", "scripts": { "test": "node --test" } }\n');

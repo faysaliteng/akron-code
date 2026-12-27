@@ -10,8 +10,8 @@ const J = JSON.stringify;
 const win = process.platform === 'win32'; const mac = process.platform === 'darwin';
 
 module.exports = (x) => {
-  const { app, ai, P, at, put, git, call, fine, until, yes, send, answers, loaded, box, show } = x;
-  const p = J(P); const { MCP } = require('./tour');
+  const { app, ai, P, at, put, git, call, fine, until, yes, send, answers, loaded, box, show, op, home } = x;
+  const p = J(P); void home; const { MCP } = require('./tour');
   const has = (v, t) => assert.ok((typeof v === 'string' ? v : J(v)).includes(t), `no ${t} in ${J(v).slice(0, 400)}`);
   const windows = async () => (await app.windows()).filter((w) => w.visible).length;
   const stops = [];
@@ -50,7 +50,7 @@ module.exports = (x) => {
     }],
     ['a plan of work is written and ticked off', async () => { const s = await fine(`A.specsCreate(${p}, { title: 'Made up', text: 'x' })`); await fine(`A.specsWrite(${p}, ${J(s.slug)}, 'tasks.md', '- [ ] one\\n- [ ] two\\n')`); await fine(`A.specsSetTask(${p}, ${J(s.slug)}, 0, true)`); has(fs.readFileSync(path.join(s.dir, 'tasks.md'), 'utf8'), '- [x] one'); }],
     ['the rules of the swarm and its pools are read', async () => { has(await fine("A.swarmRules('get')"), 'Swarm'); assert.ok((await call('A.poolsPreset()')).roles.planner); }],
-    ['an agent of the chat starts another one', async () => { const n = ai.asked.length; await answers('DO Task {"description":"count","prompt":"How do tomatoes grow?","subagent_type":"general-purpose"}', 'The tool said'); const by = ai.asked.slice(n); assert.ok(by.length >= 3, `only ${by.length} questions to the AI`); has(by[by.length - 1].messages, 'six hours of sun'); return `${by.length} questions to the AI`; }]);
+    ['an agent of the chat starts another one', async () => { const n = ai.asked.length; await answers('In this project, let a helper read the file hello.js: DO Task {"description":"count","prompt":"Read hello.js in this project, then tell me how tomatoes grow.","subagent_type":"general-purpose"}', 'The tool said'); const by = ai.asked.slice(n); assert.ok(by.length >= 3, `only ${by.length} questions to the AI`); has(by[by.length - 1].messages, 'six hours of sun'); return `${by.length} questions to the AI`; }]);
 
   F('Browser extension in the user\'s Chrome',
     ['the door for it is open, and it says what it may', async () => { const s = await call('A.extBridgeStatus()'); assert.ok(s.running && s.port > 0); return `port ${s.port}, version ${s.extensionVersion}`; }],
@@ -163,11 +163,11 @@ module.exports = (x) => {
   F('Licence and sign-in to Akron', ['without an account it says so', async () => { const s = await call('A.licenseStatus()'); await call('A.lightSetupStatus()'); return J(s).slice(0, 180); }]);
 
   F('Permission questions and safety rules',
-    ['the chat asks before a command, "Allow" lets it run', async () => {
+    ['the chat asks before a command: no lets nothing run, yes lets it run', async () => {
       await call("A.setSettings({ permissionMode: 'ask', uiState: { permissions: 'ask' } })"); await app.page("localStorage.setItem('autobot:permissions', 'ask'); setTimeout(() => location.reload(), 50); true"); await sleep(1500); await loaded();
-      const n = ai.asked.length; const said = "document.body.innerText.split('The tool said').length"; const was = await app.page(said); await send(`DO Bash ${J({ command: `echo ran > "${at('ran.txt').replace(/\\/g, '/')}"`, description: 'writes' })}`); await sleep(1500);
-      const shown = await app.until("(() => { const b = __t.all('button').filter((e) => /^(Allow|Allow once|Yes)/.test(e.innerText.trim())); return b.length && b.map((e) => e.innerText.trim()).join(' / '); })()", { ms: 20000 }).catch(async (e) => { throw new Error(`${e.message}; tools ${(ai.asked[n] && ai.asked[n].tools || []).map((t) => t.function.name).join(' ').slice(0, 300)}; the page shows ${await app.page("document.body.innerText.slice(-500)")}`); });
-      assert.ok(!fs.existsSync(at('ran.txt')), 'it ran before the answer'); await app.page("__t.click(__t.all('button').find((e) => /^(Allow|Allow once|Yes)/.test(e.innerText.trim()))); true"); await app.until(`${said} > ${was}`, { ms: 20000 }); assert.ok(fs.existsSync(at('ran.txt')), 'it did not run'); return shown;
+      const said = "document.body.innerText.split('The tool said').length"; const order = `DO Bash ${J({ command: `echo ran > "${at('ran.txt').replace(/\\/g, '/')}"`, description: 'writes' })}`; const choices = "__t.all('.perm-dock-options > *').map((e) => e.innerText.replace(/\\s+/g, ' ').trim())";
+      const round = async (what) => { const was = await app.page(said); await send(order); const shown = await app.until(`(() => { const c = ${choices}; return c.length > 2 && c; })()`, { ms: 20000, what: 'the question' }); assert.ok(!fs.existsSync(at('ran.txt')), 'it ran before the answer'); await app.page(`__t.click(document.querySelector(${J(what)})); true`); await app.until(`${said} > ${was}`, { ms: 20000 }); return shown; };
+      await round('.perm-dock-skip-btn'); assert.ok(!fs.existsSync(at('ran.txt')), 'it ran after a no'); const shown = await round('.perm-dock-options > button'); assert.ok(fs.existsSync(at('ran.txt')), 'it did not run after a yes'); return shown.join(' / ').slice(0, 160);
     }],
     ['a rule is kept, decides, and is removed', async () => { await yes(() => call(`A.addPermissionRule({ list: 'deny', rule: 'Bash(curl *)', cwd: ${p} })`)); has(await call(`A.getPermissions(${p})`), 'curl'); const d = await call(`A.checkPermission('Bash', { command: 'curl example.invalid' }, ${p}, 'ask')`); assert.match(J(d), /deny/); await yes(() => call(`A.removePermissionRule({ list: 'deny', rule: 'Bash(curl *)', cwd: ${p} })`)); }],
     ['the record of what was allowed is whole', async () => { const v = await call('A.verifyAuditLedger()'); assert.ok(v.ok !== false, J(v)); return J(v).slice(0, 120); }]);
@@ -177,7 +177,7 @@ module.exports = (x) => {
     ['the rules of a project are written', async () => { await fine(`A.agentsMdSave({ scope: 'project', cwd: ${p}, content: 'Count to six.' })`); has(fs.readFileSync(at('AGENTS.md'), 'utf8'), 'Count to six'); }],
     ['the settings open', async () => { await app.page("__t.click(document.querySelector('[aria-label=Settings]')); true"); await app.until("document.querySelector('.settings-modal')", { ms: 8000 }); const n = await app.page("document.querySelector('.settings-modal').innerText.length"); await app.page("__t.key(document.activeElement || document.body, 'Escape'); true"); return `${n} characters`; }]);
 
-  F('Keyboard shortcuts', ['one of one\'s own is kept and given back', async () => { await fine("A.keybindingsSet({ 'made.up': 'Mod+Shift+Y' })"); has(await call('A.keybindingsGet()'), 'Mod+Shift+Y'); await fine('A.keybindingsSet({})'); }],
+  F('Keyboard shortcuts', ['one of one\'s own is kept and given back', async () => { await fine("A.keybindingsSet({ madeUp: 'Mod+Shift+Y' })"); has(await call('A.keybindingsGet()'), 'Mod+Shift+Y'); await fine('A.keybindingsSet({})'); }],
     ['the keys of the page open the list of commands', async () => { await app.page(`__t.key(document.body, 'k', ${mac ? '{ metaKey: true }' : '{ ctrlKey: true }'}); true`); const what = await app.until("(() => { const d = document.querySelector('[role=dialog] input, .palette input, .cmdk input, [class*=palette] input'); return d && (d.placeholder || d.className || 'open'); })()", { ms: 5000 }); await app.page("__t.key(document.activeElement || document.body, 'Escape'); true"); return what; }]);
 
   F('Quick Entry (shortcut from anywhere)',
@@ -211,6 +211,34 @@ module.exports = (x) => {
     const s = await call('A.phoneStart()'); assert.ok(s.qr || s.qrDataUrl || s.url, J(s).slice(0, 300)); const port = s.port || new URL(s.url).port; const r = await app.node(`return fetch('http://127.0.0.1:${port}/').then((r) => r.status)`); const e = await call('A.phoneStop()'); assert.ok(!e.running && !e.enabled, J(e).slice(0, 200)); return `answer ${r}`;
   }]);
 
-  F('Crash reports and stall watch', ['an error of the page is written down, and nothing is sent', async () => { await call("A.rendererError ? A.rendererError({ message: 'made-up error', stack: 'x' }) : null"); const l = await call('A.debugLogGet({})'); return J(l).slice(0, 160); }]);
+  F('Sign-ins of the browser pane are taken over', ['a page opened from the chat still knows who is signed in', async () => {
+    const got = []; const s = http.createServer((q, r) => { got.push(q.headers.cookie || ''); r.setHeader('content-type', 'text/html'); r.end('<title>Made-up page</title>Hello'); }); await new Promise((r) => s.listen(0, '127.0.0.1', r));
+    try { await send(`LINK http://127.0.0.1:${s.address().port}/`); await app.click('the made-up page', { in: 'a', ms: 30000 }); await until(() => got.length, 'the page being asked for', 20000); assert.match(got[0], /login=alice/, `it came with "${got[0]}"`); return got[0]; } finally { s.closeAllConnections(); s.close(); }
+  }]);
+
+  if (mac && !show) F('Files dropped on the window', ['a file pulled onto the message box comes with its place on the disk', async () => {
+    const at2 = await app.page(`(() => { const r = ${box}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`); await app.page("window.__dropped = null; document.addEventListener('drop', (e) => { const f = e.dataTransfer.files[0]; window.__dropped = f ? window.autobot.getPathForFile(f) : 'no file'; }, true); true");
+    for (const step of ['enter', 'over', 'over', 'drop', 'end']) { await op('system.tryDrop', { step, ...at2, paths: [at('README.md')] }); await sleep(150); }
+    const got = await app.until('window.__dropped', { ms: 5000 }); assert.strictEqual(fs.realpathSync(got), fs.realpathSync(at('README.md'))); await app.until("document.querySelector('.inputbar, body').innerText.includes('README.md')", { ms: 5000 }); return path.basename(got);
+  }]);
+
+  F('Notifications, with a click that opens the chat', ['a finished answer in the background is told to the system, and the click brings the chat', async () => {
+    await app.held(); const id = await app.node("globalThis.__heard = []; const n = globalThis.__n = new electron.Notification({ title: 'six', body: 'made up' }); for (const e of ['show', 'click', 'failed']) n.on(e, () => globalThis.__heard.push(e)); n.show(); await new Promise((r) => setTimeout(r, 300)); return n._id === undefined ? n.id : n._id;");
+    const h = (await app.held()).filter((o) => /notif/i.test(o.op)); assert.ok(h.length, 'the system was not asked'); const no = (h[0].a || {}).id === undefined ? id : h[0].a.id; await op('system.tryClick', { id: no, what: 'click' }); return until(async () => { const l = await app.node('return globalThis.__heard'); return l.includes('click') && l.join(' '); }, `the click (${J(h[0]).slice(0, 200)})`, 5000);
+  }]);
+
+  if (mac) F('Links akron:// and helio://', ['a link from outside opens the chat that it names', async () => {
+    const c = { id: 'made-up-link', title: 'Lemons', createdAt: Date.now(), updatedAt: Date.now(), messages: [{ role: 'user', content: 'Where do lemons grow?' }, { role: 'assistant', content: 'Where it stays warm.' }] }; await call(`A.dbUpsertConv(${J(c)})`);
+    await app.page("window.__linked = []; window.autobot.onEvent((e) => { if (e && e.type === 'deeplink') window.__linked.push(e.url); }); true"); await op('system.tryLink', { url: 'akron://chat/made-up-link' }); return app.until("window.__linked.length && window.__linked.join(' ')", { ms: 8000 });
+  }]);
+
+  F('Crash reports and stall watch',
+    ['a page that ended is written down and comes back with the chat', async () => {
+      await op('page.test', { do: 'crash' }).catch(() => {}); await sleep(1500); await app.until(box, { ms: 30000 }); const l = await call('A.debugLogGet({})'); has(l, 'render-process-gone'); assert.ok(J(l).includes('"autoSend":false'), 'it would be sent without a yes'); return J(l.entries || l).slice(0, 160);
+    }],
+    ['a page that hangs is told to the person, who may load it again', async () => {
+      await app.held(); await app.node('const w = electron.BrowserWindow.getAllWindows()[0]; globalThis.__f = electron.BrowserWindow.getFocusedWindow; electron.BrowserWindow.getFocusedWindow = () => w; return true;'); await app.answer('dialog.message', { response: 1 });
+      try { app.page('(() => { const e = Date.now() + 75000; while (Date.now() < e); })()', { ms: 90000 }).catch(() => {}); const h = await until(async () => (await app.held()).find((o) => o.op === 'dialog.message' && /not responding/.test(J(o.a))), 'the question', 70000); await sleep(2000); await app.until(box, { ms: 90000 }); return String(h.a.message || '').slice(0, 80); } finally { await app.node('electron.BrowserWindow.getFocusedWindow = globalThis.__f; return true;'); await app.answer('dialog.message', { response: 0 }); }
+    }]);
   return stops;
 };
