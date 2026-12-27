@@ -2056,6 +2056,8 @@ function warmPoolKey(kind, bin, cwd, model, permissions, cred = '', level = '') 
     String(permissions || 'auto').toLowerCase(),
     String(cred || ''),
     ...(level && level !== 'auto' ? [String(level)] : []),
+    // A folder added or taken away in the panel needs a process that knows it.
+    ...(cwd ? require('./extra-folders').dirs(cwd) : []),
   ].join('|');
 }
 
@@ -2116,6 +2118,7 @@ function warmSpecForKind(kind, binToRun, provider, { cwd, permissions, mcpConfig
     // Code's own and only the coding tools are offered, as on the one-shot solo turn.
     if (systemPrompt) args.push('--system-prompt', String(systemPrompt));
     if (tools != null) args.push('--tools', String(tools));
+    args.push(...require('./extra-folders').args(cwd));
     const cfg = mcpConfigFile || writeIsolatedMcpConfigFile({ prompt: '' });
     args.push('--setting-sources', '', '--strict-mcp-config', '--mcp-config', asks ? withAkronApproval(cfg) : cfg);
     // Plan item 38: this process may become a conversation's own session, so Claude keeps the

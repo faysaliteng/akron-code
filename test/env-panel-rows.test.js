@@ -37,6 +37,27 @@ test('further folders count where the project folder counts, and the agent canno
   assert.equal(require('../electron/sandbox').isWriteAllowed(list).allowed, false);
 });
 
+test('a lasting process of an official program knows them, and one without them is not used again', async () => {
+  const cli = require('../electron/cli-runner'); const [a, b] = [tmp('proj'), tmp('docs')];
+  const spec = () => cli.warmSpecForKind('claude', '/x/claude', { model: 'm' }, { cwd: a, permissions: 'auto', mcpConfigFile: '/tmp/m.json' }).args;
+  assert.ok(!spec().includes('--add-dir')); extra.add(a, b);
+  const args = spec(); assert.deepEqual(args.slice(args.indexOf('--add-dir'), args.indexOf('--add-dir') + 2), ['--add-dir', b]);
+  assert.ok(args[args.indexOf('--add-dir') + 2].startsWith('--'), 'an option follows, so nothing else is taken for a folder');
+  // Codex: the folders go with each turn, on top of what the thread may write by itself.
+  const log = path.join(tmp('log'), 'calls.jsonl'); const fake = path.join(__dirname, 'fixtures', 'fake-codex-app-server.js'); const cas = require('../electron/codex-app-server');
+  const spawnImpl = (bin, argv, o) => require('node:child_process').spawn(process.execPath, [fake, ...argv], { ...o, env: { ...process.env, FAKE_CODEX_LOG: log } });
+  const said = []; const turn = async (text) => { said.push({ role: 'user', content: text }); const r = await cas.runTurn({ bin: '/fake/codex', env: process.env, cwd: a, provider: { model: 'm' }, permissions: 'auto', convId: 'folders', messages: [...said], prompt: text, spawnImpl }); said.push({ role: 'assistant', content: r.content }); };
+  try {
+    await turn('one'); extra.remove(a, b); await turn('two'); await turn('three'); extra.add(a, b); await turn('four');
+    let got = []; for (let i = 0; i < 100 && got.length < 4; i += 1) { got = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((c) => c.method === 'turn/start').map((c) => c.params); await wait(20); }
+    const roots = (p) => p.sandboxPolicy && p.sandboxPolicy.writableRoots;
+    assert.deepEqual(got.map(roots), [['/from-config', b], ['/from-config'], undefined, ['/from-config', b]]);
+    assert.equal(got[0].sandboxPolicy.networkAccess, true, 'the rest stays as the person set it for Codex');
+    assert.deepEqual(got.map((p) => p.input[0].text.split('\n')[0]).map((l) => l.replace(b, '<b>')), ['Further folders of this project, to read and to change like the project folder: <b>', 'This project has no further folders any more.', 'three', 'Further folders of this project, to read and to change like the project folder: <b>']);
+    assert.equal(new Set(got.map((p) => p.threadId)).size, 1, 'the conversation goes on in its thread');
+  } finally { cas.disposeAll('test'); }
+});
+
 test('the AI is told of them, a helper too', () => {
   const { workerMessages } = require('../electron/llm');
   const sys = 'You are Akron.\n\n<project_workspace>\nYour project working directory is: /p\nFurther folders of this project, to read and to change like the project folder: /q\n</project_workspace>';

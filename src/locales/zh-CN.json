@@ -5120,4 +5120,11 @@
 "There may have been more.":"可能还有其他包。",
 "Packages you added with pip or npm to the Python or Node.js of the old version are not in this one. Install the ones you need again.":"你用 pip 或 npm 添加到旧版本 Python 或 Node.js 的包不在此版本中。请重新安装你需要的包。",
 "Could not be installed: {names}.":"无法安装：{names}。",
-"Install them again":"重新安装"}
+"Install them again":"重新安装",
+"Add a folder":"添加文件夹",
+"Approve from phone":"在手机上批准",
+"None yet":"暂无",
+"Off: the phone and the browser can still say no, but not yes":"关闭：手机和浏览器仍可拒绝，但不能批准",
+"Stop all":"全部停止",
+"The agent can read and change files in this folder too":"智能体也可以读取和更改此文件夹中的文件",
+"not found":"未找到"}

@@ -41,6 +41,15 @@ module.exports = (list) => (x) => {
     checks.push(['writes a file', async () => {
       const f = at(`${c.name}.txt`); await send(`Create the file ${f}. Its whole content is this one word: marmalade`); await until(async () => { await app.page("(() => { const b = [...document.querySelectorAll('button')].find((e) => /Yes, allow this time/.test(e.textContent)); if (b) __t.click(b); return true; })()"); return fs.existsSync(f) && /^marmalade\s*$/.test(fs.readFileSync(f, 'utf8')); }, 'the file', 150000).catch(async (e) => { const l = (await call('A.debugLogGet(60)')).entries || []; throw new Error(`${e.message}; it said: ${String(await app.page(last)).replace(/\s+/g, ' ').slice(-600)}; asked: ${await app.page("(document.querySelector('.perm-dock') || { innerText: '' }).innerText.slice(0, 400)")}; the record: ${J(l.slice(-25).map((r) => [String(r.ts).slice(11, 19), r.category, r.event, J(r.detail || '').slice(0, 160)]))}`); }); await app.until(`!${busy}`, { ms: 60000 }); return 'marmalade';
     }]);
+    // AKRON_FURTHER: a folder outside the temporary one, where some of these programs may write anyhow.
+    if (process.env.AKRON_FURTHER) checks.push(['works in a further folder, added while the chat goes on', async () => {
+      const dir = fs.mkdtempSync(path.join(process.env.AKRON_FURTHER, 'further-')); const f = path.join(dir, 'jar.txt'); fs.writeFileSync(path.join(dir, 'note.txt'), 'The jar holds quinces.\n');
+      try {
+        await app.answer('dialog.open', { canceled: false, filePaths: [dir] }); const r = await call(`A.extraFolderAdd(${J(P)})`); assert.ok(r && r.ok, J(r));
+        const t = Date.now(); await send(`Read note.txt in ${dir} and create the file ${f}. Its whole content is the name of the fruit in the jar, one word.`);
+        await until(async () => fs.existsSync(f) && /quince/i.test(fs.readFileSync(f, 'utf8')), 'the file in the further folder', 150000); const took = Date.now() - t; await app.until(`!${busy}`, { ms: 60000 }); return `after ${took} ms`;
+      } catch (e) { throw new Error(`${e.message}; it said: ${String(await app.page(last)).replace(/\s+/g, ' ').slice(-500)}`); } finally { await call(`A.extraFolderRemove(${J(P)}, ${J(fs.realpathSync(dir))})`).catch(() => {}); for (const n of ['jar.txt', 'note.txt']) fs.rmSync(path.join(dir, n), { force: true }); fs.rmdirSync(dir); }
+    }]);
     checks.push(['Stop ends it in the middle', async () => {
       await send('Write the numbers from 1 to 900 in words, one in each line, without any tool.'); await app.until(busy, { ms: 15000 }); await until(async () => /\bthree\b/i.test(String(await app.page(last))), 'the first words', 90000); const t = Date.now();
       await app.page("__t.click(document.querySelector('.inputbar [aria-label^=Stop],.inputbar [title^=Stop]')); true"); await app.until(`!${busy}`, { ms: 10000 }); const took = Date.now() - t; const a = String(await app.page(last)); await sleep(2500); const b = String(await app.page(last)); assert.ok(b.length - a.length < 200, `it wrote on: ${b.length - a.length} letters`); assert.ok(!/nine hundred\s*$/i.test(b), 'it had ended by itself'); return `${took} ms`;

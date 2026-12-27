@@ -5120,4 +5120,11 @@
 "There may have been more.":"আরও প্যাকেজ থাকতে পারে।",
 "Packages you added with pip or npm to the Python or Node.js of the old version are not in this one. Install the ones you need again.":"পুরোনো সংস্করণের Python বা Node.js-এ pip বা npm দিয়ে যোগ করা প্যাকেজগুলো এই সংস্করণে নেই। যেগুলো দরকার সেগুলো আবার ইনস্টল করুন।",
 "Could not be installed: {names}.":"ইনস্টল করা যায়নি: {names}।",
-"Install them again":"আবার ইনস্টল করুন"}
+"Install them again":"আবার ইনস্টল করুন",
+"Add a folder":"ফোল্ডার যোগ করুন",
+"Approve from phone":"ফোন থেকে অনুমোদন",
+"None yet":"এখনও কিছু নেই",
+"Off: the phone and the browser can still say no, but not yes":"বন্ধ: ফোন ও ব্রাউজার এখনও না বলতে পারে, কিন্তু অনুমতি দিতে পারে না",
+"Stop all":"সব থামান",
+"The agent can read and change files in this folder too":"এজেন্ট এই ফোল্ডারের ফাইলও পড়তে ও বদলাতে পারে",
+"not found":"পাওয়া যায়নি"}
