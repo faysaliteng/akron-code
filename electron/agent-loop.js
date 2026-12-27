@@ -719,7 +719,7 @@ async function runAgentInner(opts) {
   const remoteEnv = (() => { try { return require('./remote-turn').active(); } catch (_) { return null; } })();
   if (remoteEnv) messages[0].content += `\n\n${require('./remote-turn').promptBlock(remoteEnv)}`;
   else if (currentCwd) {
-    messages[0].content += `\n\n<project_workspace>\nYour project working directory is: ${currentCwd}\nCreate and edit files in this folder by default (prefer relative paths). Run shell commands in this folder unless the user specifies another location. When the user asks for code or a file, write it here.\n</project_workspace>`;
+    messages[0].content += `\n\n<project_workspace>\nYour project working directory is: ${currentCwd}\nCreate and edit files in this folder by default (prefer relative paths). Run shell commands in this folder unless the user specifies another location. When the user asks for code or a file, write it here.\n${((l) => l && `${l}\n`)(require('./extra-folders').line(currentCwd))}</project_workspace>`;
   }
 
   const lastUserForFastPath = [...messages].reverse().find((m) => m && m.role === 'user');

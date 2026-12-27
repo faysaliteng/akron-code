@@ -5120,4 +5120,11 @@
 "There may have been more.",
 "Packages you added with pip or npm to the Python or Node.js of the old version are not in this one. Install the ones you need again.",
 "Could not be installed: {names}.",
-"Install them again"]
+"Install them again",
+"Add a folder",
+"Approve from phone",
+"None yet",
+"Off: the phone and the browser can still say no, but not yes",
+"Stop all",
+"The agent can read and change files in this folder too",
+"not found"]

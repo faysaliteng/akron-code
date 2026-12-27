@@ -5120,4 +5120,11 @@
 "There may have been more.":"Es können noch mehr gewesen sein.",
 "Packages you added with pip or npm to the Python or Node.js of the old version are not in this one. Install the ones you need again.":"Pakete, die du mit pip oder npm zum Python oder Node.js der alten Version hinzugefügt hattest, sind in dieser nicht enthalten. Installiere die wieder, die du brauchst.",
 "Could not be installed: {names}.":"Nicht installiert: {names}.",
-"Install them again":"Wieder installieren"}
+"Install them again":"Wieder installieren",
+"Add a folder":"Ordner hinzufügen",
+"Approve from phone":"Vom Handy aus erlauben",
+"None yet":"Noch keine",
+"Off: the phone and the browser can still say no, but not yes":"Aus: Handy und Browser können weiterhin ablehnen, aber nicht erlauben",
+"Stop all":"Alle stoppen",
+"The agent can read and change files in this folder too":"Der Agent kann auch in diesem Ordner Dateien lesen und ändern",
+"not found":"nicht gefunden"}

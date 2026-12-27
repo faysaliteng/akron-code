@@ -145,7 +145,7 @@ class App extends EventEmitter {
     setTimeout(() => process.exit(code), 400).unref();
   }
   quit() {
-    if (this._quitting) return;
+    if (this._quitting || this._asks) return;
     const ev = preventable();
     this.emit('before-quit', ev);
     if (ev.defaultPrevented) return;
@@ -155,12 +155,21 @@ class App extends EventEmitter {
       w.emit('close', cev);
       if (cev.defaultPrevented) return; // a window refused (an agent still working): no quit
     }
+    // The pages come after the windows, as in Electron: one that holds its window back (a file that is not saved) ends the quitting.
+    const may = BrowserWindow.getAllWindows().map((w) => require('./leaving').ask(w));
+    if (may.every((m) => m === true)) { this._leave(); return; }
+    this._asks = true;
+    Promise.all(may).then((all) => { this._asks = false; if (all.every(Boolean)) this._leave(); });
+  }
+  _leave() {
+    const { BrowserWindow } = require('./browser-window');
     for (const w of BrowserWindow.getAllWindows()) { try { w.destroy(); } catch (_) {} }
     const wq = preventable();
     this.emit('will-quit', wq);
     if (wq.defaultPrevented) return;
     this._quitting = true;
     this.emit('quit', preventable(), 0);
+    require('./leaving').write(this);
     this.exit(0);
   }
   _onShellEvent(m) {

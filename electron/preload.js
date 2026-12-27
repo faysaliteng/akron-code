@@ -341,6 +341,13 @@ contextBridge.exposeInMainWorld('autobot', {
   expandPath: (p) => ipcRenderer.invoke('autobot:expandPath', p),
   inferWorkspace: (paths) => ipcRenderer.invoke('autobot:inferWorkspace', paths),
   pickFolder: () => ipcRenderer.invoke('autobot:pickFolder'),
+  extraFolders: (cwd) => ipcRenderer.invoke('autobot:extraFolders', cwd),
+  extraFolderAdd: (cwd) => ipcRenderer.invoke('autobot:extraFolderAdd', cwd),
+  extraFolderRemove: (cwd, dir) => ipcRenderer.invoke('autobot:extraFolderRemove', cwd, dir),
+  bgList: (convId) => ipcRenderer.invoke('autobot:bgList', convId),
+  bgStop: (convId, id) => ipcRenderer.invoke('autobot:bgStop', convId, id),
+  bgStopAll: (convId) => ipcRenderer.invoke('autobot:bgStopAll', convId),
+  phoneApprove: (on) => ipcRenderer.invoke('autobot:phoneApprove', on),
   pickFiles: () => ipcRenderer.invoke('autobot:pickFiles'),
   extractAttachment: (payload) => ipcRenderer.invoke('autobot:extractAttachment', payload),
   // Electron 32+ removed File.path: the real path of a dropped File comes from webUtils, and only here in the preload.

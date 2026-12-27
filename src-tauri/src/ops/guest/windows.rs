@@ -49,12 +49,22 @@ struct Guest {
     view: ICoreWebView2,
     placed: Cell<u64>,
     expect: RefCell<Option<String>>,
+    /// Addresses of the app that a newer one took the place of before their load began. It is not to begin any more.
+    late: RefCell<Vec<String>>,
     /// The load that the app started: the number of its navigation as soon as that is known.
     mine: Cell<Option<u64>>,
     starting: Cell<bool>,
     loading: Cell<bool>,
     own_page: Cell<bool>,
+    own_nav: Cell<Option<u64>>, // the number of the navigation to our own page
+    /// A redirect that waits for the back end's answer: the number of its navigation, until WebView2 has told its end. A load
+    /// that begins before that end is lost without a word (seen on Windows, 27 December 2026).
+    turned: Cell<Option<u64>>,
+    /// Where it leads to, once the back end has let it: the address, and whether the app had started the load.
+    then: RefCell<Option<(String, bool)>>,
     no: Cell<u64>, // the back end's number of the load
+    ran: Cell<u64>, // the one that the load on its way belongs to; a newer one may have been asked for already
+    failed: Cell<Option<i32>>, // why the last document did not come, by the protocol; WebView2 itself often says only "unknown"
     at: RefCell<String>,
     inspected: Cell<bool>,
 }
@@ -162,7 +172,10 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
         "load" => with(app, id, move |g| {
             let url = text(&a, "url");
             g.no.set(a.get("no").and_then(Value::as_u64).unwrap_or(0));
-            *g.expect.borrow_mut() = Some(url.to_string());
+            if let Some(before) = g.expect.borrow_mut().replace(url.to_string()) {
+                g.late.borrow_mut().push(before);
+            }
+            g.mine.set(None);
             g.starting.set(true);
             g.own_page.set(false);
             // SAFETY: on the main thread.
@@ -271,6 +284,15 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
             });
             Ok(())
         }),
+        "cookies" => later(app, move |tx| {
+            cdp(&one_of(text(&a, "partition"))?, "Network.getAllCookies", json!({}), move |r| drop(tx.send(r.map(|mut v| v["cookies"].take()))));
+            Ok(())
+        }),
+        "uncookie" => later(app, move |tx| {
+            let which = json!({ "name": a["name"], "domain": a["domain"], "path": a["path"] });
+            cdp(&one_of(text(&a, "partition"))?, "Network.deleteCookies", which, move |r| drop(tx.send(r.map(|_| Value::Null))));
+            Ok(())
+        }),
         "clear" => later(app, move |tx| {
             // SAFETY: on the main thread.
             unsafe {
@@ -318,65 +340,35 @@ fn host_window(main: HWND) -> Result<HWND, String> {
     }
 }
 
-fn environment(app: &AppHandle, done: Done<Result<ICoreWebView2Environment, String>>) -> Result<(), String> {
-    if let Some(e) = ENV.with(|e| e.borrow().clone()) {
-        done(Ok(e));
-        return Ok(());
-    }
-    // A folder apart from the one of the app's own page; each partition is a profile in it.
-    let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("guests");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let h = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |r, e| {
-        done(r.map_err(why).and_then(|()| e.ok_or_else(|| "no WebView2".into())).inspect(|e| ENV.with(|l| *l.borrow_mut() = Some(e.clone()))));
-        Ok(())
-    }));
-    let options = crate::ops::window::drawing().map(|more| {
-        let o = CoreWebView2EnvironmentOptions::default();
-        // SAFETY: a fresh object that nobody else has.
-        unsafe { o.set_additional_browser_arguments(more.to_string()) };
-        ICoreWebView2EnvironmentOptions::from(o)
-    });
-    // SAFETY: on the main thread; the strings live during the call.
-    unsafe { CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &HSTRING::from(dir.as_os_str()), options.as_ref(), &h) }.map_err(why)
-}
-
 fn create(app: &AppHandle, id: u64, a: Value) -> Result<Value, String> {
     let win = app.get_webview_window(text(&a, "label")).ok_or("the window is gone")?;
     let main = win.hwnd().map_err(|e| e.to_string())?.0 as isize;
-    let h = app.clone();
+    // The pages of the pane live in the browser process of the app's own page, each partition with a profile of its own in it.
+    // A process apart would end with the last of them, and the next one would wait seconds for a new one.
+    win.with_webview(|p| ENV.with(|l| drop(l.borrow_mut().get_or_insert_with(|| p.environment()).clone()))).map_err(|e| e.to_string())?;
     later(app, move |tx| {
         let main = HWND(main as *mut _);
-        environment(
-            &h,
-            Box::new(move |env| {
-                let tx2 = tx.clone();
-                let r = env.and_then(|env| {
-                    let host = host_window(main)?;
-                    let partition = text(&a, "partition").to_string();
-                    let made = ControllerDone::create(Box::new(move |r, ctl| {
-                        let r = r.map_err(why).and_then(|()| ctl.ok_or_else(|| "no page".into())).and_then(|ctl| finish(id, main, host, ctl, &a));
-                        if r.is_err() {
-                            // SAFETY: made above, on this thread.
-                            let _ = unsafe { DestroyWindow(host) };
-                        }
-                        let _ = tx.send(r.map(|()| Value::Null));
-                        Ok(())
-                    }));
-                    // SAFETY: on the main thread. Without profiles (WebView2 before 1.0.1245) there is no guest: it would share a store.
-                    unsafe {
-                        let env: ICoreWebView2Environment10 = env.cast().map_err(why)?;
-                        let o = env.CreateCoreWebView2ControllerOptions().map_err(why)?;
-                        let name: String = partition.trim_start_matches("persist:").chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).take(60).collect();
-                        o.SetProfileName(&HSTRING::from(name)).map_err(why)?;
-                        o.SetIsInPrivateModeEnabled(!partition.starts_with("persist:")).map_err(why)?;
-                        env.CreateCoreWebView2ControllerWithOptions(host, &o, &made).map_err(why)
-                    }
-                });
-                if let Err(e) = r {
-                    let _ = tx2.send(Err(e));
-                }
-            }),
-        )
+        let env = ENV.with(|e| e.borrow().clone()).ok_or("the window has no page yet")?;
+        let host = host_window(main)?;
+        let partition = text(&a, "partition").to_string();
+        let made = ControllerDone::create(Box::new(move |r, ctl| {
+            let r = r.map_err(why).and_then(|()| ctl.ok_or_else(|| "no page".into())).and_then(|ctl| finish(id, main, host, ctl, &a));
+            if r.is_err() {
+                // SAFETY: made above, on this thread.
+                let _ = unsafe { DestroyWindow(host) };
+            }
+            let _ = tx.send(r.map(|()| Value::Null));
+            Ok(())
+        }));
+        // SAFETY: on the main thread. Without profiles (WebView2 before 1.0.1245) there is no guest: it would share a store.
+        unsafe {
+            let env: ICoreWebView2Environment10 = env.cast().map_err(why)?;
+            let o = env.CreateCoreWebView2ControllerOptions().map_err(why)?;
+            let name: String = partition.trim_start_matches("persist:").chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).take(60).collect();
+            o.SetProfileName(&HSTRING::from(name)).map_err(why)?;
+            o.SetIsInPrivateModeEnabled(!partition.starts_with("persist:")).map_err(why)?;
+            env.CreateCoreWebView2ControllerWithOptions(host, &o, &made).map_err(why)
+        }
     })
 }
 use CreateCoreWebView2ControllerCompletedHandler as ControllerDone;
@@ -395,7 +387,7 @@ fn finish(id: u64, main: HWND, host: HWND, ctl: ICoreWebView2Controller, a: &Val
         let g = Rc::new(Guest {
             id, partition: text(a, "partition").to_string(), main, host, ctl, view,
             placed: Cell::new(0), expect: RefCell::new(None), mine: Cell::new(None), starting: Cell::new(false), loading: Cell::new(false),
-            own_page: Cell::new(false),
+            own_page: Cell::new(false), own_nav: Cell::new(None), turned: Cell::new(None), then: RefCell::new(None), late: RefCell::new(Vec::new()), ran: Cell::new(0), failed: Cell::new(None),
             no: Cell::new(0), at: RefCell::new(String::new()), inspected: Cell::new(false),
         });
         listen(&g).map_err(why)?;
@@ -590,6 +582,21 @@ fn listen(g: &Rc<Guest>) -> windows::core::Result<()> {
             &mut t,
         )?;
         files_are_asked_about(id, v)?;
+        let lost = v.GetDevToolsProtocolEventReceiver(w!("Network.loadingFailed"))?;
+        lost.add_DevToolsProtocolEventReceived(
+            &DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, args| {
+                if let (Some(g), Some(args)) = (guest(id), args) {
+                    let v: Value = serde_json::from_str(&read(|p| args.ParameterObjectAsJson(p))).unwrap_or(Value::Null);
+                    if v["type"] == "Document" && v["canceled"] != true {
+                        g.failed.set(v["errorText"].as_str().and_then(told));
+                    }
+                }
+                Ok(())
+            })),
+            &mut t,
+        )?;
+        // Only for the event above: the protocol keeps nothing of what the pages load.
+        cdp(v, "Network.enable", json!({ "maxTotalBufferSize": 0, "maxResourceBufferSize": 0 }), |_| {});
         let said = v.GetDevToolsProtocolEventReceiver(w!("Runtime.bindingCalled"))?;
         said.add_DevToolsProtocolEventReceived(
             &DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, args| {
@@ -613,15 +620,17 @@ fn listen(g: &Rc<Guest>) -> windows::core::Result<()> {
 unsafe fn starting(g: &Rc<Guest>, args: &ICoreWebView2NavigationStartingEventArgs) -> windows::core::Result<()> {
     // SAFETY: on the main thread, during the event.
     unsafe {
+        let mut nav = 0u64;
+        args.NavigationId(&mut nav)?;
         if g.own_page.get() {
+            g.own_nav.set(Some(nav));
             return Ok(());
         }
         let url = read(|p| args.Uri(p));
-        let mut nav = 0u64;
-        args.NavigationId(&mut nav)?;
         let scheme = url.split(':').next().unwrap_or("").to_ascii_lowercase();
         let web = scheme == "http" || scheme == "https";
         let redirect = flag(|b| args.IsRedirected(b));
+        crate::ops::trace(|| format!("guest {} starting {nav} {}: redirect {redirect}, expects {:?}, late {:?}, no {}", g.id, crate::ops::page::short(&url), g.expect.borrow(), g.late.borrow(), g.no.get()));
         let expected = !redirect && g.expect.borrow().as_deref().is_some_and(|e| same_address(e, &url));
         let go = |mine: bool| {
             if mine {
@@ -629,13 +638,21 @@ unsafe fn starting(g: &Rc<Guest>, args: &ICoreWebView2NavigationStartingEventArg
             }
             g.starting.set(false);
             g.loading.set(true);
+            g.ran.set(g.no.get());
+            g.failed.set(None);
             tell(g.id, if redirect { "redirect" } else { "start" }, json!({ "url": url }));
             changed(g, "loading");
         };
         if expected {
             *g.expect.borrow_mut() = None;
+            g.late.borrow_mut().clear();
             go(true);
             return Ok(());
+        }
+        let before = g.late.borrow().iter().position(|l| !redirect && same_address(l, &url));
+        if let Some(n) = before {
+            g.late.borrow_mut().remove(n);
+            return args.SetCancel(true); // the newer one is right behind it
         }
         let sent = args.RequestHeaders().map(|h| flag(|b| h.Contains(w!("Content-Type"), b))).unwrap_or(false);
         // Back, forward and "load again" of a page that is already allowed come without a sign; they are asked about like a link.
@@ -656,14 +673,48 @@ unsafe fn starting(g: &Rc<Guest>, args: &ICoreWebView2NavigationStartingEventArg
             go(false);
             return Ok(());
         }
+        // Back, forward and "load again" stay what they are: begun anew they would be a new page, and the way forward were lost.
+        // The back end has let this page in before; if it says no now, the load stops.
+        let mut kind = COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT;
+        if let Ok(a) = args.cast::<ICoreWebView2NavigationStartingEventArgs3>() {
+            let _ = a.NavigationKind(&mut kind);
+        }
+        if !redirect && kind != COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT && (web || scheme == "file" || scheme == "blob") {
+            go(false);
+            ask(id, "go", v, move |a| {
+                if a.as_ref().and_then(Value::as_str) != Some("allow") {
+                    if let Some(g) = guest(id) {
+                        let _ = g.view.Stop();
+                    }
+                }
+            });
+            return Ok(());
+        }
         args.SetCancel(true)?;
         if web || scheme == "file" || scheme == "blob" {
-            let mine = redirect && g.mine.get() == Some(nav);
+            let (mine, no) = (redirect && g.mine.get() == Some(nav), g.no.get());
+            if redirect {
+                g.turned.set(Some(nav));
+                *g.then.borrow_mut() = None;
+            }
             ask(id, "go", v, move |a| {
-                if let (Some(g), Some("allow")) = (guest(id), a.as_ref().and_then(Value::as_str)) {
-                    *g.expect.borrow_mut() = Some(url.clone());
-                    g.starting.set(mine);
-                    let _ = g.view.Navigate(&HSTRING::from(url));
+                crate::ops::trace(|| format!("guest {id} answer for {}: {a:?}, no was {no}, is {:?}", crate::ops::page::short(&url), guest(id).map(|g| g.no.get())));
+                // Another address from the app in the meantime counts more than where the page wanted to go.
+                let Some(g) = guest(id) else { return };
+                let good = g.no.get() == no && a.as_ref().and_then(Value::as_str) == Some("allow");
+                let ended = !redirect || g.turned.get() != Some(nav);
+                match (good, ended) {
+                    (true, true) => go_on(&g, url, mine),
+                    (true, false) => *g.then.borrow_mut() = Some((url, mine)),
+                    // Its end was told before the answer was there, and kept back for it.
+                    (false, true) if redirect && g.no.get() == no => {
+                        g.mine.set(None);
+                        tell(id, "fail", json!({ "url": url, "code": -999, "domain": "NSURLErrorDomain", "text": "", "early": true, "mine": mine, "no": g.ran.get() }));
+                        g.loading.set(false);
+                        changed(&g, "loading");
+                    }
+                    (false, false) => g.turned.set(None),
+                    (false, true) => {}
                 }
             });
         }
@@ -671,14 +722,32 @@ unsafe fn starting(g: &Rc<Guest>, args: &ICoreWebView2NavigationStartingEventArg
     }
 }
 
+/// The page goes where the back end has let it go.
+fn go_on(g: &Guest, url: String, mine: bool) {
+    *g.expect.borrow_mut() = Some(url.clone());
+    g.starting.set(mine);
+    // SAFETY: a live COM object on its own thread.
+    let _ = unsafe { g.view.Navigate(&HSTRING::from(url)) };
+}
+
 unsafe fn completed(g: &Guest, args: &ICoreWebView2NavigationCompletedEventArgs) -> windows::core::Result<()> {
     // SAFETY: on the main thread, during the event.
     unsafe {
         let mut nav = 0u64;
         args.NavigationId(&mut nav)?;
-        if g.own_page.replace(false) {
+        if g.own_nav.get() == Some(nav) {
+            g.own_nav.set(None);
+            g.own_page.set(false);
             tell(g.id, "shown", Value::Null);
             return Ok(());
+        }
+        if g.turned.get() == Some(nav) {
+            g.turned.set(None);
+            crate::ops::trace(|| format!("guest {} redirect of {nav} ended, goes on to {:?}", g.id, g.then.borrow().as_ref().map(|t| crate::ops::page::short(&t.0))));
+            if let Some((url, mine)) = g.then.take() {
+                go_on(g, url, mine);
+            }
+            return Ok(()); // without an answer yet: that one goes on by itself
         }
         let mut http = 0i32;
         if let Ok(a) = args.cast::<ICoreWebView2NavigationCompletedEventArgs2>() {
@@ -686,12 +755,13 @@ unsafe fn completed(g: &Guest, args: &ICoreWebView2NavigationCompletedEventArgs)
         }
         let mine = g.mine.get() == Some(nav);
         let url = source(&g.view);
+        crate::ops::trace(|| format!("guest {} completed {nav} {}: http {http}, good {}, mine {mine}, loading {}", g.id, crate::ops::page::short(&url), flag(|b| args.IsSuccess(b)), g.loading.get()));
         if http > 0 {
             tell(g.id, "response", json!({ "url": url, "status": http, "main": true }));
         }
         if flag(|b| args.IsSuccess(b)) || http > 0 {
             g.mine.set(None);
-            tell(g.id, "finish", json!({ "url": url, "mine": mine, "no": g.no.get() }));
+            tell(g.id, "finish", json!({ "url": url, "mine": mine, "no": g.ran.get() }));
         } else {
             let mut e = COREWEBVIEW2_WEB_ERROR_STATUS::default();
             args.WebErrorStatus(&mut e)?;
@@ -699,14 +769,45 @@ unsafe fn completed(g: &Guest, args: &ICoreWebView2NavigationCompletedEventArgs)
                 return Ok(()); // the one that waits for the back end's answer
             }
             g.mine.set(None);
-            tell(g.id, "fail", json!({ "url": url, "code": code(e), "domain": "NSURLErrorDomain", "text": "", "early": true, "mine": mine, "no": g.no.get() }));
+            let (id, no) = (g.id, g.ran.get());
+            let lost = move |code: i32| tell(id, "fail", json!({ "url": url, "code": code, "domain": "NSURLErrorDomain", "text": "", "early": true, "mine": mine, "no": no }));
+            if code(e) == -1 {
+                // The protocol's own word for it comes before the answer to a question that is asked now.
+                cdp(&g.view, "Page.getFrameTree", json!({}), move |_| {
+                    let said = guest(id).and_then(|g| g.failed.take());
+                    if said.is_none() {
+                        eprintln!("[guest] WebView2 gives no reason that is known here: {}", e.0);
+                    }
+                    lost(said.unwrap_or(-1));
+                });
+            } else {
+                lost(code(e));
+            }
         }
         g.loading.set(false);
         changed(g, "loading");
         Ok(())
     }
 }
-/// WebView2's errors under the numbers of macOS, which the back end knows.
+/// Chromium's own words for why a page did not come, under the numbers of macOS, which the back end knows.
+fn told(text: &str) -> Option<i32> {
+    Some(match text.trim_start_matches("net::") {
+        "ERR_NAME_NOT_RESOLVED" | "ERR_NAME_RESOLUTION_FAILED" => -1003,
+        "ERR_CONNECTION_REFUSED" | "ERR_CONNECTION_FAILED" | "ERR_ADDRESS_UNREACHABLE" | "ERR_ADDRESS_INVALID" => -1004,
+        "ERR_CONNECTION_TIMED_OUT" | "ERR_TIMED_OUT" => -1001,
+        "ERR_INTERNET_DISCONNECTED" => -1009,
+        "ERR_CONNECTION_RESET" | "ERR_CONNECTION_CLOSED" | "ERR_CONNECTION_ABORTED" | "ERR_NETWORK_CHANGED" => -1005,
+        "ERR_TOO_MANY_REDIRECTS" => -1007,
+        "ERR_EMPTY_RESPONSE" | "ERR_INVALID_RESPONSE" | "ERR_INVALID_HTTP_RESPONSE" => -1011,
+        "ERR_SSL_PROTOCOL_ERROR" | "ERR_SSL_VERSION_OR_CIPHER_MISMATCH" => -1200,
+        "ERR_CERT_DATE_INVALID" => -1201,
+        t if t.starts_with("ERR_CERT_") => -1202,
+        "ERR_FILE_NOT_FOUND" => -1100,
+        "ERR_ACCESS_DENIED" => -1102,
+        _ => return None,
+    })
+}
+/// WebView2's errors under the same numbers.
 fn code(e: COREWEBVIEW2_WEB_ERROR_STATUS) -> i32 {
     match e {
         COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => -1003,

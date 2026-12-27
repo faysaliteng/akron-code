@@ -6,7 +6,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
-use std::ptr;
+use std::ptr::{self, NonNull};
 use std::rc::Rc;
 use std::sync::{mpsc, OnceLock};
 use std::time::Duration;
@@ -635,7 +635,7 @@ const WATCHED: [&str; 5] = ["URL", "title", "loading", "canGoBack", "canGoForwar
 fn on_main<T: Send + 'static>(app: &AppHandle, f: impl FnOnce(MainThreadMarker) -> Result<T, String> + Send + 'static) -> Result<T, String> {
     let (tx, rx) = mpsc::channel();
     app.run_on_main_thread(move || {
-        let _ = tx.send(MainThreadMarker::new().ok_or_else(|| "not the main thread".to_string()).and_then(f));
+        let _ = tx.send(crate::ops::held(|| MainThreadMarker::new().ok_or_else(|| "not the main thread".to_string()).and_then(f)).and_then(|r| r));
     })
     .map_err(|e| e.to_string())?;
     rx.recv_timeout(LONG).map_err(|_| "the window did not answer".to_string())?
@@ -760,6 +760,8 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
             Ok(Value::Null)
         }),
         "cookie" => cookie(app, a),
+        "cookies" => cookies(app, a),
+        "uncookie" => uncookie(app, a),
         "clear" => clear(app, a),
         "state" => with(app, id, move |g, _| Ok(state_of(&g.view))),
         _ => Err(format!("not available in the Tauri build yet: guest.{name}")),
@@ -1155,6 +1157,56 @@ fn cookie(app: &AppHandle, a: Value) -> Result<Value, String> {
         Ok(())
     })?;
     rx.recv_timeout(LONG).map_err(|_| "the cookie was not taken in time".to_string())?;
+    Ok(Value::Null)
+}
+
+/// All cookies of a store, also those that no script can read.
+fn cookies(app: &AppHandle, a: Value) -> Result<Value, String> {
+    let (tx, rx) = mpsc::channel();
+    on_main(app, move |mtm| {
+        let done = RcBlock::new(move |all: NonNull<NSArray<NSHTTPCookie>>| {
+            // SAFETY: WebKit gives a list that lives as long as this call.
+            let all = unsafe { all.as_ref() };
+            let _ = tx.send(all.iter().map(|c| json!({
+                "name": c.name().to_string(), "value": c.value().to_string(), "domain": c.domain().to_string(), "path": c.path().to_string(),
+                "secure": c.isSecure(), "httpOnly": c.isHTTPOnly(), "sameSite": c.sameSitePolicy().map(|p| p.to_string().to_lowercase()),
+                "expirationDate": c.expiresDate().filter(|_| !c.isSessionOnly()).map(|d| d.timeIntervalSince1970()),
+            })).collect::<Vec<_>>());
+        });
+        // SAFETY: on the main thread; the block stays alive until WebKit has called it.
+        unsafe { store(text(&a, "partition"), mtm).httpCookieStore().getAllCookies(&done) };
+        Ok(())
+    })?;
+    Ok(Value::Array(rx.recv_timeout(LONG).map_err(|_| "the store did not answer".to_string())?))
+}
+
+/// Takes one cookie out: the one with this name, domain and path.
+fn uncookie(app: &AppHandle, a: Value) -> Result<Value, String> {
+    let (tx, rx) = mpsc::channel();
+    on_main(app, move |mtm| {
+        // SAFETY: on the main thread.
+        let jar = unsafe { store(text(&a, "partition"), mtm).httpCookieStore() };
+        let from = jar.clone();
+        let done = RcBlock::new(move |all: NonNull<NSArray<NSHTTPCookie>>| {
+            // SAFETY: as above.
+            let all = unsafe { all.as_ref() };
+            let is = |s: Retained<NSString>, k: &str| s.to_string() == text(&a, k);
+            let Some(c) = all.iter().find(|c| is(c.name(), "name") && is(c.domain(), "domain") && is(c.path(), "path")) else {
+                let _ = tx.send(());
+                return;
+            };
+            let tx = tx.clone();
+            let gone = RcBlock::new(move || {
+                let _ = tx.send(());
+            });
+            // SAFETY: WebKit calls this on the main thread.
+            unsafe { jar.deleteCookie_completionHandler(&c, Some(&gone)) };
+        });
+        // SAFETY: on the main thread; the block stays alive until WebKit has called it.
+        unsafe { from.getAllCookies(&done) };
+        Ok(())
+    })?;
+    rx.recv_timeout(LONG).map_err(|_| "the store did not answer".to_string())?;
     Ok(Value::Null)
 }
 

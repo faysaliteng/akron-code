@@ -134,7 +134,10 @@ async function main(bin) {
       await check('swoopdive', 'the first click on Stop counts, with the real mouse', async () => {
         const at = await node(`for (const w of BrowserWindow.getAllWindows()) if (w !== win && await w.webContents.executeJavaScript("Boolean(document.getElementById('stop'))")) {
           const r = await w.webContents.executeJavaScript("(() => { const r = document.getElementById('stop').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()"); const b = w.getBounds(); const k = electron.screen.getDisplayMatching(b).scaleFactor; return { x: (b.x + r.x) * k, y: (b.y + r.y) * k }; } return null;`);
-        require('./hands').click(at.x, at.y);
+        const hands = require('./hands'); const lies = hands.powershell(`Add-Type -Namespace A -Name W -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct P { public int X; public int Y; } [DllImport("user32.dll")] public static extern System.IntPtr WindowFromPoint(P p); [DllImport("user32.dll")] public static extern int GetClassName(System.IntPtr h, System.Text.StringBuilder s, int n); [DllImport("user32.dll")] public static extern System.IntPtr GetAncestor(System.IntPtr h, uint f);'; $p = New-Object A.W+P; $p.X = ${Math.round(at.x)}; $p.Y = ${Math.round(at.y)}; $h = [A.W]::WindowFromPoint($p); $s = New-Object System.Text.StringBuilder 200; [void][A.W]::GetClassName($h, $s, 200); "$h $s of $([A.W]::GetAncestor($h, 2))"`);
+        if (process.env.GITHUB_WORKSPACE) { const { screen } = require('./drive'); try { screen(require('path').join(process.env.GITHUB_WORKSPACE, 'test-output', 'stop.png')); } catch (_) { /* a picture is only for us */ } }
+        console.log(`     Stop at ${JSON.stringify(at)}; there lies ${lies}`);
+        hands.click(at.x, at.y);
         const v = await node("try { await until(() => globalThis.__stops.length, 'the stop'); } finally { await wait(200); globalThis.__shown = BrowserWindow.getAllWindows().filter((w) => w !== win).map((w) => w.isVisible()); for (const w of BrowserWindow.getAllWindows()) if (w !== win) w.destroy(); } return { why: globalThis.__stops, shown: globalThis.__shown };");
         assert.deepStrictEqual(v, { why: ['HUD Stop button'], shown: [false, false] });
       });

@@ -25,6 +25,9 @@ test('the switch reaches the native layer and the agent, is on by default, and a
     const now = () => [natives.every((n) => n.leaveAsks()), made.every((o) => o.systemQuestions() === false)];
     assert.deepStrictEqual(now(), [false, false], 'by default SwoopDive answers');
     saved.deepdiveSystemQuestions = false; assert.deepStrictEqual(now(), [true, true], 'off: nothing is pressed there, without a restart');
+    // The panel shows what is saved, also after a new start: it showed "on" again while the switch was off.
+    const status = () => handlers.get('autobot:swoopdive')({ sender: {} }, 'status'); let s = await status(); assert.deepStrictEqual([s.ok, s.answersComputer, s.speak], [true, false, false]);
+    saved.deepdiveSpeak = true; s = await status(); assert.strictEqual(s.speak, true);
     saved.deepdiveSystemQuestions = true; assert.deepStrictEqual(now(), [false, false]);
   } finally { engine.createNativeFor = was; await tool.endSteps('c1'); tool.setService(null); fs.rmSync(dir, { recursive: true, force: true }); }
 });

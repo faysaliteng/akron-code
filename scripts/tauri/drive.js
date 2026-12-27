@@ -71,6 +71,9 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = sealedEnv(process.env, { root, realHome: os.homedir() });
+  // The windows of files on Windows open at the desktop and say so when there is none.
+  for (const d of ['Desktop', 'Documents', 'Downloads', 'Pictures', 'Music', 'Videos']) fs.mkdirSync(path.join(base.HOME, d), { recursive: true });
+  const engine = [path.join(path.dirname(bin), '..', 'Resources'), path.join(path.dirname(bin), 'resources'), path.dirname(bin)].map((d) => path.join(d, 'speech-engine')).find((d) => fs.existsSync(path.join(d, 'sherpa-onnx-node', 'package.json')));
   const e = {
     ...base,
     ...(process.platform === 'win32' ? {} : { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }), // finds no AI tool of the person at this computer; Windows may call it Path
@@ -82,8 +85,10 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
     AKRON_NO_DIALOG: '1',
     ...(unseen ? { AKRON_UNSEEN: '1' } : { AKRON_SEEN: '1' }), // a test build shows nothing by itself (src-tauri/src/host.rs, unseen)
     ...(packaged ? {} : { AKRON_DRIVE_UNPACKAGED: '1' }),
+    ...(packaged || !engine ? {} : { AKRON_SPEECH_ENGINE: engine }), // "not packaged" would look for it in the source folder only (electron/voice/engine.js)
     // As a person starts it, with the first-run setup. The mark for windows is off, AKRON_TEST stays on (it keeps the app away from the person's real accounts); the AI tools it would fetch and
     // update by itself still stay away.
+    AKRON_TRACE: '1', // what the pages do, in the log (src-tauri/src/ops/mod.rs)
     ...(process.env.AKRON_RAN ? { AKRON_RAN: process.env.AKRON_RAN, AKRON_RAN_KEYS: ranKeys() } : {}), // sidecar/ran.js
     ...(asPerson ? { AKRON_NO_DIALOG: '', AKRON_ISOLATE_RUNTIMES: '1' } : {}),
     ...env,
@@ -94,6 +99,7 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
   let gone = null;
   const exited = new Promise((r) => child.once('exit', (code, sig) => {
     gone = `ended (${code === null ? sig : code})`;
+    if (code === null && !/KILL|TERM/.test(sig)) console.log(`THE APP CRASHED (${sig}):\n${log.split('\n').filter((l) => /panicked|unwrap|error|exception|fatal/i.test(l)).slice(-6).join('\n').slice(-2000) || log.slice(-1200)}`);
     for (const w of waiting.values()) w.reject(new Error(`the app ${gone}\n${log.slice(-1500)}`)); // nobody answers any more
     waiting.clear(); r(gone);
   }));
@@ -105,7 +111,7 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
     sock.write(`${JSON.stringify({ id, ...m })}\n`);
   });
   const app = {
-    pid: child.pid, root, home: base.HOME, env: e, log: () => log,
+    pid: child.pid, bin, root, home: base.HOME, env: e, log: () => log,
     page: (js, o = {}) => ask({ op: 'page', js: `${IN_PAGE};${js}`, w: o.w }, o.ms),
     node: (js, o = {}) => ask({ op: 'node', js }, o.ms),
     windows: () => ask({ op: 'windows' }),
@@ -118,6 +124,16 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
         if (Date.now() > end || gone) throw new Error(`not in ${ms} ms: ${what}${last ? ` (${last.message.split('\n')[0]})` : ''}${gone ? `; the app ${gone}` : ''}`);
         await sleep(100);
       }
+    },
+    /** Chooses an AI as the page keeps it. While the page starts it writes its own first choice there, so it is looked at again after the reload. */
+    async choose(provider, more = {}) {
+      const all = { ...more, 'autobot:provider': JSON.stringify(provider) }; const is = `(JSON.parse(localStorage.getItem('autobot:provider') || '{}').model === ${JSON.stringify(provider.model)})`;
+      for (let i = 0; i < 5; i += 1) {
+        await app.page(`for (const [k, v] of Object.entries(${JSON.stringify(all)})) localStorage.setItem(k, v); setTimeout(() => location.reload(), 50); true`); await sleep(1500);
+        await app.until("document.querySelector('#root') && document.querySelector('#root').children.length > 0", { ms: 30000 }); await sleep(500 * SLOW);
+        if (await app.page(is)) return;
+      }
+      throw new Error(`the page does not keep the chosen AI: ${await app.page("localStorage.getItem('autobot:provider')")}`);
     },
     click: (text, o = {}) => app.until(`(() => { const e = __t.byText(${JSON.stringify(text)}${o.in ? `, ${JSON.stringify(o.in)}` : ''}); return e ? __t.click(e) : false; })()`, { ...o, what: `click "${text}"` }),
     /** macOS: the app's own largest window, wherever it stands; nothing else on the screen is in it. Elsewhere, when the app is shown, the whole screen. */

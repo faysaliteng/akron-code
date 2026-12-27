@@ -26,12 +26,15 @@ const NEED = {
   'Links akron:// and helio://': [line('entered in the system, opened by another program (system-proof.js)', /^system-proof\/link: /, real)],
   'Start at login, keep awake': [line('entered in the system and taken out (system-proof.js)', /^system-proof\/login: /, real)],
   'Updates of the app': [line('the version people have today becomes this one, with all that it kept (over-old.js)', /^over-old\//)],
+  'Questions of a page wait for their answer': [line('yes, no, a long wait, a message (page-proof.js)', /^page-proof\/question: /)],
+  'Unsaved work: asked before a window closes, reloads or the app quits': [line('a changed file in the editor (first-steps.js)', /^first-steps-project\/(a file that is not saved|with a yes it is saved)/), line('what the page kept in its last moment (first-steps.js)', /^first-steps-chats\/what the page kept/)],
+  'Every setting stays after a new start': [line('each switch, choice and field of every settings page (tour-settings.js)', /^tour-settings\/Settings /)],
   'Right-click menus': [line('links, words, pictures, fields, spelling (page-proof.js)', /^page-proof\/menu: /)],
   'Secrets of an Electron user are taken over': [line('a saved key is opened (first-steps.js)', /^first-steps-user\/the key and the project are there/)],
   'Settings, chats and projects of an Electron user are taken over': [line('all that a made-up user had (first-steps.js)', /^first-steps-user\//)],
   'Download and installation for this system': [line('the package installed and started (self-check.js)', /^install\//)],
 };
-const NO_WALK = new Set(['Browser pane with the agent\'s own tools', 'Live preview of the user\'s own app', 'Check of made pages by eye', 'Files dropped on the window', 'Right-click menus', 'Secrets of an Electron user are taken over', 'Settings, chats and projects of an Electron user are taken over', 'Download and installation for this system']);
+const NO_WALK = new Set(['Questions of a page wait for their answer', 'Unsaved work: asked before a window closes, reloads or the app quits', 'Every setting stays after a new start', 'Browser pane with the agent\'s own tools', 'Live preview of the user\'s own app', 'Check of made pages by eye', 'Files dropped on the window', 'Right-click menus', 'Secrets of an Electron user are taken over', 'Settings, chats and projects of an Electron user are taken over', 'Download and installation for this system']);
 const need = (feature) => [...(NO_WALK.has(feature) ? [] : [walk(feature)]), ...(NEED[feature] || [])];
 
 /** What of a feature was seen on a system: { seen: [what], left: [what] }. `lines`: { "<proof>/<line>": true | false }. */

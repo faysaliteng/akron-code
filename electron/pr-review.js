@@ -71,7 +71,7 @@ async function context(cwd, d, wantRepo = '') {
     if (!remote) return { error: `No remote of this folder is ${wantRepo}; nothing was posted.` };
   }
   const acct = d.accountFor(remote.host);
-  if (!acct) return { error: `Sign in to ${remote.host} (Settings → Git accounts) to review pull requests.` };
+  if (!acct) return { error: `Sign in to ${remote.host || 'your git host'} (Settings → Git accounts) to review pull requests.` };
   if (acct.kind !== 'github' && acct.kind !== 'gitlab') return { error: `Pull request review works with GitHub and GitLab; ${remote.host} is ${acct.kind}.` };
   const repo = d.repoPathOf(remote.url);
   if (!repo) return { error: 'Could not read the repository from the remote URL.' };
