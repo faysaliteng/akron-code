@@ -85,6 +85,13 @@ export function customEpNotice(customEps, targets, sigs = null) {
   return bad.join(' · ');
 }
 
+/**
+ * What the box has to know of its text to draw itself: the whole text only while a list for "/" or "@" follows it, else that
+ * there is some. So a letter in a plain message draws nothing anew; each one used to draw the whole box (16 ms on a fast Mac).
+ */
+const SOME_TEXT = 'text';
+const drawnText = (v) => { const s = String(v || ''); return !s || /^\s*\//.test(s) || /(?:^|\s)@[^\s@\n]*$/.test(s) ? s : SOME_TEXT; };
+
 function prewarmCli(cwd, permissions) {
   const key = String(cwd || '') + '|' + String(permissions || '');
   const now = Date.now();
@@ -150,7 +157,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   const [permOpen, setPermOpen] = useState(false);
   const [addCtxOpen, setAddCtxOpen] = useState(false);
   const [orchExpanded, setOrchExpanded] = useState(false);
-  const [inputText, setInputText] = useState(() => (inputRef.current && inputRef.current.value) || '');
+  const [inputText, setInputText] = useState(() => drawnText(inputRef.current && inputRef.current.value)); // drawnText, not every letter
   const [slashActions, setSlashActions] = useState([]);
   const [slashIdx, setSlashIdx] = useState(0);
   const [slashDismissed, setSlashDismissed] = useState(false);
@@ -291,10 +298,14 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   const mentionOpen = mentionQuery !== null && !mentionDismissed && mentionItems.length > 0;
   useEffect(() => { setMentionIdx(0); }, [mentionQuery]);
 
+  const sizedRef = useRef({ el: null, n: 0, lines: 0, w: 0 });
   const resizeTextarea = useCallback(() => {
     const el = inputRef.current;
     if (!el) return;
     try {
+      // One more letter on the same line changes no height. Asking for it anew ('auto') lays out the whole chat above, twice.
+      const was = sizedRef.current; const now = sizedRef.current = { el, n: el.value.length, lines: el.value.split('\n').length, w: el.clientWidth };
+      if (was.el === el && now.n >= was.n && now.lines >= was.lines && now.w === was.w && (el.scrollHeight <= el.clientHeight || el.style.height === '200px')) return;
       el.style.height = 'auto';
       const next = Math.min(200, Math.max(24, el.scrollHeight || 24));
       el.style.height = next + 'px';
@@ -303,7 +314,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   }, [inputRef]);
 
   const syncInputState = useCallback((val) => {
-    setInputText(val);
+    setInputText(drawnText(val));
     setHasText(!!String(val || '').trim());
     setSlashDismissed(false);
     setMentionDismissed(false);

@@ -7,20 +7,21 @@ const link = require('../../electron/phone-link'); // deriveRoom, seal, open: ho
 
 async function madeUpRelay() {
   const server = http.createServer((q, r) => { r.statusCode = 404; r.end(); }); const wss = new WebSocketServer({ noServer: true, handleProtocols: (all) => [...all][0] || false });
-  let host = null; const phones = new Set(); const seen = { auth: '', inUrl: false };
-  const count = () => { if (host) host.send(JSON.stringify({ t: 'peer', phones: phones.size })); };
+  const rooms = new Map(); const seen = { auth: '', inUrl: false }; // the lasting pairing has one, every invitation another
+  const count = (r) => { if (r.host) r.host.send(JSON.stringify({ t: 'peer', phones: r.phones.size })); };
   server.on('upgrade', (q, s, head) => {
-    const u = new URL(q.url, 'http://127.0.0.1'); if (u.pathname !== '/v1/relay') { s.destroy(); return; }
+    const u = new URL(q.url, 'http://127.0.0.1'); const id = u.searchParams.get('room'); if (u.pathname !== '/v1/relay' || !id) { s.destroy(); return; }
+    if (!rooms.has(id)) rooms.set(id, { host: null, phones: new Set() }); const r = rooms.get(id);
     wss.handleUpgrade(q, s, head, (ws) => {
       if (u.searchParams.get('role') === 'host') {
-        host = ws; seen.auth = String(q.headers['sec-websocket-protocol'] || ''); seen.inUrl = u.searchParams.has('auth'); count();
-        ws.on('message', (d) => { for (const p of phones) p.send(String(d)); }); ws.on('close', () => { if (host === ws) host = null; });
-      } else { phones.add(ws); count(); ws.on('message', (d) => { if (host) host.send(String(d)); }); ws.on('close', () => { phones.delete(ws); count(); }); }
+        r.host = ws; seen.auth = String(q.headers['sec-websocket-protocol'] || ''); seen.inUrl = seen.inUrl || u.searchParams.has('auth'); count(r);
+        ws.on('message', (d) => { for (const p of r.phones) p.send(String(d)); }); ws.on('close', () => { if (r.host === ws) r.host = null; });
+      } else { r.phones.add(ws); count(r); ws.on('message', (d) => { if (r.host) r.host.send(String(d)); }); ws.on('close', () => { r.phones.delete(ws); count(r); }); }
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); const port = server.address().port;
   return {
-    site: `http://127.0.0.1:${port}`, seen, hosted: () => Boolean(host),
+    site: `http://127.0.0.1:${port}`, seen, hosted: () => [...rooms.values()].some((r) => r.host),
     /** A phone that has the pairing: ask(op, more) → the app's answer; `heard` is all it was told. */
     async phone({ roomId, secret }) {
       const room = await link.deriveRoom(secret); const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/relay?room=${roomId}&role=phone`); const heard = []; let chain = Promise.resolve(); let n = 0;
@@ -35,7 +36,7 @@ async function madeUpRelay() {
         },
       };
     },
-    close() { for (const p of phones) p.terminate(); if (host) host.terminate(); wss.close(); server.close(); server.closeAllConnections(); },
+    close() { for (const r of rooms.values()) for (const w of [r.host, ...r.phones]) if (w) w.terminate(); wss.close(); server.close(); server.closeAllConnections(); },
   };
 }
 module.exports = { madeUpRelay };
