@@ -58,7 +58,7 @@ pub fn look(w: &WebviewWindow, a: &Value) -> Result<Value, String> {
             if crate::host::unseen() && !far_out(&n) {
                 return Err("an unseen run: this window is on a screen and stays transparent".into());
             }
-            let _: () = msg_send![&*n, setAlphaValue: v.clamp(0.0, 1.0)];
+            let _: () = msg_send![&*n, setAlphaValue: if crate::host::unseen() { crate::unseen::faint(v.clamp(0.0, 1.0)) } else { v.clamp(0.0, 1.0) }];
         }
         if a.get("level").is_some() {
             let _: () = msg_send![&*n, setLevel: level(text(a, "level")) + number(a, "relative").unwrap_or(0.0) as isize];
@@ -273,6 +273,7 @@ pub fn test(w: &WebviewWindow, a: &Value) -> Result<Value, String> {
             let _: () = msg_send![&*ns_app(), sendEvent: &*e];
         }
         let (alpha, lvl, spaces): (f64, isize, usize) = (msg_send![&*n, alphaValue], msg_send![&*n, level], msg_send![&*n, collectionBehavior]);
+        let alpha = if crate::host::unseen() { crate::unseen::asked(alpha) } else { alpha };
         let (key, main, passes): (bool, bool, bool) = (msg_send![&*n, canBecomeKeyWindow], msg_send![&*n, isKeyWindow], msg_send![&*n, ignoresMouseEvents]);
         let (shown, movable, sharing, id): (bool, bool, usize, isize) = (msg_send![&*n, isVisible], msg_send![&*n, isMovable], msg_send![&*n, sharingType], msg_send![&*n, windowNumber]);
         let up: Option<Obj> = msg_send![&*n, parentWindow];

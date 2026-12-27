@@ -25,7 +25,7 @@ async function main(bin) {
       await app.until("document.readyState === 'complete'", { ms: 30000 });
       for (let i = 0; i < 20; i += 1) await sleep(250);
       const l = big(windowsOf(app.pid));
-      say(l.length > 0 && l.every((w) => w.x < -15000 && w.alpha === alpha), `${name}: every window stands outside the screens`, JSON.stringify(l));
+      say(l.length > 0 && l.every((w) => w.x < -15000 && Math.abs(w.alpha - alpha) < 0.002), `${name}: every window stands outside the screens`, JSON.stringify(l));
       if (alpha) { // macOS draws nothing for a page that is transparent as a whole
       const n = await app.page('new Promise((r) => { let n = 0; const end = performance.now() + 1000; const f = () => { n += 1; if (performance.now() < end) requestAnimationFrame(f); else r(n); }; requestAnimationFrame(f); })', { ms: 5000 }).catch(() => 0);
       say(n > 10, `${name}: the page is drawn`, `${n} pictures in a second`);
@@ -34,8 +34,8 @@ async function main(bin) {
     say(await app.quit(), `${name}: it ends when asked`);
   };
   await look('transparent', { AKRON_UNSEEN_CLEAR: '1' }, 0);
-  // 3. As every test run is: drawn, and outside the screens. Only after the first two.
-  if (!bad) await look('as tests run', {}, 1);
+  // 3. As every test run is: drawn, outside the screens, and a hundredth as solid as it could be. Only after the first two.
+  if (!bad) await look('as tests run', {}, 0.01);
   return bad;
 }
 

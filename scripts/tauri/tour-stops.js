@@ -248,6 +248,10 @@ module.exports = (x) => {
       try { app.page('(() => { const e = Date.now() + 75000; while (Date.now() < e); })()', { ms: 90000 }).catch(() => {}); const h = await until(async () => (await app.held()).find((o) => o.op === 'dialog.message' && /not responding/.test(J(o.a))), 'the question', 70000); await sleep(2000); await app.until(box, { ms: 90000 }); return String(h.a.message || '').slice(0, 80); } finally { await app.node('electron.BrowserWindow.getFocusedWindow = globalThis.__f; return true;'); await app.answer('dialog.message', { response: 0 }); }
     }]);
   // The last one: the stops above look for English words.
+  F('Git, pull requests, git accounts', ['/add-dir and /diff typed into the chat show the change of the project', async () => { // late: the chat keeps this folder
+    put('hello.js', 'const a = 2;\n'); await send(`/add-dir ${P}`); await sleep(1200); await send('/diff'); await app.until("document.body.innerText.includes('+const a = 2;')", { ms: 15000, what: 'the change in the chat' }); git(['checkout', '--', 'hello.js']);
+  }]);
+
   F('Languages of the window', ['another language is taken over, also one that is written from the right', async () => {
     const to = async (l) => { await app.page(`(() => { const s = JSON.parse(localStorage.getItem('autobot:settings') || '{}'); s.locale = ${J(l)}; localStorage.setItem('autobot:settings', JSON.stringify(s)); setTimeout(() => location.reload(), 50); return true; })()`); await sleep(1500); await app.until("document.querySelector('.inputbar textarea, textarea')", { ms: 30000 }); await sleep(500); };
     const look = () => app.page("(() => { const r = document.querySelector('[dir]'); return { dir: r && r.getAttribute('dir'), text: document.body.innerText.slice(0, 400) }; })()"); const en = await look();

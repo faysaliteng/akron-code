@@ -1413,6 +1413,7 @@ mod drive {
                 let f: NSRect = msg_send![&*w, frame];
                 let shown = stands(&w);
                 let alpha: f64 = msg_send![&*w, alphaValue];
+                let alpha = if crate::host::unseen() { crate::unseen::asked(alpha) } else { alpha };
                 Ok(json!({ "x": f.origin.x, "y": f.origin.y, "shown": shown, "alpha": alpha, "seen": crate::unseen::guard::look(false).map(|w| w.at) }))
             }
             other => Err(format!("unknown test {other}")),

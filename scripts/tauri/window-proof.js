@@ -17,9 +17,9 @@ const NODE = `const { BrowserWindow, app } = electron; const area = require('./c
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const ask = (w, more) => w._q.then(() => area.call('test', { label: w._label, ...more }));
 const until = async (f, what) => { for (let i = 0; i < 100; i += 1) { const v = await f(); if (v) return v; await wait(50); } throw new Error('did not come: ' + what); };`;
 
-/** macOS's own list of this program's windows. */
+/** macOS's own list of this program's windows. Unseen they have a hundredth of the solidity they ask for (src/unseen.rs). */
 function listed(pid) {
-  const js = `ObjC.import('CoreGraphics'); const l = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(0, 0))); JSON.stringify(l.filter((w) => w.kCGWindowOwnerPID === ${pid}).map((w) => ({ id: w.kCGWindowNumber, alpha: w.kCGWindowAlpha, layer: w.kCGWindowLayer, sharing: w.kCGWindowSharingState, on: !!w.kCGWindowIsOnscreen, x: w.kCGWindowBounds.X, w: w.kCGWindowBounds.Width })))`;
+  const js = `ObjC.import('CoreGraphics'); const l = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(0, 0))); JSON.stringify(l.filter((w) => w.kCGWindowOwnerPID === ${pid}).map((w) => ({ id: w.kCGWindowNumber, alpha: w.kCGWindowAlpha${process.argv.includes('--show') ? '' : ' * 100'}, layer: w.kCGWindowLayer, sharing: w.kCGWindowSharingState, on: !!w.kCGWindowIsOnscreen, x: w.kCGWindowBounds.X, w: w.kCGWindowBounds.Width })))`;
   return JSON.parse(execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', js], { encoding: 'utf8', timeout: 20000 }));
 }
 
@@ -68,7 +68,7 @@ async function main(bin) {
     if (mac) {
       await check('swoopdive', 'the window fades and is solid again', async () => {
         const { id, alpha } = await node('win.setOpacity(0.3); return ask(win);'); assert.ok(Math.abs(alpha - 0.3) < 0.01, String(alpha)); const seen = of(id).alpha;
-        await node('win.setOpacity(1); return ask(win);'); assert.ok(Math.abs(seen - 0.3) < 0.01, String(seen)); assert.strictEqual(of(id).alpha, 1); return `macOS says ${seen.toFixed(2)}, then 1`;
+        await node('win.setOpacity(1); return ask(win);'); assert.ok(Math.abs(seen - 0.3) < 0.01, String(seen)); assert.ok(Math.abs(of(id).alpha - 1) < 0.01); return `macOS says ${seen.toFixed(2)}, then 1`;
       });
       await check('swoopdive', 'the mouse goes through the window for a pull, and not after it', async () => {
         assert.deepStrictEqual(await node('win.setIgnoreMouseEvents(true); const a = (await ask(win)).passes; win.setIgnoreMouseEvents(false); return [a, (await ask(win)).passes];'), [true, false]);
