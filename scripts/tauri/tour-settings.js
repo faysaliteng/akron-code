@@ -112,6 +112,10 @@ async function settings(bin, { only = [], show = false } = {}) {
       await each(async (id) => {
         await h.open(id); const after = new Map((await h.look()).map((o) => [o.key, o.state]));
         for (const o of changed[id]) if (keeps(id, o) && now[id].has(o.key) && after.get(o.key) !== now[id].get(o.key)) bad[id].push(`${o.key}: ${J(now[id].get(o.key)).slice(0, 40)} was not kept, it says ${after.has(o.key) ? J(after.get(o.key)).slice(0, 40) : 'nothing any more'}`);
+      });
+      // Put back only when all have been looked at: a list of models belongs to the address on another page.
+      await each(async (id) => {
+        await h.open(id);
         for (const first of was[id]) { const o = await h.at(first.key); if (!o || o.off || o.state === first.state || !keeps(id, o)) continue; if ((o.kind === 'choice' || o.kind === 'pressed') && first.state !== 'true') continue; const n = await h.to(o, first.state); if (n && n.state !== first.state) bad[id].push(`${o.key}: not put back, ${J(n.state).slice(0, 40)} in place of ${J(first.state).slice(0, 40)}`); }
         if (SAVE[id]) { await app.page(`(() => { const b = ${SAVE[id]}; if (b) __t.click(b); return true; })()`); await sleep(1200); }
       });
