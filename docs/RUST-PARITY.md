@@ -20,13 +20,13 @@ The Rust version replaces the old one on a system when none of its features is o
 |---|---|---|---|---|
 | Features | 47 | 39 / 8 / 0 / 0 | 0 / 47 / 0 / 0 | 0 / 47 / 0 / 0 |
 | Channels | 715 | 314 / 401 / 0 / 0 | 0 / 715 / 0 / 0 | 0 / 715 / 0 / 0 |
-| Electron calls and events in use | 198 | 138 / 60 / 0 / 0 | 18 / 180 / 0 / 0 | 18 / 179 / 1 / 0 |
+| Electron calls and events in use | 199 | 138 / 61 / 0 / 0 | 18 / 181 / 0 / 0 | 18 / 180 / 1 / 0 |
 
 | From the code alone | lines | macOS: works / worse / missing | Windows: works / worse / missing | Linux: works / worse / missing |
 |---|---|---|---|---|
 | Features | 47 | 47 / 0 / 0 | 47 / 0 / 0 | 47 / 0 / 0 |
 | Channels | 715 | 715 / 0 / 0 | 715 / 0 / 0 | 715 / 0 / 0 |
-| Electron calls and events in use | 198 | 198 / 0 / 0 | 198 / 0 / 0 | 197 / 1 / 0 |
+| Electron calls and events in use | 199 | 199 / 0 / 0 | 199 / 0 / 0 | 198 / 1 / 0 |
 | Pages and views (files) | 190 | 190 / 0 / 0 | 190 / 0 / 0 | 190 / 0 / 0 |
 | Browser abilities the window uses | 20 | 20 / 0 / 0 | 20 / 0 / 0 | 20 / 0 / 0 |
 
@@ -145,6 +145,7 @@ The Rust version replaces the old one on a system when none of its features is o
 | `BrowserWindow.loadFile` | works | open | open | computer-hud.js, doc-studio.js, ipc/ipc-windows-extensions.js, main.js |  |
 | `BrowserWindow.maximize` | open | open | open | window-modes.js, windowstate.js |  |
 | `BrowserWindow.minimize` | works | open | open | swoopdive-underneath.js |  |
+| `BrowserWindow.moveTop` | open | open | open | computer-hud.js |  |
 | `BrowserWindow.restore` | works | open | open | ipc/ipc-features.js, ipc/ipc-phone.js, llm.js, main.js +1 |  |
 | `BrowserWindow.setAlwaysOnTop` | works | open | open | computer-hud.js, window-modes.js |  |
 | `BrowserWindow.setBounds` | works | open | open | computer-hud.js, extensionhost.js, window-modes.js |  |

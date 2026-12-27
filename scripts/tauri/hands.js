@@ -13,11 +13,16 @@ function click(x, y) {
   powershell(`Add-Type -Namespace A -Name M -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, System.UIntPtr e);'; [A.M]::SetCursorPos(${Math.round(x)}, ${Math.round(y)}) | Out-Null; Start-Sleep -Milliseconds 150; [A.M]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [A.M]::mouse_event(4,0,0,0,[UIntPtr]::Zero)`);
 }
 
-/** Windows: the middle of the thing on the screen that carries exactly these words, or null. */
+/** Windows: the middle of the smallest thing on the screen whose name holds these words, or null. The windows of browsers are left out: their pages are long to search. */
 function find(words) {
   alone();
-  const out = powershell(`Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; $c = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, '${words.replace(/'/g, "''")}'); foreach ($w in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) { $e = $w.FindFirst('Subtree', $c); if ($e) { $r = $e.Current.BoundingRectangle; if (-not $r.IsEmpty) { '{0},{1}' -f [int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2); break } } }`);
+  const out = powershell(`Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; $all = [Windows.Automation.Condition]::TrueCondition; $best = $null; $size = 1e12; foreach ($w in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $all)) { if ($w.Current.ClassName -match '^(Chrome_WidgetWin|Progman|WorkerW|Tauri|ConsoleWindow|CASCADIA)') { continue } $n = @($w); try { $n += $w.FindAll('Descendants', $all) } catch {} foreach ($e in $n) { try { if (([string]$e.Current.Name).Contains('${words.replace(/'/g, "''")}')) { $r = $e.Current.BoundingRectangle; if (-not $r.IsEmpty -and $r.Width * $r.Height -gt 0 -and $r.Width * $r.Height -lt $size) { $size = $r.Width * $r.Height; $best = $r } } } catch {} } } if ($best) { '{0},{1}' -f [int]($best.X + $best.Width / 2), [int]($best.Y + $best.Height / 2) }`);
   const m = /^(-?\d+),(-?\d+)$/.exec(out); return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
+}
+/** Windows: the names of what the windows of the system show, for the message of a check that did not find something. */
+function shownNames() {
+  alone();
+  return powershell(`Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; $all = [Windows.Automation.Condition]::TrueCondition; foreach ($w in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $all)) { $c = $w.Current; $k = 0; $s = @(); if ($c.ClassName -notmatch '^(Chrome_WidgetWin|Progman|WorkerW|Tauri|ConsoleWindow|CASCADIA)') { try { foreach ($e in $w.FindAll('Descendants', $all)) { if ($e.Current.Name -and $k -lt 40) { $s += $e.Current.Name; $k += 1 } } } catch {} } '{0} "{1}": {2}' -f $c.ClassName, $c.Name, ($s -join ' | ') }`).slice(0, 3000);
 }
 
 /** macOS: what the banners of the system say, and with `press` the first of `press`'s actions of the banner with `words`. */
@@ -43,4 +48,4 @@ function notifications() {
   powershell(`Add-Type -Namespace A -Name K -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, System.UIntPtr e);'; [A.K]::keybd_event(0x5B,0,0,[UIntPtr]::Zero); [A.K]::keybd_event(0x4E,0,0,[UIntPtr]::Zero); [A.K]::keybd_event(0x4E,0,2,[UIntPtr]::Zero); [A.K]::keybd_event(0x5B,0,2,[UIntPtr]::Zero)`);
 }
 
-module.exports = { notifications, click, find, banner, key, powershell };
+module.exports = { notifications, click, find, shownNames, banner, key, powershell };

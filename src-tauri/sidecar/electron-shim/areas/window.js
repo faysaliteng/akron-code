@@ -74,7 +74,7 @@ function install(electron, hello, platform = process.platform) {
   };
 
   B.setOpacity = function setOpacity(v) {
-    const n = Number(v); if (!Number.isFinite(n) || this._destroyed || !(mac || win32)) return; // Electron has none on Linux either
+    const n = Number(v); if (!Number.isFinite(n) || this._destroyed) return; // on Linux too, where Electron does nothing
     look(this, { opacity: (mind(this).opacity = Math.min(1, Math.max(0, n))) });
   };
   B.getOpacity = function getOpacity() { return mind(this).opacity; };

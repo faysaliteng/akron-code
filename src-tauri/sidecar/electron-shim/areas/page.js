@@ -199,7 +199,7 @@ function openForeign(win, url) {
   } else if (!win._foreign) return Promise.reject(new Error('this window shows the app\'s own pages'));
   win._target = target;
   const done = win._waitLoad();
-  win._enqueue(() => area.call('load', { label: win._label, url: target, root, rules: BLOCKS, behind: Boolean(wp.offscreen), free: /^https?:/i.test(target) })).catch((e) => wc.emit('did-fail-load', event(), -2, e.message, target, true, 0, 0));
+  win._enqueue(() => area.call('load', { label: win._label, url: target, root, rules: BLOCKS, behind: Boolean(wp.offscreen) || (process.platform === 'win32' && win._opts.show === false), free: /^https?:/i.test(target) })).catch((e) => wc.emit('did-fail-load', event(), -2, e.message, target, true, 0, 0));
   return done;
 }
 
@@ -311,6 +311,19 @@ function paper(o = {}) {
   return { width: w * 72, height: h * 72, margins, scale: o.scale === undefined ? 1 : Number(o.scale), background: Boolean(o.printBackground) };
 }
 
+/**
+ * WebKitGTK lays a page out at 1.25 pixels to the point, Chromium at 96 pixels to the inch. So the page is printed on a sheet of
+ * another size, which is then brought to the size that was asked for. On a Mac the shell does the same (ops/page/mac.rs).
+ */
+async function brought(p, print) {
+  const k = (p.scale * 1.25 * 72) / 96;
+  const bytes = await print({ ...p, width: p.width / k, height: p.height / k, margins: p.margins.map((m) => m / k), scale: 1 });
+  const { PDFDocument } = require(require.resolve('pdf-lib', { paths: [urls.appRoot(), __dirname] }));
+  const doc = await PDFDocument.load(bytes);
+  for (const page of doc.getPages()) page.scale(k, k);
+  return Buffer.from(await doc.save());
+}
+
 /** One expression, or statements? Only of an expression can the shell wait for a promise. */
 function asExpression(code) {
   const c = String(code).replace(/[;\s]+$/, '');
@@ -326,7 +339,10 @@ const METHODS = {
   downloadURL(url) { quietly('download', download(this, url)); },
   replaceMisspelling(word) { quietly('spelling', inOrder(this, 'edit', { cmd: 'insert', text: String(word) })); },
   capturePage(rect) { return inOrder(this, 'capture', rect && rect.width ? { rect: { x: Number(rect.x) || 0, y: Number(rect.y) || 0, width: Number(rect.width), height: Number(rect.height) } } : {}).then((r) => electron.nativeImage.createFromBuffer(Buffer.from(r.png, 'base64'))); },
-  async printToPDF(o) { return Buffer.from((await inOrder(this, 'pdf', paper(o))).pdf, 'base64'); },
+  async printToPDF(o) {
+    const print = async (p) => Buffer.from((await inOrder(this, 'pdf', p)).pdf, 'base64');
+    return process.platform === 'linux' ? brought(paper(o), print) : print(paper(o));
+  },
   print(_o, done) { inOrder(this, 'print', {}).then(() => ['', true], (e) => [/cancel/i.test(e.message) ? 'Print job canceled' : e.message, false]).then(([why, ok]) => { if (typeof done === 'function') done(ok, why); }); },
 };
 for (const cmd of ['undo', 'redo', 'cut', 'copy', 'paste', 'pasteAndMatchStyle', 'delete', 'selectAll']) METHODS[cmd] = function () { quietly(cmd, inOrder(this, 'edit', { cmd })); };
@@ -408,7 +424,7 @@ const SEEN = (note = 'macOS: seen in the running app; elsewhere written, not yet
 module.exports = {
   install,
   area,
-  _test: { ROLES, fileName, fetchFor, download, copyImage, toImage, readRoot, cancelButton, paper, asExpression, chromiumCode, isForeign, METHODS, BLOCKS },
+  _test: { ROLES, fileName, fetchFor, download, copyImage, toImage, readRoot, cancelButton, paper, brought, asExpression, chromiumCode, isForeign, METHODS, BLOCKS },
   parity: { api: {
     'WebContents#before-input-event': SEEN(), 'WebContents#console-message': SEEN(), 'WebContents#context-menu': SEEN(), 'WebContents#did-fail-load': SEEN(), 'WebContents.capturePage': SEEN(), 'WebContents.printToPDF': SEEN(), 'WebContents.copyImageAt': SEEN(), 'WebContents.downloadURL': SEEN(), 'WebRequest.onCompleted': SEEN(),
   }, channels: {}, window: {}, features: {} },

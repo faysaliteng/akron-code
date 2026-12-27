@@ -80,7 +80,15 @@ document.getElementById('login').addEventListener('submit', async (e) => {
     };
     const press = (m, label) => node(`require('./electron-shim/menu').onMenuClick({ id: ${JSON.stringify(m.template.find((t) => t.label === label).id)} }); await wait(300); return true;`);
     await check('menu', 'a link', async () => { const m = await menuAt('pa'); assert.deepStrictEqual(m.items, [mac ? 'Copy' : 'Copy (off)', 'Copy Link Address', 'Select All'], JSON.stringify(m)); /* a right click on a Mac selects what it hits */ assert.strictEqual(m.params.linkURL, 'https://example.com/x'); assert.strictEqual(m.params.linkText, 'a link'); return JSON.stringify(m.items); });
-    await check('menu', 'a selection', async () => { const m = await menuAt('pp', "getSelection().selectAllChildren(document.getElementById('pp'))"); assert.strictEqual(m.params.selectionText, 'some plain words'); assert.ok(m.items.includes('Copy'), JSON.stringify(m.items)); return JSON.stringify(m.items); });
+    await check('menu', 'a selection', async () => {
+      const marks = "getSelection().selectAllChildren(document.getElementById('pp'))";
+      // What happened to the selection on the way, for the case that it is gone when the menu comes.
+      await app.page("globalThis.__way = []; globalThis.__on = (e) => globalThis.__way.push([e.type, String(getSelection()), Math.round(performance.now()), e.button === undefined ? '' : e.button, e.detail || '', document.activeElement && document.activeElement.tagName].join('/')); for (const t of ['mousedown', 'mouseup', 'contextmenu', 'selectionchange', 'focusin', 'blur']) addEventListener(t, globalThis.__on, true); true");
+      const m = await menuAt('pp', marks); const way = await app.page("globalThis.__way.join(' ')"); let slow = null;
+      if (m.params.selectionText !== 'some plain words') { await node('channel.setFilter(null); return true;').catch(() => {}); await app.page(`${marks}; true`); await sleep(600); slow = [await app.page('String(getSelection())'), (await menuAt('pp')).params.selectionText]; }
+      await app.page("for (const t of ['mousedown', 'mouseup', 'contextmenu', 'selectionchange', 'focusin', 'blur']) removeEventListener(t, globalThis.__on, true); true");
+      assert.strictEqual(m.params.selectionText, 'some plain words', `${way}; with more time: ${JSON.stringify(slow)}`); assert.ok(m.items.includes('Copy'), JSON.stringify(m.items)); return JSON.stringify(m.items);
+    });
     await check('menu', 'an image, and "Copy Image" puts it on the clipboard', async () => {
       const m = await menuAt('pi', 'getSelection().removeAllRanges()');
       assert.strictEqual(m.params.mediaType, 'image'); assert.strictEqual(m.params.hasImageContents, true);
@@ -142,6 +150,7 @@ document.getElementById('login').addEventListener('submit', async (e) => {
     };
     const pictures = {}; const picture = async (name) => { if (!show || !keep) return; await sleep(700); pictures[name] = path.join(keep, `${process.platform}-${name}.png`); screen(pictures[name]); };
     const pressed = (b) => node(`return area.call('test', { label: win._label, do: 'sheet', press: ${JSON.stringify(b)} })`);
+    const take = () => (win32 ? pressed('ok') : (require('./hands').key(36), true)); // the button that Return would press
     await check('dialogs', 'a question: text, buttons, which has Return and which Esc', async () => {
       const { seen, got } = await dialog("() => electron.dialog.showMessageBox(win, { type: 'question', buttons: ['Open', 'Later', 'Never', 'Cancel'], defaultId: 3, cancelId: 1, message: 'Open this link?', detail: 'https://example.com' })", async () => { await picture('question'); return pressed('Never'); });
       assert.deepStrictEqual(got, { response: 2, checkboxChecked: false }, JSON.stringify([seen, got]));
@@ -176,12 +185,12 @@ document.getElementById('login').addEventListener('submit', async (e) => {
       });
       await check('dialogs', 'a window for a folder gives the folder it stands in', async () => {
         const dir = path.join(app.home, 'a project'); fs.mkdirSync(dir, { recursive: true });
-        const v = await dialog(files('showOpenDialog', { title: 'Open project', defaultPath: dir, properties: ['openDirectory', 'createDirectory'] }), async (s) => { assert.ok(s, 'no window'); await picture('folder'); require('./hands').key(36); return true; });
+        const v = await dialog(files('showOpenDialog', { title: 'Open project', defaultPath: dir, properties: ['openDirectory', 'createDirectory'] }), async (s) => { assert.ok(s, 'no window'); await picture('folder'); return take(); });
         assert.deepStrictEqual([v.got.canceled, (v.got.filePaths || []).map((f) => fs.realpathSync(f))], [false, [fs.realpathSync(dir)]], JSON.stringify(v));
       });
       await check('dialogs', 'a window for saving gives the name it proposes', async () => {
         const to = path.join(app.home, 'export.pdf');
-        const v = await dialog(files('showSaveDialog', { title: 'Export', defaultPath: to, filters: [{ name: 'PDF', extensions: ['pdf'] }] }), async (s) => { assert.ok(s, 'no window'); await picture('save'); require('./hands').key(36); return true; });
+        const v = await dialog(files('showSaveDialog', { title: 'Export', defaultPath: to, filters: [{ name: 'PDF', extensions: ['pdf'] }] }), async (s) => { assert.ok(s, 'no window'); await picture('save'); return take(); });
         assert.deepStrictEqual([v.got.canceled, path.basename(v.got.filePath || ''), fs.realpathSync(path.dirname(v.got.filePath || app.root))], [false, 'export.pdf', fs.realpathSync(app.home)], JSON.stringify(v));
       });
       await check('dialogs', 'a right-click menu is drawn, and its line does what it says', async () => {
@@ -267,16 +276,24 @@ document.getElementById('login').addEventListener('submit', async (e) => {
     });
 
     // ---- PDF
-    const pdfOf = (file) => JSON.parse(execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `ObjC.import('Quartz'); ObjC.import('AppKit'); const d = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(${JSON.stringify(file)})); const n = Number(d.pageCount); const p = []; for (let i = 0; i < n; i++) { const g = d.pageAtIndex(i); const b = g.boundsForBox(0); const rep = $.NSBitmapImageRep.imageRepWithData(g.thumbnailOfSizeForBox($.NSMakeSize(b.size.width, b.size.height), 0).TIFFRepresentation); const f = Number(rep.pixelsWide) / b.size.width; let red = 0; let first = -1; for (let x = 0; x < Number(rep.pixelsWide); x++) { const c = rep.colorAtXY(x, Math.round(80 * f)); if (Number(c.redComponent) > 0.8 && Number(c.greenComponent) < 0.3) { red++; if (first < 0) first = x; } } p.push({ w: b.size.width, h: b.size.height, red: red / f, first: first / f, text: ObjC.unwrap(g.string) }); } JSON.stringify(p)`], { encoding: 'utf8', timeout: 20000 }));
+    const pdfOf = (file) => require('./pdf-read').read(fs.readFileSync(file));
     await check('pdf', 'known text on two sheets, size and margins as Electron\'s', async () => {
       const html = '<!doctype html><style>body{margin:0;font:16px/20px Helvetica}#b{break-before:page;background:#336699;color:#fff}#r{width:96px;height:96px;background:#f00}</style><p style="margin:0">alice writes to bob</p><div id=r></div><p id=b>the second sheet</p>';
       const got = await node(`const w = new electron.BrowserWindow({ show: false, webPreferences: { javascript: false } }); try { await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(${JSON.stringify(html)})); return { a4: (await w.webContents.printToPDF({ printBackground: true, pageSize: 'A4', margins: { marginType: 'default' } })).toString('base64'), letter: (await w.webContents.printToPDF({ pageSize: 'Letter', landscape: true, margins: { top: 0.75, bottom: 0.75, left: 0.75, right: 0.75 } })).toString('base64') }; } finally { w.destroy(); }`, { ms: 60000 });
       const dir = keep || app.home; for (const k of ['a4', 'letter']) fs.writeFileSync(path.join(dir, `${k}.pdf`), Buffer.from(got[k], 'base64'));
-      const a = pdfOf(path.join(dir, 'a4.pdf')); assert.strictEqual(a.length, 2, JSON.stringify(a)); assert.match(a[0].text, /alice writes to bob/); assert.match(a[1].text, /the second sheet/);
+      const a = await pdfOf(path.join(dir, 'a4.pdf')); assert.strictEqual(a.length, 2, JSON.stringify(a)); assert.match(a[0].text, /alice writes to bob/); assert.match(a[1].text, /the second sheet/);
       assert.ok(Math.abs(a[0].w - 595) <= 1 && Math.abs(a[0].h - 842) <= 1, JSON.stringify(a));
       assert.ok(Math.abs(a[0].red - 72) < 1.5 && Math.abs(a[0].first - 28.8) < 1.5, `96 pixels are ${a[0].red} points, from ${a[0].first}`);
-      const l = pdfOf(path.join(dir, 'letter.pdf')); assert.deepStrictEqual([Math.round(l[0].w), Math.round(l[0].h)], [792, 612], JSON.stringify(l)); return `${a.length} sheets of ${a[0].w} x ${a[0].h}, 96 pixels are ${a[0].red} points`;
+      const l = await pdfOf(path.join(dir, 'letter.pdf')); assert.deepStrictEqual([Math.round(l[0].w), Math.round(l[0].h)], [792, 612], JSON.stringify(l)); return `${a.length} sheets of ${a[0].w} x ${a[0].h}, 96 pixels are ${a[0].red} points`;
     });
+    if (win32 && results.some((r) => !r.ok && /known (?:colours|text)/.test(r.name))) {
+      // Which kind of page it is that gives no picture or no PDF: one line for each, no check of its own.
+      const file = path.join(app.home, 'kind.html'); fs.writeFileSync(file, '<!doctype html><title>kind</title><p>kind');
+      for (const js of [true, false]) for (const url of [`${base}/colours`, 'data:text/html,<p>kind', require('url').pathToFileURL(file).href]) {
+        const said = await node(`const t = Date.now(); let step = 'load'; const w = new electron.BrowserWindow({ show: false, width: 300, height: 200, webPreferences: { javascript: ${js}, partition: 'proof' } }); const all = (async () => { await w.loadURL(${JSON.stringify(url)}); step = 'picture after ' + (Date.now() - t); await w.webContents.capturePage(); step = 'PDF after ' + (Date.now() - t); await w.webContents.printToPDF({}); return 'all well after ' + (Date.now() - t); })().catch((e) => step + ': ' + e.message); try { return await Promise.race([all, wait(22000).then(() => 'stuck at ' + step)]); } finally { w.destroy(); }`, { ms: 40000 }).catch((e) => String(e.message).slice(0, 200));
+        console.log(`     scripts ${js ? 'on ' : 'off'} ${url.slice(0, 5)}: ${said}`);
+      }
+    }
   } finally {
     await node('for (const w of electron.BrowserWindow.getAllWindows().slice(1)) w.destroy(); return true;').catch(() => {});
     if (bad || process.env.AKRON_TAIL) console.log(app.log().split('\n').filter((l) => /page|panic|bridge/i.test(l)).slice(-25).join('\n'));

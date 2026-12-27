@@ -54,7 +54,12 @@ module.exports = (x) => {
 
   F('SwoopDive with its button, bar and pointer',
     ['it is there, and says what it may and what it still needs', async () => { const s = await fine("A.swoopdive('status')"); assert.ok(s.supported, 'not for this system'); const c = await fine('A.computerUseStatus()'); assert.ok(c.permissions, J(c).slice(0, 200)); return J({ enabled: s.enabled, helper: s.helper, permissions: c.permissions }).slice(0, 200); }],
-    ...(show ? [['it sees the screen of this computer', async () => { await fine("A.computerUseGrant('full', {})").catch(() => {}); const r = await call("A.swoopdive('see', {})", { ms: 60000 }); assert.ok(r && r.ok === true && r.elements.length, J(r).slice(0, 400)); return `${J(r.app).slice(0, 100)}, ${r.elements.length} things`; }]] : []));
+    ...(show ? [['it sees the screen of this computer', async () => {
+      await fine("A.computerUseGrant('full', {})").catch(() => {});
+      // Linux: WebKitGTK tells nothing of the app's own page. SwoopDive works in other programs, so one stands in front.
+      const other = !win && !mac ? require('child_process').spawn('zenity', ['--info', '--title', 'Made up window', '--text', 'Made up words', '--width', '420'], { stdio: 'ignore' }) : null;
+      try { if (other) { other.on('error', () => {}); await sleep(3000); } const r = await call("A.swoopdive('see', {})", { ms: 60000 }); assert.ok(r && r.ok === true && r.elements.length, J(r).slice(0, 400)); if (other) has(r, 'Made up'); return `${J(r.app).slice(0, 100)}, ${r.elements.length} things`; } finally { if (other) other.kill(); }
+    }]] : []));
 
   F('Voice: typing, reading aloud, talking',
     ['its models are listed, and sound goes to the back end as sound', async () => { const i = await fine("A.voice('info')"); const r = await call("A.voice('once', { samples: new Float32Array(16000), lang: 'en' })"); assert.ok(r.ok || r.none, `the samples did not arrive: ${J(r)}`); return J(i.models || i).slice(0, 160); }],

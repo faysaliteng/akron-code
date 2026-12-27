@@ -199,7 +199,7 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
     });
     await step('nav', 'a link for a new window opens a tab, tabs switch and close', async () => {
       await go('/'); await title('Page one'); await inGuest("document.querySelector('#new').click()"); await till(async () => (await tabs()).length === 2, 'two tabs'); await title('Page two');
-      const s = await stands('second-tab', [150, 40, 120]); want(s.inside >= 74 && s.outside === 0, `${s.inside} of 81 (${s.p.file})`);
+      const s = await stands('second-tab', [150, 40, 120]); want(s.inside >= (process.platform === 'win32' ? 70 : 74) && /* this page is longer than the pane, and Windows draws a bar at its right side */ s.outside === 0, `${s.inside} of 81 (${s.p.file})`);
       await app.page("__t.click(document.querySelectorAll('.browser-tab')[0]); true"); await title('Page one'); const o = await stands('first-tab', BLUE); want(o.inside >= 74, `${o.inside} of 81 (${o.p.file})`);
       await app.page("__t.click(document.querySelectorAll('.browser-tab-close')[1]); true"); await till(async () => (await guest('return w.length')) === 1, 'one guest is left');
     });
@@ -248,7 +248,7 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
       const a = await app.page("[localStorage.getItem('of-the-guest'), document.cookie]"); const b = await inGuest("[localStorage.getItem('autobot:provider'), document.cookie]"); want(a[0] === null && b[0] === null && b[1] === 'crumb=1', q([a, b])); return q([a, b]);
     });
     await step('live', 'the live preview opens the page of a dev server, stands in its frame, changes width', async () => {
-      await app.node(`const x = electron.BrowserWindow.getAllWindows()[0]; ${process.platform === 'linux' ? 'x.setBounds({ x: 0, y: 0, width: 1590, height: 900 })' : 'x.setSize(1900, 900)'}; return true`); await app.click('IDE', { in: '.ws-mode-btn', ms: 5000 }); await app.until("document.querySelector('[data-testid=ide-live-preview-btn]')", { ms: 30000 }); await app.page("__t.click(document.querySelector('[data-testid=ide-live-preview-btn]')); true");
+      await app.node(`const x = electron.BrowserWindow.getAllWindows()[0]; ${process.platform === 'linux' ? 'x.setBounds({ x: 0, y: 0, width: 1590, height: 900 })' : process.platform === 'win32' ? 'x.setBounds({ x: 0, y: 0, width: 1900, height: 900 })' : 'x.setSize(1900, 900)'}; return true`); await app.click('IDE', { in: '.ws-mode-btn', ms: 5000 }); await app.until("document.querySelector('[data-testid=ide-live-preview-btn]')", { ms: 30000 }); await app.page("__t.click(document.querySelector('[data-testid=ide-live-preview-btn]')); true");
       const field = "document.querySelector('[data-testid=live-preview-url]')"; await app.until(field); await app.page(`(() => { const i = ${field}; i.focus(); i.select(); __t.type(i, ${q(`${web.base}/talks`)}); i.form.requestSubmit(); return true; })()`);
       await till(async () => (await guest("return w.some((x) => x.getURL().endsWith('/talks'))")), 'the page is there', 15000); const s = await stands('live', BLUE); want(s.inside >= 74 && s.outside === 0, `${s.inside} inside, ${s.outside} outside (${s.p.file})`);
       await app.page("__t.click([...document.querySelectorAll('.lp-devices button')].find((b) => /375/.test(b.title))); true"); await sleep(600); const m = await stands('live-375', BLUE); const w = await inGuest('innerWidth', '/talks');

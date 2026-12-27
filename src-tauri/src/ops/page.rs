@@ -127,7 +127,8 @@ pub fn builder<'a>(wb: WebviewWindowBuilder<'a, Wry, AppHandle>, label: &str) ->
     let all = contents();
     let Some(p) = all.get(label) else { return wb };
     let wb = wb.incognito(p.private).background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
-    if p.js { wb } else { wb.disable_javascript() }
+    // Windows: the page's own scripts are shut in `load`. WebView2's setting would shut ours as well, which draw and measure the page.
+    if p.js || cfg!(windows) { wb } else { wb.disable_javascript() }
 }
 
 /// A file that a page gives (a link with `download`): it is fetched into a folder of its own, then the Node side asks

@@ -14,6 +14,8 @@ import '@fontsource/jetbrains-mono/latin-700.css';
 import './styles.css';
 import './styles/code-themes.css';
 try { document.documentElement.setAttribute('data-code-theme', localStorage.getItem('autobot:codeTheme') || 'akron'); } catch (_) {}
+// Linux draws lists to choose from by itself, white even in a dark window: styles/app-1-base.css draws them there.
+try { if (/^linux/i.test(navigator.platform)) document.documentElement.setAttribute('data-os', 'linux'); } catch (_) {}
 import './styles/media-doc-studio.css';
 import './styles/model-picker.css';
 import './styles/a11y.css'; // focus ring, screen-reader text, button resets (roadmap Phase 2)

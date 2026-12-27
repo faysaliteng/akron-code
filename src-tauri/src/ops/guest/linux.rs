@@ -401,15 +401,17 @@ fn add(app: &AppHandle, id: u64, main: webkit2gtk::WebView, a: &Value) -> Result
     });
     listen(&g);
     let own = Rc::downgrade(&g);
-    g.frame.connect_draw(move |_, cr| {
-        if let Some(r) = own.upgrade().as_ref().and_then(|g| g.seen.borrow().clone()) {
-            for i in 0..r.num_rectangles() {
-                let r = r.rectangle(i);
-                cr.rectangle(r.x().into(), r.y().into(), r.width().into(), r.height().into());
-            }
-            cr.clip();
+    g.frame.connect_draw(move |frame, cr| {
+        let Some(g) = own.upgrade() else { return glib::Propagation::Proceed };
+        let Some(r) = g.seen.borrow().clone() else { return glib::Propagation::Proceed };
+        for i in 0..r.num_rectangles() {
+            let r = r.rectangle(i);
+            cr.rectangle(r.x().into(), r.y().into(), r.width().into(), r.height().into());
         }
-        glib::Propagation::Proceed
+        cr.clip();
+        // GTK takes back what one handler has set before the next one runs. So the page is drawn from here, and nobody draws it again.
+        frame.propagate_draw(&g.view, cr);
+        glib::Propagation::Stop
     });
     GUESTS.with(|l| l.borrow_mut().insert(id, g));
     Ok(())

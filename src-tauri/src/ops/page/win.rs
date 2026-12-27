@@ -87,11 +87,11 @@ fn on_page<T: Send + 'static>(app: &AppHandle, label: &str, f: impl FnOnce(&Page
 
 /// One call of the developer tools protocol; the answer comes as JSON.
 fn ask(app: &AppHandle, label: &str, method: &str, args: Value) -> Answer<Value> {
-    ask_within(app, label, method, args, None)
+    ask_within(app, label, method, args, Some(std::time::Duration::from_secs(30)))
 }
 fn ask_within(app: &AppHandle, label: &str, method: &str, args: Value, limit: Option<std::time::Duration>) -> Answer<Value> {
     let (tx, rx) = mpsc::channel::<Answer<Value>>();
-    let (method, args) = (HSTRING::from(method), HSTRING::from(args.to_string()));
+    let (what, method, args) = (method, HSTRING::from(method), HSTRING::from(args.to_string()));
     on_page(app, label, move |p| {
         let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |r, json| {
             let _ = tx.send(r.map_err(e).and_then(|()| serde_json::from_str(&json).map_err(|e| e.to_string())));
@@ -101,7 +101,7 @@ fn ask_within(app: &AppHandle, label: &str, method: &str, args: Value, limit: Op
         unsafe { p.view.CallDevToolsProtocolMethod(&method, &args, &done) }.map_err(e)
     })?;
     match limit {
-        Some(limit) => rx.recv_timeout(limit).map_err(|_| "WebView2 gave no answer".to_string())?,
+        Some(limit) => rx.recv_timeout(limit).map_err(|_| format!("WebView2 gave no answer to {what}"))?,
         None => rx.recv().map_err(|_| "the window was closed".to_string())?,
     }
 }
@@ -440,6 +440,9 @@ pub fn load(app: &AppHandle, label: &str, a: &Value) -> Answer<Value> {
     let blocked: Vec<String> = hosts.iter().map(|h| format!("*://{h}")).collect();
     ask(app, label, "Network.enable", json!({}))?;
     ask(app, label, "Network.setBlockedURLs", json!({ "urls": blocked }))?;
+    if super::contents().get(label).is_some_and(|p| !p.js) {
+        ask(app, label, "Emulation.setScriptExecutionDisabled", json!({ "value": true }))?;
+    }
     ask(app, label, "Fetch.enable", json!({ "patterns": [{ "urlPattern": "*", "resourceType": "Document", "requestStage": "Request" }] }))?;
     let (url, root, behind) = (HSTRING::from(text(a, "url")), PathBuf::from(text(a, "root")), flag(a, "behind", false));
     on_page(app, label, move |p| {
@@ -527,7 +530,8 @@ fn drawn<T>(app: &AppHandle, label: &str, f: impl FnOnce() -> Answer<T>) -> Answ
 }
 
 pub fn eval(app: &AppHandle, label: &str, code: &str, _expr: bool) -> Answer<Value> {
-    let r = ask(app, label, "Runtime.evaluate", json!({ "expression": code, "awaitPromise": true, "returnByValue": true, "userGesture": true }))?;
+    // A script may wait as long as it likes.
+    let r = ask_within(app, label, "Runtime.evaluate", json!({ "expression": code, "awaitPromise": true, "returnByValue": true, "userGesture": true }), None)?;
     if let Some(x) = r.get("exceptionDetails") {
         let said = x["exception"]["description"].as_str().or(x["text"].as_str()).unwrap_or("the script failed");
         return Err(said.lines().next().unwrap_or(said).to_string());

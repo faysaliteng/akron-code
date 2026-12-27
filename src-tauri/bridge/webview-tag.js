@@ -36,7 +36,12 @@ const mirror = { getURL: ['url', ''], getTitle: ['title', ''], canGoBack: ['back
 for (const [name, [key, none]] of Object.entries(mirror)) {
   Object.defineProperty(WebViewTag.prototype, name, { value() { const s = st(this); if (!s || !s.id) throw new Error(NOT_YET); return s.s[key] === undefined ? none : s.s[key]; } });
 }
-for (const name of ['loadURL', 'executeJavaScript', 'insertCSS', 'removeInsertedCSS']) Object.defineProperty(WebViewTag.prototype, name, { value(...a) { return call(this, name, a); } });
+/** Before its page is there Electron's tag throws, and whoever has just typed an address loses it. Here the page starts with that address. */
+Object.defineProperty(WebViewTag.prototype, 'loadURL', { value(url, ...more) {
+  const s = st(this); if ((s && s.id) || !this.isConnected) return call(this, 'loadURL', [url, ...more]);
+  this.setAttribute('src', String(url)); return Promise.resolve();
+} });
+for (const name of ['executeJavaScript', 'insertCSS', 'removeInsertedCSS']) Object.defineProperty(WebViewTag.prototype, name, { value(...a) { return call(this, name, a); } });
 for (const name of ['reload', 'reloadIgnoringCache', 'stop', 'goBack', 'goForward', 'stopFindInPage', 'setZoomLevel', 'openDevTools', 'closeDevTools', 'copy', 'cut', 'paste', 'selectAll', 'undo', 'redo', 'delete']) {
   Object.defineProperty(WebViewTag.prototype, name, { value(...a) { quiet(call(this, name, a)); } });
 }

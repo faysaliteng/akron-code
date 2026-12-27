@@ -281,7 +281,10 @@ fn watch(label: &str, view: &WebView, r: &WebResource, method: String, wants: St
                 return; // a failure is told first, then the end
             }
             let answer = r.response();
-            let status = if error.is_some() { 0 } else { answer.as_ref().map_or(0, |a| a.status_code()) };
+            let told = answer.as_ref().map_or(0, |a| a.status_code());
+            // A style sheet that is not there is given up after the server has said so: its answer says more than "cancelled".
+            let error = error.filter(|_| told < 400);
+            let status = if error.is_some() { 0 } else { told };
             // Of the app's own pages only what went wrong; a page that is being checked is counted in full.
             if error.is_none() && status < 400 && !super::contents().contains_key(&label) {
                 return;
@@ -346,8 +349,15 @@ fn decide(view: &WebView, label: &str) {
     use webkit2gtk::{LoadEvent, NavigationPolicyDecision, NavigationPolicyDecisionExt, PolicyDecisionExt, PolicyDecisionType};
     // SAFETY: a living object of this kind; wry has connected one handler to this signal (its answer for every navigation), and it stays shut.
     unsafe {
-        let id = g_signal_lookup(c"decide-policy".as_ptr(), view.type_().into_glib());
-        g_signal_handlers_block_matched(view.as_ptr().cast(), G_SIGNAL_MATCH_ID, id, 0, null_mut(), null_mut(), null_mut());
+        let (it, id) = (view.as_ptr().cast(), g_signal_lookup(c"decide-policy".as_ptr(), view.type_().into_glib()));
+        // One by one: `g_signal_handlers_block_matched` takes a search by the signal alone only since GLib 2.78, and does nothing before.
+        loop {
+            let one = g_signal_handler_find(it, G_SIGNAL_MATCH_ID | G_SIGNAL_MATCH_UNBLOCKED, id, 0, null_mut(), null_mut(), null_mut());
+            if one == 0 {
+                break;
+            }
+            g_signal_handler_block(it, one);
+        }
     }
     let own = label.to_string();
     view.connect_decide_policy(move |v, d, kind| {
@@ -478,6 +488,28 @@ fn with_size(v: &WebView) {
     }
 }
 
+/// Shown, because a page that is not shown draws nothing by itself, and yet not to be seen: beyond every screen. A window
+/// manager keeps a strip of each window on the screen, so it has no say about this one. Wayland gives a program no place to
+/// choose: there the window is as clear as glass, and the mouse goes through it.
+fn aside(w: &gtk::Window) {
+    use gtk::gdk::prelude::DisplayExtManual;
+    if w.display().backend().is_x11() {
+        if !w.is_mapped() {
+            w.realize();
+            if let Some(d) = w.window() {
+                d.set_override_redirect(true);
+            }
+        }
+        w.move_(-30000, 100);
+        w.show_all();
+        w.move_(-30000, 100);
+    } else {
+        w.set_opacity(0.0);
+        w.input_shape_combine_region(Some(&gtk::cairo::Region::create()));
+        w.show_all();
+    }
+}
+
 pub fn load(app: &AppHandle, label: &str, a: &Value) -> Answer<Value> {
     let (url, rules, behind) = (text(a, "url").to_string(), text(a, "rules").to_string(), flag(a, "behind", false));
     if !rules.is_empty() {
@@ -492,8 +524,7 @@ pub fn load(app: &AppHandle, label: &str, a: &Value) -> Answer<Value> {
                 w.set_skip_taskbar_hint(true);
                 w.set_skip_pager_hint(true);
                 w.set_accept_focus(false);
-                w.show_all(); // with the page in it: a page that is not shown draws nothing by itself
-                w.move_(-30000, 100);
+                aside(&w);
             }
         }
         with_size(v);

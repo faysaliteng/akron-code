@@ -105,10 +105,10 @@ test('an ordinary window costs the shell nothing more than before', async () => 
   for (const p of ['darwin', 'win32', 'linux']) { const h = load(p); const w = await shown(h); assert.deepEqual(h.told(w), ['create'], p); }
 });
 
-test('Linux: shown without the keyboard, the sign as a tool window; its windows are never see-through, as before', async () => {
+test('Linux: shown without the keyboard, the sign as a tool window; its windows fade like the others', async () => {
   const h = load('linux'); const w = await shown(h, { show: false, type: 'toolbar' });
   w.showInactive(); w.setOpacity(0.3); await turn();
-  assert.deepEqual(h.told(w), ['create', 'type="toolbar"', 'showInactive', 'state']); assert.equal(w.getOpacity(), 1);
+  assert.deepEqual(h.told(w), ['create', 'type="toolbar"', 'showInactive', 'state', 'opacity=0.3']); assert.equal(w.getOpacity(), 0.3);
 });
 
 test('a window with a parent: known both ways, hung on again when shown, and it goes with its parent', async () => {

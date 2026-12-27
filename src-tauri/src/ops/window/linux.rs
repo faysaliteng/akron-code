@@ -4,7 +4,7 @@ use gtk::prelude::*;
 use serde_json::{json, Value};
 use tauri::{AppHandle, WebviewWindow};
 
-use super::{flag, parent, text};
+use super::{flag, number, parent, text};
 
 fn window(w: &WebviewWindow) -> Result<gtk::ApplicationWindow, String> {
     w.gtk_window().map_err(|e| e.to_string())
@@ -22,6 +22,9 @@ pub fn look(w: &WebviewWindow, a: &Value) -> Result<Value, String> {
         "desktop" => g.set_type_hint(gtk::gdk::WindowTypeHint::Desktop),
         "splash" => g.set_type_hint(gtk::gdk::WindowTypeHint::Splashscreen),
         _ => {}
+    }
+    if let Some(v) = number(a, "opacity") {
+        g.set_opacity(v.clamp(0.0, 1.0));
     }
     if flag(a, "raise") == Some(true) {
         if let Some(d) = g.window() {
