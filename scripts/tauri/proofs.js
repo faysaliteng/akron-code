@@ -25,7 +25,7 @@ const NEED = {
   'Notifications, with a click that opens the chat': [line('a real one, clicked with the mouse (system-proof.js)', /^system-proof\/notification: /, real)],
   'Links akron:// and helio://': [line('entered in the system, opened by another program (system-proof.js)', /^system-proof\/link: /, real)],
   'Start at login, keep awake': [line('entered in the system and taken out (system-proof.js)', /^system-proof\/login: /, real)],
-  'Updates of the app': [line('the version people have today becomes this one, with all that it kept', /^update-proof\//)],
+  'Updates of the app': [line('the version people have today becomes this one, with all that it kept (over-old.js)', /^over-old\//)],
   'Right-click menus': [line('links, words, pictures, fields, spelling (page-proof.js)', /^page-proof\/menu: /)],
   'Secrets of an Electron user are taken over': [line('a saved key is opened (first-steps.js)', /^first-steps-user\/the key and the project are there/)],
   'Settings, chats and projects of an Electron user are taken over': [line('all that a made-up user had (first-steps.js)', /^first-steps-user\//)],

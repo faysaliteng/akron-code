@@ -149,8 +149,8 @@ test('Message confirms attachment copies through the notice event App listens to
 });
 
 // The back end too (26 Dec 2026): `/diff` never showed a difference, because autobot:gitRun read `winSec`, which only other
-// handlers of that file had; and the free router on this computer was never among the ways out when a provider is full,
-// because electron/main.js read `orchRouter`. A catch hid both. Code that runs inside a page names the page's own things.
+// handlers of that file had; and the AIs of the free router on this computer were never offered to the extension in the
+// user's Chrome, because electron/main.js read `orchRouter`. A catch hid both. Code that runs inside a page names the page's own things.
 test('every name the back end uses is defined', { skip: !parser || !traverse }, () => {
   const NODE = new Set([...Object.getOwnPropertyNames(globalThis), 'require', 'module', 'exports', '__dirname', '__filename', 'arguments', 'NaN', 'Infinity', 'undefined']);
   const PAGE = new Set('chrome name parent top frames scrollBy scrollTo scrollX scrollY innerWidth HTMLSelectElement HTMLAnchorElement HTMLImageElement HTMLVideoElement HTMLAudioElement InputEvent PointerEvent WheelEvent ClipboardEvent DataTransfer Clipboard CSSStyleSheet addEventListener'.split(' '));

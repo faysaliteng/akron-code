@@ -4,10 +4,12 @@
 // makes docs/RUST-PARITY.md. Nothing is entered by hand.
 //   node scripts/tauri/seen.js --system darwin|win32|linux --commit <commit> [--where <words>] <proof>=<output file> … ran=<AKRON_RAN file>
 // An output file has lines "ok   <what> (123 ms) …" or "FAIL <what> (…"; the file of AKRON_RAN is written by
-// src-tauri/sidecar/ran.js. A folder instead of the pairs: every *.txt in it, named by its proof (GitHub's test-output).
+// src-tauri/sidecar/ran.js. A folder instead of the pairs: every <proof>.txt in it (GitHub's test-output).
 const fs = require('fs');
 const path = require('path');
 
+/** The outputs that count; other *.txt files of a folder are left alone. */
+const PROOF = /^(tour|smoke|first-steps-\w+|guest-check|extension-proof|page-proof|window-proof|system-proof|install|over-old|ran(-[\w-]+)?)$/;
 const FILE = path.join(__dirname, '..', '..', 'docs', 'rust-parity-tried.json');
 
 /** The lines of a proof: what -> true or false. */
@@ -43,7 +45,7 @@ if (require.main === module) {
   const a = process.argv.slice(2); const of = (k) => { const i = a.indexOf(k); return i >= 0 ? a.splice(i, 2)[1] : ''; };
   const [system, commit, where] = [of('--system'), of('--commit'), of('--where')];
   if (!/^(darwin|win32|linux)$/.test(system) || !commit || !a.length) { console.error('usage: seen.js --system darwin|win32|linux --commit <commit> [--where <words>] <proof>=<file> … | <folder>'); process.exit(2); }
-  const proofs = a.flatMap((x) => (fs.existsSync(x) && fs.statSync(x).isDirectory() ? fs.readdirSync(x).filter((f) => f.endsWith('.txt')).map((f) => [f.slice(0, -4), path.join(x, f)]) : [x.split(/=(.*)/s).slice(0, 2)])).map(([n, f]) => [n, fs.readFileSync(f, 'utf8')]);
+  const proofs = a.flatMap((x) => (fs.existsSync(x) && fs.statSync(x).isDirectory() ? fs.readdirSync(x).filter((f) => f.endsWith('.txt') && PROOF.test(f.slice(0, -4))).map((f) => [f.slice(0, -4), path.join(x, f)]) : [x.split(/=(.*)/s).slice(0, 2)])).map(([n, f]) => [n, fs.readFileSync(f, 'utf8')]);
   let all = {}; try { all = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (_) { /* the first run */ }
   add(all, { system, commit, where, proofs }); fs.writeFileSync(FILE, `${JSON.stringify(all, null, 1)}\n`);
   const s = all[system]; const ok = Object.values(s.lines).filter(Boolean).length; console.log(`${system}: ${ok} of ${Object.keys(s.lines).length} lines ok, ${s.channels.length} channels, ${s.api.length} calls and events seen`);
