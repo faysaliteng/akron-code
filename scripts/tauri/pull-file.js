@@ -1,7 +1,8 @@
 'use strict';
 // A file pulled with the real mouse from the window of another program onto a place on the screen, for the walk through the
 // app (tour-stops.js) on GitHub's Windows and Linux machines. The other window stands at the top left, small, always on top;
-// it offers the file the way the Explorer and the file managers do (CF_HDROP, text/uri-list). Never on a computer somebody uses.
+// it offers the file the way the Explorer and the file managers do (CF_HDROP, text/uri-list). `paste` does the same with
+// the clipboard and the keys. Never on a computer somebody uses.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -62,4 +63,15 @@ async function pull(file, to, during) {
   } catch (e) { throw new Error(`${e.message}; the other window said: ${said.trim().split(/\s*\n\s*/).join(', ')}`); } finally { other.kill(); fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-module.exports = { pull };
+/** Copies `file` as the file managers do and presses the keys for pasting; the app has to be in front. */
+async function paste(file) {
+  if (!process.env.GITHUB_ACTIONS) throw new Error('only on GitHub\'s machines');
+  if (process.platform === 'win32') { require('./hands').powershell(`Set-Clipboard -LiteralPath '${file.replace(/'/g, "''")}'; Start-Sleep -Milliseconds 300; Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^v')`); return; }
+  if (process.platform === 'darwin') {
+    execFileSync('/usr/bin/osascript', ['-e', 'on run a', '-e', 'set the clipboard to (POSIX file (item 1 of a))', '-e', 'delay 0.3', '-e', 'tell application "System Events" to keystroke "v" using command down', '-e', 'end run', file], { timeout: 20000 }); return;
+  }
+  execFileSync('xclip', ['-selection', 'clipboard', '-t', 'text/uri-list'], { input: `${require('url').pathToFileURL(file).href}\r\n`, timeout: 10000, stdio: ['pipe', 'ignore', 'ignore'] }); await sleep(300);
+  execFileSync('xdotool', ['key', '--clearmodifiers', 'ctrl+v'], { timeout: 10000 });
+}
+
+module.exports = { pull, paste };

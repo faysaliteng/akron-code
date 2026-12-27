@@ -2,7 +2,7 @@
 //! itself, which never says where they lie; src-tauri/bridge/drops.js holds the event back, asks here, and matches both.
 //!   macOS    the pasteboard of the drag, which stays until the next one
 //!   Windows  the page hands its files to WebView2, which tells us (`postMessageWithAdditionalObjects`)
-//!   Linux    what GTK gave the WebView during the drag
+//!   Linux    what GTK gave the WebView during the drag; the page itself got nothing, so the back end reads the files too
 
 use serde_json::{json, Value};
 use tauri::AppHandle;
@@ -170,7 +170,7 @@ mod system {
 
     pub fn paths(app: &AppHandle, _: &Value, paste: bool) -> Result<Vec<String>, String> {
         if !paste {
-            return Ok(LAST.lock().unwrap().clone());
+            return Ok(std::mem::take(&mut *LAST.lock().unwrap())); // each drag names its files anew
         }
         let (tx, rx) = std::sync::mpsc::channel();
         app.run_on_main_thread(move || {

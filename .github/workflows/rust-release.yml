@@ -130,7 +130,8 @@ jobs:
         if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
         timeout-minutes: 30
         run: |
-          case "$RUNNER_OS" in macOS) new=$(ls out/*.zip) ;; Windows) new=$(ls out/*-win-setup-*.exe) ;; *) new=$(ls out/*.AppImage) ;; esac
+          case "$RUNNER_OS" in macOS) new=$(ls out/AkronCode-*.zip) ;; # beside it lies a copy under the name that the oldest versions ask for
+            Windows) new=$(ls out/*-win-setup-*.exe) ;; *) new=$(ls out/*.AppImage) ;; esac
           sh scripts/tauri/on-screen.sh node scripts/tauri/over-old.js "$new" 2>&1 | tee test-output/over-old.txt
       - name: macOS, copied from the disk image and started
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.packages.outcome == 'success' }}
