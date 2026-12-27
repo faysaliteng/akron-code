@@ -2,7 +2,7 @@
  "darwin": {
   "runs": [
    {
-    "commit": "45712b2",
+    "commit": "236d45c",
     "where": "this Mac, unseen",
     "proofs": [
      "extension-proof",
@@ -143,7 +143,7 @@
    "tour/Editor, files, search, language servers: the tests of the project are found and run": true,
    "tour/Everything else (channels in none of the lines above): every view gets an answer to what it asks": true,
    "tour/Files dropped on the window: a file pulled onto the message box comes with its place on the disk": true,
-   "tour/Git, pull requests, git accounts: /add-dir and /diff typed into the chat show the change of the project": false,
+   "tour/Git, pull requests, git accounts: /add-dir and /diff typed into the chat show the change of the project": true,
    "tour/Git, pull requests, git accounts: /diff shows what changed": true,
    "tour/Git, pull requests, git accounts: a change is shown, chosen, saved and sent, and one from elsewhere comes in": true,
    "tour/Git, pull requests, git accounts: a change is thrown away": true,
@@ -197,7 +197,7 @@
    "tour/VS Code extensions (views, icons, themes): themes, languages and colours are asked for": true,
    "tour/Voice: typing, reading aloud, talking: its models are listed, and sound goes to the back end as sound": true,
    "tour/Worktrees: one is made, listed, its work comes back, and it goes": true,
-   "window-proof/never in front (11 looks)": true,
+   "window-proof/never in front (12 looks)": true,
    "window-proof/swoopdive: a window that is made while others are closing stays": true,
    "window-proof/swoopdive: a window with a parent stands over it and goes with it": true,
    "window-proof/swoopdive: the app hides as a whole; its window is shown again, the app stays behind": true,

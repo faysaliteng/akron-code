@@ -12,13 +12,13 @@ The Rust version replaces the old one on a system when none of its features is o
 
 | System | Commit | Where | Proofs |
 |---|---|---|---|
-| macOS | 45712b2 | this Mac, unseen | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, page-proof, smoke, tour, window-proof |
+| macOS | 236d45c | this Mac, unseen | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, page-proof, smoke, tour, window-proof |
 
 ## Summary
 
 |  | lines | macOS: works / open / worse / missing | Windows: works / open / worse / missing | Linux: works / open / worse / missing |
 |---|---|---|---|---|
-| Features | 47 | 38 / 9 / 0 / 0 | 0 / 47 / 0 / 0 | 0 / 47 / 0 / 0 |
+| Features | 47 | 39 / 8 / 0 / 0 | 0 / 47 / 0 / 0 | 0 / 47 / 0 / 0 |
 | Channels | 708 | 314 / 394 / 0 / 0 | 0 / 708 / 0 / 0 | 0 / 708 / 0 / 0 |
 | Electron calls and events in use | 196 | 137 / 59 / 0 / 0 | 17 / 179 / 0 / 0 | 17 / 178 / 1 / 0 |
 
@@ -46,7 +46,7 @@ The Rust version replaces the old one on a system when none of its features is o
 | Terminals | works | open | open | works | 8 / 0 / 0 of 14 | macOS: the walk through the app (tour.js): 3; macOS: a command typed into the terminal (smoke.js): 1 | Windows, Linux: the walk through the app (tour.js); Windows, Linux: a command typed into the terminal (smoke.js) |
 | Editor, files, search, language servers | works | open | open | works | 22 / 0 / 0 of 35 | macOS: the walk through the app (tour.js): 7; macOS: open a project, change a file, save it (first-steps.js): 7 | Windows, Linux: the walk through the app (tour.js); Windows, Linux: open a project, change a file, save it (first-steps.js) |
 | Debugger and notebooks | works | open | open | works | 6 / 0 / 0 of 11 | macOS: the walk through the app (tour.js): 3 | Windows, Linux: the walk through the app (tour.js) |
-| Git, pull requests, git accounts | open | open | open | works | 15 / 0 / 0 of 41 | - | macOS: the walk through the app (tour.js): 1 of 6 failed; Windows, Linux: the walk through the app (tour.js) |
+| Git, pull requests, git accounts | works | open | open | works | 15 / 0 / 0 of 41 | macOS: the walk through the app (tour.js): 6 | Windows, Linux: the walk through the app (tour.js) |
 | Worktrees | works | open | open | works | 7 / 0 / 0 of 10 | macOS: the walk through the app (tour.js): 1 | Windows, Linux: the walk through the app (tour.js) |
 | SSH, remote computers, containers, virtual machines | works | open | open | works | 8 / 0 / 0 of 24 | macOS: the walk through the app (tour.js): 3 | Windows, Linux: the walk through the app (tour.js) |
 | Cloud tasks and sync | works | open | open | works | 3 / 0 / 0 of 30 | macOS: the walk through the app (tour.js): 1 | Windows, Linux: the walk through the app (tour.js) |
@@ -421,7 +421,7 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | components/settings/UsageHistorySection.jsx | 8 / 0 / 0 | 14 |
 | components/settings/VoiceSection.jsx | 3 / 0 / 0 | 7 |
 | components/settings/YourServerSection.jsx | 0 / 0 / 0 | 1 |
-| App.jsx (has guest pages) | 51 / 0 / 0 | 84 |
+| App.jsx (has guest pages) | 52 / 0 / 0 | 85 |
 | main.jsx | 1 / 0 / 0 | 2 |
 | hooks/slashCommands.jsx | 19 / 0 / 0 | 26 |
 | hooks/useAppResilience.js | 8 / 0 / 0 | 9 |
