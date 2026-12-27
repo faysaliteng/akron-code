@@ -7,7 +7,8 @@
 //   - every channel electron/preload.js calls, whether a handler is registered, and which gaps its handler reaches;
 //   - every page and view of the window, through the functions of window.autobot it calls;
 //   - every ability of Chromium the window itself uses.
-// What a person or a script has really tried is added from docs/rust-parity-tried.json (system -> line -> result).
+// "works" is said only of what was seen in a running app: docs/rust-parity-tried.json, collected by scripts/tauri/seen.js from
+// the proofs that scripts/tauri/proofs.js asks for. What the code alone says stands in a column of its own.
 //
 //   node scripts/tauri/parity.js [--write] [--check] [--json <file>]
 //     --live   ask the running back end for its channels first (docs/rust-parity-live.json)
@@ -21,6 +22,9 @@ const SHIM = path.join(ROOT, 'src-tauri', 'sidecar', 'electron-shim');
 const args = process.argv.slice(2);
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const SYSTEMS = ['darwin', 'win32', 'linux'];
+const { judge } = require('./proofs');
+/** A gap that is only "written, not yet seen" is none in the code: whether it was seen, the proofs say. */
+const unseen = (g) => Boolean(g) && !g.loss && /\bnot (?:yet )?(?:seen|tried)\b/.test(g.note || '');
 
 function files(dir, re, out = []) {
   if (!fs.existsSync(path.join(ROOT, dir))) return out;
@@ -279,12 +283,15 @@ const ABILITIES = [
   ['Printing (window.print)', /window\.print\(/], ['Right-click menu of the page', /onContextMenu|addEventListener\('contextmenu'/], ['Scroll bars drawn by CSS (::-webkit-scrollbar)', /::-webkit-scrollbar/], ['Blurred backgrounds (backdrop-filter)', /backdrop-filter|backdropFilter/], ['Custom elements zoom (CSS zoom)', /\bzoom:/],
 ];
 
-function build(live = null) {
+function build(live = null, tried = {}) {
+  const saw = Object.fromEntries(SYSTEMS.map((x) => [x, { channels: new Set((tried[x] || {}).channels), api: new Set((tried[x] || {}).api), lines: (tried[x] || {}).lines || {} }]));
+  // state: 'works' when it was seen, 'open' when only the code says so; a real gap stays what it is.
+  const settle = (row, seen) => { row.code = row.state; row.state = Object.fromEntries(SYSTEMS.map((x) => [x, row.code[x] !== 'works' ? row.code[x] : (seen(x) ? 'works' : 'open')])); return row; };
   const gaps = require(path.join(SHIM, 'gaps.js'));
   const s = shim();
   const be = backEnd();
   const reach = reacher(be);
-  const stateOf = (key, sys) => { const g = gaps.api[key]; if (!g) return null; const st = typeof g.state === 'string' ? g.state : (g.state[sys] || 'works'); return st; };
+  const stateOf = (key, sys) => { const g = gaps.api[key]; if (!g) return null; if (unseen(g)) return 'works'; const st = typeof g.state === 'string' ? g.state : (g.state[sys] || 'works'); return st; };
   const api = [...be.uses.keys()].sort().map((key) => {
     const [cls, m] = key.split(/[.#]/); const event = key.includes('#');
     const found = event ? (s.event(m) ? 'there' : 'none') : (m === 'defaultSession' || m === 'fromPartition' ? 'there' : s.member(cls, m));
@@ -313,16 +320,17 @@ function build(live = null) {
   const views = pg.list.map((p) => {
     const hit = [];
     for (const c of p.calls) for (const [kind, ch] of pre.get(c) || []) if (kind !== 'on') { const x = byChannel.get(ch); if (x && SYSTEMS.some((sys) => x.state[sys] !== 'works')) hit.push(x); }
-    const state = Object.fromEntries(SYSTEMS.map((sys) => { const base = p.guest ? gaps.window['<webview> guest pages'].state : 'works'; const g = typeof base === 'string' ? base : base[sys]; const own = [g, ...hit.map((x) => x.state[sys])].reduce((a, b) => (rank[b] > rank[a] ? b : a), 'works'); return [sys, own === 'missing' && !p.guest && hit.length < p.calls.length ? 'worse' : own]; }));
+    const state = Object.fromEntries(SYSTEMS.map((sys) => { const base = p.guest && !unseen(gaps.window['<webview> guest pages']) ? gaps.window['<webview> guest pages'].state : 'works'; const g = typeof base === 'string' ? base : base[sys]; const own = [g, ...hit.map((x) => x.state[sys])].reduce((a, b) => (rank[b] > rank[a] ? b : a), 'works'); return [sys, own === 'missing' && !p.guest && hit.length < p.calls.length ? 'worse' : own]; }));
     return { ...p, state, hit: [...new Set(hit.map((x) => x.channel))] };
   });
   const srcText = [...files('src', /\.(jsx?|mjs|css)$/)].map((f) => [f, read(f)]);
-  const window_ = ABILITIES.map(([name, re]) => { const where = srcText.filter(([, t]) => re.test(t)).map(([f]) => f); const g = gaps.window[name]; return { name, files: where, state: Object.fromEntries(SYSTEMS.map((sys) => [sys, g ? (typeof g.state === 'string' ? g.state : g.state[sys] || 'works') : 'works'])), note: g ? g.note : '' }; }).filter((x) => x.files.length);
+  const window_ = ABILITIES.map(([name, re]) => { const where = srcText.filter(([, t]) => re.test(t)).map(([f]) => f); const g = unseen(gaps.window[name]) ? null : gaps.window[name]; return { name, files: where, note: (gaps.window[name] || {}).note || '', state: Object.fromEntries(SYSTEMS.map((sys) => [sys, g ? (typeof g.state === 'string' ? g.state : g.state[sys] || 'works') : 'works'])), note: g ? g.note : '' }; }).filter((x) => x.files.length);
+  const nothing = (r) => r.found !== 'there' && r.explained && SYSTEMS.every((x) => r.state[x] === 'works') && !unseen(gaps.api[r.key]); // a placeholder on purpose: there is nothing to see
   const unexplained = api.filter((r) => r.found !== 'there' && !r.explained).map((r) => `${r.key} (${r.found}; ${r.files.slice(0, 3).join(', ')})`);
   const features = gaps.features.map((f) => {
-    const mine = channels.filter((c) => f.channels.test(c.channel));
+    const mine = channels.filter((c) => f.channels.test(c.channel)); for (const c of mine) if (!c.feature) c.feature = f.name;
     const hit = mine.filter((c) => SYSTEMS.some((x) => c.state[x] !== 'works'));
-    const limit = (x) => (!f.state ? 'works' : (typeof f.state === 'string' ? f.state : f.state[x] || 'works'));
+    const limit = (x) => (!f.state || unseen(f) ? 'works' : (typeof f.state === 'string' ? f.state : f.state[x] || 'works'));
     // One broken channel of many makes a feature worse, not missing; the limit written down may say more.
     const from = (x) => { const w = hit.map((c) => c.state[x]).filter((y) => y !== 'works'); return !w.length ? 'works' : (w.length === mine.length && w.every((y) => y === 'missing') ? 'missing' : 'worse'); };
     return { name: f.name, count: mine.length, hit: hit.map((c) => c.channel), state: Object.fromEntries(SYSTEMS.map((x) => [x, rank[limit(x)] >= rank[from(x)] ? limit(x) : from(x)])), note: [f.note, hit.length ? `${hit.length} of ${mine.length} channels: ${[...new Set(hit.flatMap((c) => c.gaps))].slice(0, 4).join(', ')}` : ''].filter(Boolean).join('; ') };
@@ -330,29 +338,43 @@ function build(live = null) {
   const known = new Set(gaps.features.flatMap((f) => channels.filter((c) => f.channels.test(c.channel)).map((c) => c.channel)));
   const rest = channels.filter((c) => !known.has(c.channel));
   if (rest.length) features.push({ name: 'Everything else (channels in none of the lines above)', count: rest.length, hit: rest.filter((c) => SYSTEMS.some((x) => c.state[x] !== 'works')).map((c) => c.channel), state: Object.fromEntries(SYSTEMS.map((x) => [x, rest.some((c) => c.state[x] !== 'works') ? 'worse' : 'works'])), note: `${rest.length} channels` });
+  for (const r of api) settle(r, (x) => nothing(r) || saw[x].api.has(r.key));
+  for (const c of channels) settle(c, (x) => saw[x].channels.has(c.channel));
+  for (const f of features) { f.proof = Object.fromEntries(SYSTEMS.map((x) => [x, judge(f.name, x, saw[x].lines)])); settle(f, (x) => f.proof[x].seen.length > 0 && !f.proof[x].left.length); f.channelsSeen = Object.fromEntries(SYSTEMS.map((x) => [x, channels.filter((c) => c.feature === f.name && saw[x].channels.has(c.channel)).length])); }
+  for (const v of views) { v.code = v.state; v.asks = [...new Set(v.calls.flatMap((c) => (pre.get(c) || []).filter(([k]) => k !== 'on').map(([, ch]) => ch)))]; v.seen = Object.fromEntries(SYSTEMS.map((x) => [x, v.asks.filter((c) => saw[x].channels.has(c)).length])); }
+  for (const w of window_) w.code = w.state;
   return { api, channels, views, window: window_, features, sections: pg.sections, pushed: [...pushed].sort(), unexplained };
 }
 
-const WORD = { works: 'works', worse: 'worse', missing: 'missing' };
-function markdown(d) {
-  const tried = (() => { try { return JSON.parse(read('docs/rust-parity-tried.json')); } catch (_) { return {}; } })();
-  const count = (rows, sys, st) => rows.filter((r) => r.state[sys] === st).length;
-  const cell = (r) => SYSTEMS.map((x) => WORD[r.state[x]]).join(' | ');
+function markdown(d, tried = {}) {
+  const names = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' };
+  const count = (rows, sys, st, of = 'state') => rows.filter((r) => r[of][sys] === st).length;
+  const cells = (r, of = 'state') => SYSTEMS.map((x) => r[of][x]);
+  const same = (v) => (new Set(v).size === 1 ? v[0] : v.join(' / '));
   const out = [];
-  const t = (h, rows) => { out.push(`| ${h.join(' | ')} |`, `|${h.map(() => '---').join('|')}|`, ...rows.map((r) => `| ${r.join(' | ')} |`), ''); };
-  out.push('# Rust version: parity with the Electron version', '', `Made by \`node scripts/tauri/parity.js --write\` from the code of version ${require('../../package.json').version}; do not edit by hand. The reasons come from \`src-tauri/sidecar/electron-shim/gaps.js\`.`, '', '"works" means: the code path is there and nothing it calls is a placeholder. What was really tried on a running app is in the column "tried" (from `docs/rust-parity-tried.json`). The Rust version replaces the old one when no line says "missing" or "worse" and every feature was tried on its system.', '');
+  const t = (h, rows) => { out.push(`| ${h.join(' | ')} |`, `|${h.map(() => '---').join('|')}|`, ...rows.map((r) => `| ${r.map((c) => String(c).replace(/\|/g, '\\|')).join(' | ')} |`), ''); };
+  out.push('# Rust version: parity with the Electron version', '', `Made by \`node scripts/tauri/parity.js --write\` from the code of version ${require('../../package.json').version}; do not edit by hand. The reasons come from \`src-tauri/sidecar/electron-shim/gaps.js\`, what was seen from \`docs/rust-parity-tried.json\` (\`scripts/tauri/seen.js\`).`, '',
+    '- **works**: seen in a running app of that system, by every proof that `scripts/tauri/proofs.js` asks for.', '- **open**: the code is there and reaches no gap, but not everything of it was seen yet. "From the code" has a column of its own.', '- **worse**, **missing**: known to be so.', '', 'The Rust version replaces the old one on a system when none of its features is open, worse or missing there.', '');
+  out.push('## Where it was seen', '');
+  t(['System', 'Commit', 'Where', 'Proofs'], SYSTEMS.flatMap((x) => ((tried[x] || {}).runs || []).filter((r) => r.proofs.length).map((r) => [names[x], r.commit, r.where || '-', r.proofs.join(', ')])));
   out.push('## Summary', '');
-  t(['', 'lines', 'macOS works / worse / missing', 'Windows', 'Linux'], [['Features', d.features], ['Channels', d.channels], ['Electron calls and events in use', d.api], ['Pages and views (files)', d.views], ['Browser abilities the window uses', d.window]].map(([n, rows]) => [n, rows.length, ...SYSTEMS.map((x) => ['works', 'worse', 'missing'].map((st) => count(rows, x, st)).join(' / '))]));
+  t(['', 'lines', ...SYSTEMS.map((x) => `${names[x]}: works / open / worse / missing`)], [['Features', d.features], ['Channels', d.channels], ['Electron calls and events in use', d.api]].map(([n, rows]) => [n, rows.length, ...SYSTEMS.map((x) => ['works', 'open', 'worse', 'missing'].map((st) => count(rows, x, st)).join(' / '))]));
+  t(['From the code alone', 'lines', ...SYSTEMS.map((x) => `${names[x]}: works / worse / missing`)], [['Features', d.features], ['Channels', d.channels], ['Electron calls and events in use', d.api], ['Pages and views (files)', d.views], ['Browser abilities the window uses', d.window]].map(([n, rows]) => [n, rows.length, ...SYSTEMS.map((x) => ['works', 'worse', 'missing'].map((st) => count(rows, x, st, 'code')).join(' / '))]));
   out.push('## Features', '');
-  t(['Feature', 'macOS', 'Windows', 'Linux', 'tried (macOS / Windows / Linux)', 'what is left'], d.features.map((f) => [`${f.name}${f.count ? ` (${f.count})` : ''}`, cell(f), SYSTEMS.map((x) => ((tried[x] || {})[f.name] || '-')).join(' / '), f.note || '']));
-  out.push('## Electron calls and events that do not yet work the same', '');
-  t(['Call or #event', 'macOS', 'Windows', 'Linux', 'stand-in', 'used in', 'note'], d.api.filter((r) => SYSTEMS.some((x) => r.state[x] !== 'works')).map((r) => [`\`${r.key}\``, cell(r), r.found, r.files.map((f) => f.replace(/^electron\//, '')).slice(0, 4).join(', ') + (r.files.length > 4 ? ` +${r.files.length - 4}` : ''), r.note]));
-  out.push('## Channels that reach one of them', '', `All other channels of the ${d.channels.length} have their handler and reach no gap.`, '');
-  t(['Channel', 'macOS', 'Windows', 'Linux', 'through'], d.channels.filter((r) => SYSTEMS.some((x) => r.state[x] !== 'works')).map((r) => [`\`${r.channel}\``, cell(r), r.note || (r.handler ? r.gaps.join(', ') : 'no handler registered')]));
-  out.push('## Pages and views that reach one of them', '');
-  t(['File', 'macOS', 'Windows', 'Linux', 'channels'], d.views.filter((r) => SYSTEMS.some((x) => r.state[x] !== 'works')).map((r) => [`${r.file.replace(/^src\//, '')}${r.guest ? ' (has guest pages)' : ''}`, cell(r), r.hit.slice(0, 6).join(', ') + (r.hit.length > 6 ? ` +${r.hit.length - 6}` : '')]));
-  out.push('## Browser abilities the window uses', '');
-  t(['Ability', 'macOS', 'Windows', 'Linux', 'files', 'note'], d.window.map((r) => [r.name.replace(/</g, '&lt;'), cell(r), r.files.length, r.note]));
+  const list = (f, k) => { const by = new Map(); for (const x of SYSTEMS) for (const w of f.proof[x][k]) by.set(w, [...(by.get(w) || []), names[x]]); return [...by].map(([w, on]) => (on.length === SYSTEMS.length ? w : `${on.join(', ')}: ${w}`)).join('; '); };
+  t(['Feature', 'macOS', 'Windows', 'Linux', 'from the code', 'channels seen', 'proof', 'still to be seen'], d.features.map((f) => [f.name, ...cells(f), same(cells(f, 'code')), f.count ? `${SYSTEMS.map((x) => f.channelsSeen[x]).join(' / ')} of ${f.count}` : '-', list(f, 'seen') || '-', list(f, 'left') || '-']));
+  const gap = (rows) => rows.filter((r) => SYSTEMS.some((x) => r.code[x] !== 'works'));
+  out.push('## Known to be worse or missing', '');
+  const known = [...gap(d.api).map((r) => [`\`${r.key}\``, ...cells(r, 'code'), r.note]), ...gap(d.channels).map((r) => [`\`${r.channel}\``, ...cells(r, 'code'), r.note || r.gaps.join(', ') || 'no handler registered']), ...gap(d.window).map((r) => [r.name.replace(/</g, '&lt;'), ...cells(r, 'code'), r.note])];
+  if (known.length) t(['What', 'macOS', 'Windows', 'Linux', 'why'], known); else out.push('Nothing.', '');
+  out.push('## Electron calls and events not seen everywhere', '');
+  t(['Call or #event', 'macOS', 'Windows', 'Linux', 'used in', 'note'], d.api.filter((r) => SYSTEMS.some((x) => r.state[x] !== 'works')).map((r) => [`\`${r.key}\``, ...cells(r), r.files.map((f) => f.replace(/^electron\//, '')).slice(0, 4).join(', ') + (r.files.length > 4 ? ` +${r.files.length - 4}` : ''), r.note.replace(/^written, not yet seen in the running app(?:: )?|^macOS: seen in the running app; elsewhere written, not yet seen$/, '')]));
+  out.push('## Channels not seen yet', '', 'Their handler is there. One that only refused in the trial (no account, no key) is among them.', '');
+  t(['System', 'channels'], SYSTEMS.map((x) => { const l = d.channels.filter((c) => c.state[x] === 'open').map((c) => c.channel); return [names[x], l.length === d.channels.length ? 'all' : `${l.length}: ${l.join(', ')}`]; }));
+  out.push('## Pages and views', '', 'How many of the channels that a file asks for were seen (macOS / Windows / Linux).', '');
+  t(['File', 'channels seen', 'of'], d.views.filter((v) => v.asks.length).map((v) => [`${v.file.replace(/^src\//, '')}${v.guest ? ' (has guest pages)' : ''}`, SYSTEMS.map((x) => v.seen[x]).join(' / '), v.asks.length]));
+  out.push('## Browser abilities the window uses', '', 'From the code.', '');
+  t(['Ability', 'macOS', 'Windows', 'Linux', 'files', 'note'], d.window.map((r) => [r.name.replace(/</g, '&lt;'), ...cells(r, 'code'), r.files.length, r.note]));
   out.push('## Settings pages', '', d.sections.map((x) => x.label).join(', '), '');
   return out.join('\n');
 }
@@ -360,12 +382,14 @@ function markdown(d) {
 if (require.main === module) {
   const live = args.includes('--live') ? JSON.parse(require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'live-channels.js')], { encoding: 'utf8', maxBuffer: 1 << 26 })) : JSON.parse(read('docs/rust-parity-live.json'));
   if (args.includes('--live')) fs.writeFileSync(path.join(ROOT, 'docs', 'rust-parity-live.json'), `${JSON.stringify(live)}\n`);
-  const d = build(live);
+  const tried = JSON.parse(read('docs/rust-parity-tried.json'));
+  const d = build(live, tried);
   const j = args.indexOf('--json'); if (j >= 0) fs.writeFileSync(args[j + 1], JSON.stringify(d, null, 1));
-  const md = markdown(d);
+  const md = markdown(d, tried);
+  const file = path.join(ROOT, 'docs', 'RUST-PARITY.md'); const old = args.includes('--check') && fs.readFileSync(file, 'utf8') !== md; if (old) console.log('docs/RUST-PARITY.md is not what the code and the proofs say: node scripts/tauri/parity.js --write');
   if (args.includes('--write')) fs.writeFileSync(path.join(ROOT, 'docs', 'RUST-PARITY.md'), md);
   console.log(md.split('## Features')[0].split('## Summary')[1].trim());
   if (d.unexplained.length) console.log(`\nnot there or hollow, and not explained in gaps.js (${d.unexplained.length}):\n  ${d.unexplained.join('\n  ')}`);
-  process.exit(args.includes('--check') && d.unexplained.length ? 1 : 0);
+  process.exit(args.includes('--check') && (d.unexplained.length || old) ? 1 : 0);
 }
 module.exports = { build, markdown };

@@ -39,7 +39,7 @@ const api = {
   'PowerMonitor.getSystemIdleTime': worse('always 0 ("in use")', { linux: 'worse' }),
   'Protocol.registerSchemesAsPrivileged': none('the shell serves the app\'s own schemes'),
   'SafeStorage.isEncryptionAvailable': worse('written for Windows (area `secrets`), not tried there: it opens the key of all saved secrets', { win32: 'worse' }),
-  'SafeStorage.encryptString': worse('as above', { win32: 'worse' }), 'SafeStorage.decryptString': worse('as above', { win32: 'worse' }),
+  'SafeStorage.encryptString': written('with the key above', { win32: 'worse' }), 'SafeStorage.decryptString': written('with the key above', { win32: 'worse' }),
   'Session.clearCache': written(), 'Session.clearCodeCaches': none('the system\'s web view keeps them with the cache'), 'Session.clearStorageData': written(),
   'Session.closeAllConnections': none('Chromium\'s connections; requests go through Node'), 'Session.flushStorageData': none('the system WebView writes by itself'),
   'Session.getAllExtensions': none('nothing is loaded into the web view; the app shows an extension\'s pages itself'), 'Session.getExtension': none('as above'), 'Session.loadExtension': written('the app shows an extension\'s pages itself and runs its background script in a page nobody sees; chrome.extension.getBackgroundPage answers nothing'),

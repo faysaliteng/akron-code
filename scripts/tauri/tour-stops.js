@@ -52,6 +52,19 @@ module.exports = (x) => {
     ['the rules of the swarm and its pools are read', async () => { has(await fine("A.swarmRules('get')"), 'Swarm'); assert.ok((await call('A.poolsPreset()')).roles.planner); }],
     ['an agent of the chat starts another one', async () => { const n = ai.asked.length; await answers('In this project, let a helper read the file hello.js: DO Task {"description":"count","prompt":"Read hello.js in this project, then tell me how tomatoes grow.","subagent_type":"general-purpose"}', 'The tool said'); const by = ai.asked.slice(n); assert.ok(by.length >= 3, `only ${by.length} questions to the AI`); has(by[by.length - 1].messages, 'six hours of sun'); return `${by.length} questions to the AI`; }]);
 
+  F('SwoopDive with its button, bar and pointer',
+    ['it is there, and says what it may and what it still needs', async () => { const s = await fine("A.swoopdive('status')"); assert.ok(s.supported, 'not for this system'); const c = await fine('A.computerUseStatus()'); assert.ok(c.permissions, J(c).slice(0, 200)); return J({ enabled: s.enabled, helper: s.helper, permissions: c.permissions }).slice(0, 200); }],
+    ...(show ? [['it sees the screen of this computer', async () => { await fine("A.computerUseGrant('full', {})").catch(() => {}); const r = await call("A.swoopdive('see', {})", { ms: 60000 }); assert.ok(r && r.ok !== false && J(r).length > 60, J(r).slice(0, 300)); return J(r).slice(0, 160); }]] : []));
+
+  F('Voice: typing, reading aloud, talking',
+    ['its models are listed, and sound goes to the back end as sound', async () => { const i = await fine("A.voice('info')"); const r = await call("A.voice('once', { samples: new Float32Array(16000), lang: 'en' })"); assert.ok(r.ok || r.none, `the samples did not arrive: ${J(r)}`); return J(i.models || i).slice(0, 160); }],
+    ...(show && !process.env.AKRON_NO_MODEL ? [['a spoken sentence becomes text, and a written one becomes sound', async () => {
+      const wav = path.join(P, 'said.wav'); const words = 'The tomatoes need six hours of sun.';
+      if (mac) execFileSync('say', ['-o', wav, '--data-format=LEI16@16000', '-v', 'Samantha', words]); else if (win) execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono); $s.SetOutputToWaveFile('${wav}', $f); $s.Speak('${words}'); $s.Dispose()`]); else return 'no speech maker here';
+      const g = await call("A.voice('get', { id: 'quick' })", { ms: 600000 }); assert.ok(g && g.ok !== false, J(g).slice(0, 300)); const b = fs.readFileSync(wav); const d = b.indexOf('data') + 8; const n = []; for (let i = d; i + 1 < b.length; i += 2) n.push(Math.round(b.readInt16LE(i) / 3.2768) / 10000);
+      const r = await call(`A.voice('once', { samples: Float32Array.from(${J(n)}), lang: 'en' })`, { ms: 120000 }); assert.match(String(r.text), /tomatoes.*sun/i, J(r)); return r.text;
+    }]] : []));
+
   F('Browser extension in the user\'s Chrome',
     ['the door for it is open, and it says what it may', async () => { const s = await call('A.extBridgeStatus()'); assert.ok(s.running && s.port > 0); return `port ${s.port}, version ${s.extensionVersion}`; }],
     ['it gets the AIs, also the free router on this computer', async () => {
@@ -191,12 +204,6 @@ module.exports = (x) => {
 
   F('Updates of the app', ['a test build takes none, and says so', async () => { const r = await call('A.updateCheck({})', { ms: 40000 }); return J(r).slice(0, 180); }]);
 
-  F('Languages of the window', ['another language is taken over, also one that is written from the right', async () => {
-    const saved = await app.page("localStorage.getItem('autobot:settings')"); const to = async (l) => { await app.page(`(() => { const s = JSON.parse(localStorage.getItem('autobot:settings') || '{}'); s.locale = ${J(l)}; localStorage.setItem('autobot:settings', JSON.stringify(s)); setTimeout(() => location.reload(), 50); return true; })()`); await sleep(1500); await app.until("document.querySelector('.inputbar textarea, textarea')", { ms: 30000 }); await sleep(500); };
-    const look = () => app.page("(() => { const r = document.querySelector('[dir]'); return { dir: r && r.getAttribute('dir'), text: document.body.innerText.slice(0, 400) }; })()"); const en = await look();
-    try { await to('de'); const de = await look(); assert.notStrictEqual(de.text, en.text, `nothing changed: ${de.text.slice(0, 200)}`); await to('ar'); const ar = await look(); assert.strictEqual(ar.dir, 'rtl'); assert.match(ar.text, /[\u0600-\u06ff]/); return de.text.replace(/\s+/g, ' ').slice(0, 100); } finally { if (saved) await app.page(`localStorage.setItem('autobot:settings', ${J(saved)}); true`); await to('en'); }
-  }]);
-
   F('Clipboard with pictures', ['a text and a picture go in and come out (a made-up clipboard in a test build)', async () => {
     await call("A.clipboardWrite('six oranges')"); has(await call('A.clipboardRead()'), 'six oranges'); const dot = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='; assert.strictEqual((await call(`A.clipboardWriteImage(${J(dot)})`)).ok, true); has(await call('A.clipboardReadImage()'), 'image/png');
   }]);
@@ -240,5 +247,11 @@ module.exports = (x) => {
       await app.held(); await app.node('const w = electron.BrowserWindow.getAllWindows()[0]; globalThis.__f = electron.BrowserWindow.getFocusedWindow; electron.BrowserWindow.getFocusedWindow = () => w; return true;'); await app.answer('dialog.message', { response: 1 });
       try { app.page('(() => { const e = Date.now() + 75000; while (Date.now() < e); })()', { ms: 90000 }).catch(() => {}); const h = await until(async () => (await app.held()).find((o) => o.op === 'dialog.message' && /not responding/.test(J(o.a))), 'the question', 70000); await sleep(2000); await app.until(box, { ms: 90000 }); return String(h.a.message || '').slice(0, 80); } finally { await app.node('electron.BrowserWindow.getFocusedWindow = globalThis.__f; return true;'); await app.answer('dialog.message', { response: 0 }); }
     }]);
+  // The last one: the stops above look for English words.
+  F('Languages of the window', ['another language is taken over, also one that is written from the right', async () => {
+    const to = async (l) => { await app.page(`(() => { const s = JSON.parse(localStorage.getItem('autobot:settings') || '{}'); s.locale = ${J(l)}; localStorage.setItem('autobot:settings', JSON.stringify(s)); setTimeout(() => location.reload(), 50); return true; })()`); await sleep(1500); await app.until("document.querySelector('.inputbar textarea, textarea')", { ms: 30000 }); await sleep(500); };
+    const look = () => app.page("(() => { const r = document.querySelector('[dir]'); return { dir: r && r.getAttribute('dir'), text: document.body.innerText.slice(0, 400) }; })()"); const en = await look();
+    await to('de'); const de = await look(); assert.notStrictEqual(de.text, en.text, `nothing changed: ${de.text.slice(0, 200)}`); await to('ar'); const ar = await look(); assert.strictEqual(ar.dir, 'rtl'); assert.match(ar.text, /[\u0600-\u06ff]/); return de.text.replace(/\s+/g, ' ').slice(0, 100);
+  }]);
   return stops;
 };
