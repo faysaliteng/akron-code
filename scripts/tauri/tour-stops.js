@@ -185,7 +185,9 @@ module.exports = (x) => {
       await call("A.setSettings({ permissionMode: 'ask', uiState: { permissions: 'ask' } })"); await app.page("localStorage.setItem('autobot:permissions', 'ask'); setTimeout(() => location.reload(), 50); true"); await sleep(1500); await loaded();
       const said = "document.body.innerText.split('The tool said').length"; const order = `DO Bash ${J({ command: `echo ran > "${at('ran.txt').replace(/\\/g, '/')}"`, description: 'writes' })}`; const choices = "__t.all('.perm-dock-options > *').map((e) => e.innerText.replace(/\\s+/g, ' ').trim())";
       const round = async (what) => { const was = await app.page(said); await send(order); const shown = await app.until(`(() => { const c = ${choices}; return c.length > 2 && c; })()`, { ms: 20000, what: 'the question' }); assert.ok(!fs.existsSync(at('ran.txt')), 'it ran before the answer'); await app.page(`__t.click(document.querySelector(${J(what)})); true`); await app.until(`${said} > ${was}`, { ms: 20000 }); return shown; };
-      await round('.perm-dock-skip-btn'); assert.ok(!fs.existsSync(at('ran.txt')), 'it ran after a no'); const shown = await round('.perm-dock-options > button'); assert.ok(fs.existsSync(at('ran.txt')), 'it did not run after a yes'); return shown.join(' / ').slice(0, 160);
+      await round('.perm-dock-skip-btn'); assert.ok(!fs.existsSync(at('ran.txt')), 'it ran after a no'); const shown = await round('.perm-dock-options > button'); assert.ok(fs.existsSync(at('ran.txt')), 'it did not run after a yes');
+      await call("A.setSettings({ permissionMode: 'auto', uiState: { permissions: 'auto' } })"); await app.page("localStorage.setItem('autobot:permissions', 'auto'); setTimeout(() => location.reload(), 50); true"); await sleep(1500); await loaded(); // what comes after this is not asked about
+      return shown.join(' / ').slice(0, 160);
     }],
     ['a rule is kept, decides, and is removed', async () => { await yes(() => call(`A.addPermissionRule({ list: 'deny', rule: 'Bash(curl *)', cwd: ${p} })`)); has(await call(`A.getPermissions(${p})`), 'curl'); const d = await call(`A.checkPermission('Bash', { command: 'curl example.invalid' }, ${p}, 'ask')`); assert.match(J(d), /deny/); await yes(() => call(`A.removePermissionRule({ list: 'deny', rule: 'Bash(curl *)', cwd: ${p} })`)); }],
     ['the record of what was allowed is whole', async () => { const v = await call('A.verifyAuditLedger()'); assert.ok(v.ok !== false, J(v)); return J(v).slice(0, 120); }]);
@@ -262,12 +264,12 @@ module.exports = (x) => {
     await app.page("__t.click(document.querySelector('.conv-overview-badge') ? document.querySelector('.conv-overview-badge').closest('button') : [...document.querySelectorAll('button')].find((b) => /overview/i.test(b.title || b.getAttribute('aria-label') || ''))); true"); await sleep(400);
     await app.page("__t.click([...document.querySelectorAll('.overview-pop button')].find((b) => b.title === 'Environment')); true"); await app.until("document.querySelector('[data-testid=env-panel]')", { what: 'the panel beside the chat' });
   };
-  const press = (sel) => app.page(`__t.click(document.querySelector(${J(sel)})); true`);
+  const press = (sel, words = '') => app.until(`(() => { const e = [...document.querySelectorAll(${J(sel)})].find((b) => !${J(words)} || ${words ? `/${words}/` : '/./'}.test(b.textContent)); if (!e || e.disabled) return false; __t.click(e); return true; })()`, { ms: 8000, what: `something to click: ${sel} ${words}` });
   F('Memory, notebooks, documents, notepads',
     ['the panel beside the chat: the instructions open, are written and saved', async () => {
       await send(`/add-dir ${P}`); await sleep(1200); await panel(); await app.until("document.querySelector('[data-testid=env-instructions]')"); await press('[data-testid=env-instructions]'); await app.until("document.querySelector('.envpanel .pmem-file-head')"); await press('.envpanel .pmem-file-head'); await sleep(300);
-      await app.page("__t.click([...document.querySelectorAll('.envpanel .pmem-row button')].find((b) => /Start this file|Edit/.test(b.textContent))); true"); await app.until("document.querySelector('.envpanel .pmem-editor')");
-      await app.page("(() => { const b = document.querySelector('.envpanel .pmem-editor'); b.focus(); return __t.type(b, 'Count in sixes.'); })()"); await app.page("__t.click([...document.querySelectorAll('.envpanel .pmem-row button')].find((b) => b.textContent === 'Save')); true");
+      await press('.envpanel .pmem-row button', 'Start this file|Edit'); await app.until("document.querySelector('.envpanel .pmem-editor')");
+      await app.page("(() => { const b = document.querySelector('.envpanel .pmem-editor'); b.focus(); return __t.type(b, 'Count in sixes.'); })()"); await press('.envpanel .pmem-row button', '^Save$');
       await until(() => fs.existsSync(at('AGENTS.md')) && fs.readFileSync(at('AGENTS.md'), 'utf8').includes('Count in sixes.'), 'the instructions in the project'); await press('[data-testid=env-instructions]'); await app.until("document.querySelector('[data-testid=env-instructions]').innerText.includes('AGENTS.md')"); fs.rmSync(at('AGENTS.md'));
     }],
     ['the panel beside the chat: a further folder is added, told to the AI and taken out', async () => {

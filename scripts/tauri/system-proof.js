@@ -18,6 +18,9 @@ const sh = (f, ...a) => { try { return execFileSync(f, a, { encoding: 'utf8', ti
 
 async function main(bin) {
   let bad = 0; if (keep) fs.mkdirSync(keep, { recursive: true });
+  // Windows shows notifications only of a program that it knows: an installed one by its line in the Start menu or its package.
+  // This one was never installed, so it is made known here. Without that Windows drops them without a word.
+  if (process.platform === 'win32' && process.env.GITHUB_ACTIONS) sh('reg', 'add', 'HKCU\\Software\\Classes\\AppUserModelId\\com.akronbot.app', '/v', 'DisplayName', '/t', 'REG_SZ', '/d', 'Akron Code', '/f');
   const app = await launch({ bin, unseen: false, env: { AKRON_DRIVE_SINGLE: '1' }, onLog: process.env.AKRON_LOG ? (t) => process.stderr.write(t) : null });
   const picture = (name) => { if (keep) try { screen(path.join(keep, `${process.platform}-${name}.png`)); } catch (e) { console.log(`     no picture: ${e.message.split('\n')[0]}`); } };
   const check = async (group, name, fn) => {

@@ -978,7 +978,7 @@ pub fn page_load(webview: &Webview<Wry>, payload: &tauri::webview::PageLoadPaylo
             tauri::webview::PageLoadEvent::Finished => "finished",
         };
         bridge::mark(&format!("page {} {e}", webview.label()));
-        br.send(json!({ "t": "page", "w": webview.label(), "e": e, "u": payload.url().to_string() }));
+        br.send(json!({ "t": "page", "w": webview.label(), "e": e, "u": crate::ops::page::address(webview.label(), payload.url().to_string()) }));
     }
 }
 

@@ -80,15 +80,8 @@ document.getElementById('login').addEventListener('submit', async (e) => {
     };
     const press = (m, label) => node(`require('./electron-shim/menu').onMenuClick({ id: ${JSON.stringify(m.template.find((t) => t.label === label).id)} }); await wait(300); return true;`);
     await check('menu', 'a link', async () => { const m = await menuAt('pa'); assert.deepStrictEqual(m.items, [mac ? 'Copy' : 'Copy (off)', 'Copy Link Address', 'Select All'], JSON.stringify(m)); /* a right click on a Mac selects what it hits */ assert.strictEqual(m.params.linkURL, 'https://example.com/x'); assert.strictEqual(m.params.linkText, 'a link'); return JSON.stringify(m.items); });
-    await check('menu', 'a selection', async () => {
-      const marks = "getSelection().selectAllChildren(document.getElementById('pp'))";
-      // What happened to the selection on the way, for the case that it is gone when the menu comes.
-      await app.page("globalThis.__way = []; globalThis.__on = (e) => globalThis.__way.push([e.type, String(getSelection()), Math.round(performance.now()), e.button === undefined ? '' : e.button, e.detail || '', document.activeElement && document.activeElement.tagName].join('/')); for (const t of ['mousedown', 'mouseup', 'contextmenu', 'selectionchange', 'focusin', 'blur']) addEventListener(t, globalThis.__on, true); true");
-      const m = await menuAt('pp', marks); const way = await app.page("globalThis.__way.join(' ')"); let slow = null;
-      if (m.params.selectionText !== 'some plain words') { await node('channel.setFilter(null); return true;').catch(() => {}); await app.page(`${marks}; true`); await sleep(600); slow = [await app.page('String(getSelection())'), (await menuAt('pp')).params.selectionText]; }
-      await app.page("for (const t of ['mousedown', 'mouseup', 'contextmenu', 'selectionchange', 'focusin', 'blur']) removeEventListener(t, globalThis.__on, true); true");
-      assert.strictEqual(m.params.selectionText, 'some plain words', `${way}; with more time: ${JSON.stringify(slow)}`); assert.ok(m.items.includes('Copy'), JSON.stringify(m.items)); return JSON.stringify(m.items);
-    });
+    // WebKitGTK takes a selection away when the right button comes down on it before it was ever drawn, 2 ms after it was made: no hand is that quick.
+    await check('menu', 'a selection', async () => { await app.page("getSelection().selectAllChildren(document.getElementById('pp')); true"); await sleep(250); const m = await menuAt('pp'); assert.strictEqual(m.params.selectionText, 'some plain words'); assert.ok(m.items.includes('Copy'), JSON.stringify(m.items)); return JSON.stringify(m.items); });
     await check('menu', 'an image, and "Copy Image" puts it on the clipboard', async () => {
       const m = await menuAt('pi', 'getSelection().removeAllRanges()');
       assert.strictEqual(m.params.mediaType, 'image'); assert.strictEqual(m.params.hasImageContents, true);

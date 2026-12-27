@@ -20,7 +20,7 @@ The Rust version replaces the old one on a system when none of its features is o
 |---|---|---|---|---|
 | Features | 47 | 39 / 8 / 0 / 0 | 0 / 47 / 0 / 0 | 0 / 47 / 0 / 0 |
 | Channels | 715 | 314 / 401 / 0 / 0 | 0 / 715 / 0 / 0 | 0 / 715 / 0 / 0 |
-| Electron calls and events in use | 199 | 138 / 61 / 0 / 0 | 18 / 181 / 0 / 0 | 18 / 180 / 1 / 0 |
+| Electron calls and events in use | 199 | 137 / 62 / 0 / 0 | 17 / 182 / 0 / 0 | 17 / 181 / 1 / 0 |
 
 | From the code alone | lines | macOS: works / worse / missing | Windows: works / worse / missing | Linux: works / worse / missing |
 |---|---|---|---|---|
@@ -175,6 +175,7 @@ The Rust version replaces the old one on a system when none of its features is o
 | `Dialog.showMessageBox` | open | open | open | ipc/ipc-phone.js, ipc/ipc-windows-extensions.js, ipc-confirm.js, last-window-guard.js +3 |  |
 | `Dialog.showOpenDialog` | open | open | open | ipc/ipc-features-2.js, ipc/ipc-features.js, ipc/ipc-runtimes.js, keybindings.js |  |
 | `Dialog.showSaveDialog` | open | open | open | ipc/ipc-features-2.js, ipc/ipc-runtimes.js, ipc/ipc-windows-extensions.js |  |
+| `Dock.bounce` | open | open | open | ipc/ipc-phone.js, notifications.js |  |
 | `Dock.setBadge` | works | open | open | notifications.js |  |
 | `GlobalShortcut.isRegistered` | works | open | open | main.js |  |
 | `GlobalShortcut.register` | works | open | open | computer-hud.js, main.js, swoopdive/src/voice.js |  |

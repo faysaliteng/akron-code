@@ -46,6 +46,8 @@ struct Known {
     refused: bool,
     /// Why the last load of the whole page failed, in Chromium's words. WebView2 itself often says only "unknown".
     failed: String,
+    /// The page is a text in its address (`data:`), which WebView2 calls "about:blank" from then on.
+    inside: Option<String>,
     /// Requests under way: method, address, what for.
     asked: HashMap<String, (String, String, &'static str)>,
 }
@@ -54,6 +56,17 @@ enum Step {
     Request(String),
     /// Not a request of the network: the page goes there anew once it may.
     Address(String),
+}
+/// A page may start to load: which address it will have.
+pub fn starts(label: &str, url: &tauri::Url) {
+    known_of(label, |k| k.inside = (url.scheme() == "data").then(|| url.to_string()));
+}
+/// The address that WebView2 tells, or the one that it hides.
+pub fn address(label: &str, url: String) -> String {
+    if url != "about:blank" {
+        return url;
+    }
+    known_of(label, |k| k.inside.clone()).unwrap_or(url)
 }
 fn known_of<T>(label: &str, f: impl FnOnce(&mut Known) -> T) -> T {
     KNOWN.with_borrow_mut(|k| f(k.entry(label.to_string()).or_default()))

@@ -161,7 +161,11 @@ fn download(label: &str, e: tauri::webview::DownloadEvent<'_>) -> bool {
 /// May the window go to this address? `None`: not such a window, the app's own rule decides.
 pub fn may_open(label: &str, url: &Url) -> Option<bool> {
     Some(match way(label, url, os::frame())? {
-        Way::Open => true,
+        Way::Open => {
+            #[cfg(windows)]
+            os::starts(label, url);
+            true
+        }
         Way::Shut => false,
         Way::Ask => os::hold(label, url).unwrap_or_else(|| contents().get(label).is_some_and(|p| p.free)),
     })
@@ -184,6 +188,14 @@ fn way(label: &str, url: &Url, frame: Frame) -> Option<Way> {
     } else {
         Way::Ask
     })
+}
+/// The address of a window's page, as the back end knows it.
+pub fn address(label: &str, url: String) -> String {
+    #[cfg(windows)]
+    let url = if contents().contains_key(label) { os::address(label, url) } else { url };
+    #[cfg(not(windows))]
+    let _ = label;
+    url
 }
 /// Which part of a window a navigation is for.
 #[allow(dead_code)]

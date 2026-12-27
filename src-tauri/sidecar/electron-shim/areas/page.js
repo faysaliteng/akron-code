@@ -199,7 +199,7 @@ function openForeign(win, url) {
   } else if (!win._foreign) return Promise.reject(new Error('this window shows the app\'s own pages'));
   win._target = target;
   const done = win._waitLoad();
-  win._enqueue(() => area.call('load', { label: win._label, url: target, root, rules: BLOCKS, behind: Boolean(wp.offscreen) || (process.platform === 'win32' && win._opts.show === false), free: /^https?:/i.test(target) })).catch((e) => wc.emit('did-fail-load', event(), -2, e.message, target, true, 0, 0));
+  win._enqueue(() => area.call('load', { label: win._label, url: target, root, rules: BLOCKS, behind: Boolean(wp.offscreen), free: /^https?:/i.test(target) })).catch((e) => wc.emit('did-fail-load', event(), -2, e.message, target, true, 0, 0));
   return done;
 }
 

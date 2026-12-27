@@ -658,6 +658,23 @@ unsafe fn starting(g: &Rc<Guest>, args: &ICoreWebView2NavigationStartingEventArg
             go(false);
             return Ok(());
         }
+        // Back, forward and "load again" stay what they are: begun anew they would be a new page, and the way forward were lost.
+        // The back end has let this page in before; if it says no now, the load stops.
+        let mut kind = COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT;
+        if let Ok(a) = args.cast::<ICoreWebView2NavigationStartingEventArgs3>() {
+            let _ = a.NavigationKind(&mut kind);
+        }
+        if !redirect && kind != COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT && (web || scheme == "file" || scheme == "blob") {
+            go(false);
+            ask(id, "go", v, move |a| {
+                if a.as_ref().and_then(Value::as_str) != Some("allow") {
+                    if let Some(g) = guest(id) {
+                        let _ = g.view.Stop();
+                    }
+                }
+            });
+            return Ok(());
+        }
         args.SetCancel(true)?;
         if web || scheme == "file" || scheme == "blob" {
             let (mine, no) = (redirect && g.mine.get() == Some(nav), g.no.get());
