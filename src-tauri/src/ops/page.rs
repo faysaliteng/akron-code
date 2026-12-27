@@ -279,8 +279,8 @@ fn texts(v: &Value, k: &str) -> Vec<String> {
 fn on_main<T: Send + 'static>(app: &AppHandle, f: impl FnOnce(&AppHandle) -> T + Send + 'static) -> Result<T, String> {
     let (tx, rx) = mpsc::channel();
     let own = app.clone();
-    app.run_on_main_thread(move || drop(tx.send(f(&own)))).map_err(|e| e.to_string())?;
-    rx.recv().map_err(|_| "the app is ending".into())
+    app.run_on_main_thread(move || drop(tx.send(super::held(|| f(&own))))).map_err(|e| e.to_string())?;
+    rx.recv().map_err(|_| "the app is ending".to_string())?
 }
 
 /// The sheet of a PDF, in points (1/72 inch). The Node side has worked out Electron's options.

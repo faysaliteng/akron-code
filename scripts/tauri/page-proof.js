@@ -176,12 +176,12 @@ document.getElementById('login').addEventListener('submit', async (e) => {
       });
       await check('dialogs', 'a window for a folder gives the folder it stands in', async () => {
         const dir = path.join(app.home, 'a project'); fs.mkdirSync(dir, { recursive: true });
-        const v = await dialog(files('showOpenDialog', { title: 'Open project', defaultPath: dir, properties: ['openDirectory', 'createDirectory'] }), async (s) => { assert.ok(s, 'no window'); await picture('folder'); return pressed('ok'); });
+        const v = await dialog(files('showOpenDialog', { title: 'Open project', defaultPath: dir, properties: ['openDirectory', 'createDirectory'] }), async (s) => { assert.ok(s, 'no window'); await picture('folder'); require('./hands').key(36); return true; });
         assert.deepStrictEqual([v.got.canceled, (v.got.filePaths || []).map((f) => fs.realpathSync(f))], [false, [fs.realpathSync(dir)]], JSON.stringify(v));
       });
       await check('dialogs', 'a window for saving gives the name it proposes', async () => {
         const to = path.join(app.home, 'export.pdf');
-        const v = await dialog(files('showSaveDialog', { title: 'Export', defaultPath: to, filters: [{ name: 'PDF', extensions: ['pdf'] }] }), async (s) => { assert.ok(s, 'no window'); await picture('save'); return pressed('ok'); });
+        const v = await dialog(files('showSaveDialog', { title: 'Export', defaultPath: to, filters: [{ name: 'PDF', extensions: ['pdf'] }] }), async (s) => { assert.ok(s, 'no window'); await picture('save'); require('./hands').key(36); return true; });
         assert.deepStrictEqual([v.got.canceled, path.basename(v.got.filePath || ''), fs.realpathSync(path.dirname(v.got.filePath || app.root))], [false, 'export.pdf', fs.realpathSync(app.home)], JSON.stringify(v));
       });
       await check('dialogs', 'a right-click menu is drawn, and its line does what it says', async () => {

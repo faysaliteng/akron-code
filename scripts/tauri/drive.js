@@ -71,6 +71,7 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = sealedEnv(process.env, { root, realHome: os.homedir() });
+  const engine = [path.join(path.dirname(bin), '..', 'Resources'), path.join(path.dirname(bin), 'resources'), path.dirname(bin)].map((d) => path.join(d, 'speech-engine')).find((d) => fs.existsSync(path.join(d, 'sherpa-onnx-node', 'package.json')));
   const e = {
     ...base,
     ...(process.platform === 'win32' ? {} : { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }), // finds no AI tool of the person at this computer; Windows may call it Path
@@ -82,6 +83,7 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
     AKRON_NO_DIALOG: '1',
     ...(unseen ? { AKRON_UNSEEN: '1' } : { AKRON_SEEN: '1' }), // a test build shows nothing by itself (src-tauri/src/host.rs, unseen)
     ...(packaged ? {} : { AKRON_DRIVE_UNPACKAGED: '1' }),
+    ...(packaged || !engine ? {} : { AKRON_SPEECH_ENGINE: engine }), // "not packaged" would look for it in the source folder only (electron/voice/engine.js)
     // As a person starts it, with the first-run setup. The mark for windows is off, AKRON_TEST stays on (it keeps the app away from the person's real accounts); the AI tools it would fetch and
     // update by itself still stay away.
     ...(process.env.AKRON_RAN ? { AKRON_RAN: process.env.AKRON_RAN, AKRON_RAN_KEYS: ranKeys() } : {}), // sidecar/ran.js

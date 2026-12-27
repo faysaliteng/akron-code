@@ -68,12 +68,12 @@ rl.on('line', (l) => { let m; try { m = JSON.parse(l); } catch (_) { return; } i
   else say(m.id, {}); });`;
 
 async function tour(bin, { only = '', show = false } = {}) {
-  const ai = await madeUpAi(); let bad = 0; let good = 0;
+  const ai = await madeUpAi(); const relay = await require('./made-up-relay').madeUpRelay(); let bad = 0; let good = 0;
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-drive-'))); const tools = path.join(home, 'made-up-tools'); fs.mkdirSync(tools); madeUpAgent(tools);
   const PATH = `${tools}${path.delimiter}${win ? process.env.PATH || process.env.Path : '/usr/bin:/bin:/usr/sbin:/sbin'}`;
   // What the Electron version left in the store of its browser pane: somebody was signed in to the page that this walk serves.
   const old = require('../../test/helpers/old-cookies'); try { old.store(path.join(home, 'userdata'), 'autobot', [{ host: '127.0.0.1', name: 'login', ...(win ? { plain: 'alice' } : { sealed: old.sealed('127.0.0.1', 'alice') }), secure: false }]); } catch (e) { console.log(`     no made-up cookies: ${e.message}`); }
-  const app = await launch({ bin, home, unseen: !show && process.platform !== 'linux', env: { PATH, ...(show ? { AKRON_DRIVE_HOLD: '1' } : {}) }, onLog: process.env.AKRON_LOG ? (t) => process.stderr.write(t) : null });
+  const app = await launch({ bin, home, unseen: !show && process.platform !== 'linux', env: { PATH, AKRON_SITE_URL: relay.site, ...(show ? { AKRON_DRIVE_HOLD: '1' } : {}) }, onLog: process.env.AKRON_LOG ? (t) => process.stderr.write(t) : null });
   const P = path.join(app.home, 'my-project'); const at = (...x) => path.join(P, ...x);
   const put = (f, t) => { fs.mkdirSync(path.dirname(at(f)), { recursive: true }); fs.writeFileSync(at(f), t); };
   const git = (args, cwd = P) => execFileSync('git', ['-c', 'user.name=Alice', '-c', 'user.email=alice@example.test', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_CONFIG_GLOBAL: path.join(app.home, '.gitconfig'), GIT_CONFIG_NOSYSTEM: '1' } });
@@ -91,7 +91,7 @@ async function tour(bin, { only = '', show = false } = {}) {
   /** Sends a message and waits for a new answer that holds these words. */
   const answers = async (text, words, ms = 40000) => { const n = `document.body.innerText.split(${J(words)}).length`; await loaded(); const was = await app.page(n); await send(text); await app.until(`${n} > ${was}`, { ms, what: `a new "${words}" on the page` }); };
   const op = (name, a) => app.node(`return require('./channel').host(${J(name)}, { w: electron.BrowserWindow.getAllWindows()[0]._label, label: electron.BrowserWindow.getAllWindows()[0]._label, ...${J(a)} })`);
-  const x = { answers, op, app, ai, P, at, put, git, call, fine, until, asked, yes, box, loaded, send, reads, show };
+  const x = { answers, op, app, ai, P, at, put, git, call, fine, until, asked, yes, box, loaded, send, reads, show, relay };
 
   fs.mkdirSync(P, { recursive: true }); fs.writeFileSync(path.join(app.home, '.gitconfig'), '[user]\n\tname = Alice\n\temail = alice@example.test\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n[core]\n\tautocrlf = false\n');
   put('hello.js', 'const a = 1;\nfunction six() { return 6; }\nmodule.exports = { six };\n'); put('src/other.js', 'module.exports = 2; // marmalade\n'); put('README.md', '# My project\n'); put('package.json', '{ "name": "my-project", "scripts": { "test": "node --test" } }\n');
@@ -106,7 +106,7 @@ async function tour(bin, { only = '', show = false } = {}) {
         try { const note = await fn(); good += 1; console.log(`ok   ${feature}: ${name} (${Date.now() - t} ms)${note ? ` ${String(typeof note === 'string' ? note : J(note)).slice(0, 200)}` : ''}`); } catch (e) { bad += 1; if (process.env.AKRON_LOOK) console.log(`     the page shows: ${await app.page('document.documentElement.lang + " " + document.body.innerText.slice(-600)').catch((x) => x.message)}`); console.log(`FAIL ${feature}: ${name} (${Date.now() - t} ms) ${String((e && e.message) || e).split('\n').slice(0, 3).join(' | ').slice(0, 700)}`); }
       }
     }
-  } finally { if (bad && process.env.AKRON_TAIL) console.log(app.log().slice(-4000)); await app.quit(); ai.close(); }
+  } finally { if (bad && process.env.AKRON_TAIL) console.log(app.log().slice(-4000)); await app.quit(); ai.close(); relay.close(); }
   console.log(`${good} of ${good + bad}`); return bad === 0;
 }
 module.exports = { tour, madeUpAi, MCP, J, win, mac };

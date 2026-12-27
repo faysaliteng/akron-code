@@ -635,7 +635,7 @@ const WATCHED: [&str; 5] = ["URL", "title", "loading", "canGoBack", "canGoForwar
 fn on_main<T: Send + 'static>(app: &AppHandle, f: impl FnOnce(MainThreadMarker) -> Result<T, String> + Send + 'static) -> Result<T, String> {
     let (tx, rx) = mpsc::channel();
     app.run_on_main_thread(move || {
-        let _ = tx.send(MainThreadMarker::new().ok_or_else(|| "not the main thread".to_string()).and_then(f));
+        let _ = tx.send(crate::ops::held(|| MainThreadMarker::new().ok_or_else(|| "not the main thread".to_string()).and_then(f)).and_then(|r| r));
     })
     .map_err(|e| e.to_string())?;
     rx.recv_timeout(LONG).map_err(|_| "the window did not answer".to_string())?

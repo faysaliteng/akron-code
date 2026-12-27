@@ -10,7 +10,7 @@ const J = JSON.stringify;
 const win = process.platform === 'win32'; const mac = process.platform === 'darwin';
 
 module.exports = (x) => {
-  const { app, ai, P, at, put, git, call, fine, until, yes, send, answers, loaded, box, show, op, home } = x;
+  const { app, ai, P, at, put, git, call, fine, until, yes, send, answers, loaded, box, show, op, home, relay } = x;
   const p = J(P); void home; const { MCP } = require('./tour');
   const has = (v, t) => assert.ok((typeof v === 'string' ? v : J(v)).includes(t), `no ${t} in ${J(v).slice(0, 400)}`);
   const windows = async () => (await app.windows()).filter((w) => w.visible).length;
@@ -214,8 +214,16 @@ module.exports = (x) => {
     assert.strictEqual((await call("A.keepAwakeFor('made-up', true)")).active, true); await sleep(400); const on = asks(); if (mac) assert.match(on, /NoIdleSleep|PreventUserIdle/, `pid ${pid}: ${on || 'nothing'}`); assert.strictEqual((await call("A.keepAwakeFor('made-up', false)")).active, false); await sleep(400); if (mac) assert.strictEqual(asks(), before); return on.trim().slice(0, 160);
   }]);
 
-  if (show) F('Phone link', ['the door for the phone opens with its code, answers on this computer, and closes', async () => {
-    const s = await call('A.phoneStart()'); assert.ok(s.qr || s.qrDataUrl || s.url, J(s).slice(0, 300)); const port = s.port || new URL(s.url).port; const r = await app.node(`return fetch('http://127.0.0.1:${port}/').then((r) => r.status)`); const e = await call('A.phoneStop()'); assert.ok(!e.running && !e.enabled, J(e).slice(0, 200)); return `answer ${r}`;
+  F('Phone link', ['the phone joins, sees the chats, sends a message, and is cut off when it is switched off', async () => {
+    const s = await call('A.phoneStart()'); assert.ok(s.enabled, J(s).slice(0, 300)); await until(async () => (await call('A.phoneStatus()')).connected && relay.hosted(), 'the app at the relay', 15000);
+    assert.ok(/^akron-relay\.v1, ?auth\./.test(relay.seen.auth) && !relay.seen.inUrl, 'the key belongs into the header'); const inv = await call('A.phoneInvite()'); assert.ok(inv.ok && /^data:image\//.test(inv.qr), J(inv).slice(0, 200));
+    const phone = await relay.phone(await app.node("const s = require(require('path').join(process.env.AKRON_APP_ROOT, 'electron/phone-link')).readState(); return { roomId: s.roomId, secret: s.secret };"));
+    try {
+      await until(async () => (await call('A.phoneStatus()')).phones === 1, 'one phone', 10000); const hi = await phone.ask('hello'); assert.ok(hi.result && hi.result.version, J(hi).slice(0, 200));
+      const list = await phone.ask('list'); assert.ok(Array.isArray(list.result), J(list).slice(0, 300)); const sent = await phone.ask('send', { newChat: true, text: 'Said on the phone' }); assert.ok(sent.ok || (sent.result && !sent.result.error), J(sent).slice(0, 300));
+      await until(() => app.page("document.body.innerText.includes('Said on the phone')"), 'the message in the window', 20000);
+      const e = await call('A.phoneStop()'); assert.ok(!e.enabled && !e.connected, J(e).slice(0, 200)); await until(() => !relay.hosted(), 'the app to leave the relay', 5000); return `${list.result.length} chats`;
+    } finally { phone.close(); }
   }]);
 
   F('Sign-ins of the browser pane are taken over', ['a page opened from the chat still knows who is signed in', async () => {

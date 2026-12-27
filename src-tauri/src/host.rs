@@ -34,9 +34,10 @@ fn has_left(label: &str) {
     LEAVING.0.lock().unwrap().retain(|l| l != label);
     LEAVING.1.notify_all();
 }
-/// Not on the main thread: that is the one which brings the word. A window that never says it holds nobody up for good.
+/// Not on the main thread: that is the one which brings the word. A window that never says it holds nobody up for good; two seconds
+/// were too few on a slow Mac (one of 80 windows was taken away).
 fn all_have_left() {
-    let (l, _) = LEAVING.1.wait_timeout_while(LEAVING.0.lock().unwrap(), std::time::Duration::from_secs(2), |l| !l.is_empty()).unwrap();
+    let (l, _) = LEAVING.1.wait_timeout_while(LEAVING.0.lock().unwrap(), std::time::Duration::from_secs(12), |l| !l.is_empty()).unwrap();
     if !l.is_empty() {
         eprintln!("[host] still not gone: {}", l.join(", "));
     }
@@ -445,7 +446,7 @@ fn on_window(w: &WebviewWindow<Wry>, f: impl FnOnce(&objc2::runtime::AnyObject) 
     w.run_on_main_thread(move || {
         if let Ok(p) = win.ns_window() {
             // SAFETY: the pointer is this window's NSWindow, `win` keeps it alive, and this is the main thread.
-            f(unsafe { &*(p as *const objc2::runtime::AnyObject) });
+            let _ = crate::ops::held(|| f(unsafe { &*(p as *const objc2::runtime::AnyObject) }));
         }
     })
     .map_err(|e| e.to_string())

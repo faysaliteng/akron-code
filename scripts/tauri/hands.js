@@ -23,14 +23,18 @@ function find(words) {
 /** macOS: what the banners of the system say, and with `press` the first of `press`'s actions of the banner with `words`. */
 function banner(words, press = []) {
   alone();
-  return JSON.parse(jxa(`const se = Application('System Events'); const p = se.processes.byName('NotificationCenter'); const seen = []; let did = null;
+  return JSON.parse(jxa(`const se = Application('System Events'); const seen = []; let did = null; let p = null;
+    try { p = se.processes.whose({ bundleIdentifier: 'com.apple.notificationcenterui' })[0]; p.name(); } catch (e) { p = null; } // it starts with the first banner
     const safe = (f, or) => { try { return f(); } catch (e) { return or; } };
     const words = (e, deep) => [safe(() => e.title(), ''), safe(() => e.description(), ''), safe(() => String(e.value() || ''), ''), ...(deep ? safe(() => e.uiElements(), []).flatMap((x) => words(x, true)) : [])].filter(Boolean);
     const walk = (e) => { const all = words(e, true).join(' | '); const acts = safe(() => e.actions(), []); const names = acts.map((a) => safe(() => a.name(), '') + ' ' + safe(() => a.description(), ''));
       if (names.length) seen.push({ says: all.slice(0, 300), can: names });
       for (const x of safe(() => e.uiElements(), [])) { walk(x); if (did) return; }
       if (!did && all.includes(${JSON.stringify(words)})) for (const w of ${JSON.stringify(press)}) { const i = names.findIndex((n) => n.includes(w) && !/Don|Nicht/.test(n)); if (i >= 0) { acts[i].perform(); did = names[i]; return; } } };
-    for (const w of p.windows()) walk(w); JSON.stringify({ seen, did });`));
+    for (const w of p ? safe(() => p.windows(), []) : []) walk(w); JSON.stringify({ seen, did, there: Boolean(p) });`));
 }
 
-module.exports = { click, find, banner, powershell };
+/** macOS: a key for the program in front, as from the keyboard (36 is Return, 53 is Esc). */
+function key(code) { alone(); if (process.platform !== 'darwin') throw new Error('macOS only'); jxa(`Application('System Events').keyCode(${Number(code)}); ''`); }
+
+module.exports = { click, find, banner, key, powershell };

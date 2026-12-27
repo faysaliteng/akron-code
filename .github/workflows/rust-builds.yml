@@ -168,6 +168,10 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       # The back end's Rust library
+      - name: SwoopDive's helper for macOS (it sees the screen and moves the mouse)
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.npm.outcome == 'success' }}
+        timeout-minutes: 10
+        run: bash scripts/build-computer-helper.sh
       - name: Native library, build and load
         id: native
         if: ${{ !cancelled() && steps.rust.outcome == 'success' && steps.npm.outcome == 'success' }}

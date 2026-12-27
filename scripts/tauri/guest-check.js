@@ -57,7 +57,7 @@ async function site() {
     const html = (s, code = 200, more = {}) => { res.writeHead(code, { 'content-type': 'text/html; charset=utf-8', ...more }); res.end(s); };
     switch (u.pathname) {
       case '/': return html(page('Page one', '<h1>Page one</h1><a id="two" href="/two">to page two</a> <a id="new" href="/two" target="_blank">new tab</a>'), 200, { 'set-cookie': 'crumb=1; Path=/; Max-Age=9999' });
-      case '/two': return html(page('Page two', '<h1>Page two</h1><a id="back" href="/">to page one</a><p style="height:1600px"></p><p id="low">at the bottom</p>', 'rgb(10,130,60)'));
+      case '/two': return html(page('Page two', '<h1>Page two</h1><a id="back" href="/">to page one</a><p style="height:1600px"></p><p id="low">at the bottom</p>', 'rgb(150,40,120)'));
       case '/away': res.writeHead(302, { location: '/two' }); return res.end();
       case '/gone': return html(page('Not here', 'Not here'), 404);
       case '/form': return html(page('A form', `<form id="f"><input name="who" id="who" placeholder="Name"><select id="pick" name="pick"><option value="a">A</option><option value="b">B</option></select><textarea id="long"></textarea><button type="button" id="go">Say hello</button></form><p id="out"></p><div id="hov" style="width:80px;height:30px">hover</div><p style="height:2000px"></p>
@@ -200,7 +200,7 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
     });
     await step('nav', 'a link for a new window opens a tab, tabs switch and close', async () => {
       await go('/'); await title('Page one'); await inGuest("document.querySelector('#new').click()"); await till(async () => (await tabs()).length === 2, 'two tabs'); await title('Page two');
-      const s = await stands('second-tab', [10, 130, 60]); want(s.inside >= 74 && s.outside === 0, `${s.inside} of 81 (${s.p.file})`);
+      const s = await stands('second-tab', [150, 40, 120]); want(s.inside >= 74 && s.outside === 0, `${s.inside} of 81 (${s.p.file})`);
       await app.page("__t.click(document.querySelectorAll('.browser-tab')[0]); true"); await title('Page one'); const o = await stands('first-tab', BLUE); want(o.inside >= 74, `${o.inside} of 81 (${o.p.file})`);
       await app.page("__t.click(document.querySelectorAll('.browser-tab-close')[1]); true"); await till(async () => (await guest('return w.length')) === 1, 'one guest is left');
     });
@@ -224,7 +224,7 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
       await agent(`return b.loadURL(${q(`${web.base}/two`)})`);
       const r = await agent('const g = b.getGuest(); const a = await b.screenshot(false, g.id, g.hostWebContents); const f = await b.screenshot(true, g.id, g.hostWebContents); const c = await b.captureElementRect(g.id, { x: 0, y: 0, width: 50, height: 40 }); return [a, f, c].map((x) => ({ ok: x.ok, e: x.error, w: x.width, h: x.height, d: x.dataUrl }));');
       const pics2 = r.map((x, i) => { if (!x.ok) throw new Error(x.e); const f = path.join(tmp, `agent-${i}.png`); fs.writeFileSync(f, Buffer.from(x.d.split(',')[1], 'base64')); return png(f); });
-      const tag = await rect(); want(pics2.every((p) => near(p.at(4, 4), [10, 130, 60])), 'wrong colour'); want(pics2[1].h > pics2[0].h * 1.5 && Math.abs(pics2[0].w / pics2[0].h - tag.w / tag.h) < 0.03, pics2.map((p) => `${p.w}x${p.h}`).join(' ')); want(Math.abs(pics2[2].w / pics2[2].h - 50 / 40) < 0.05, `${pics2[2].w}x${pics2[2].h}`);
+      const tag = await rect(); want(pics2.every((p) => near(p.at(4, 4), [150, 40, 120])), 'wrong colour'); want(pics2[1].h > pics2[0].h * 1.5 && Math.abs(pics2[0].w / pics2[0].h - tag.w / tag.h) < 0.03, pics2.map((p) => `${p.w}x${p.h}`).join(' ')); want(Math.abs(pics2[2].w / pics2[2].h - 50 / 40) < 0.05, `${pics2[2].w}x${pics2[2].h}`);
       const after = await inGuest('[innerWidth, innerHeight]', '/two'); want(Math.abs(after[1] - tag.h) < 2, `the page keeps the size ${after}`); return pics2.map((p) => `${p.w}x${p.h}`).join(', ');
     });
     await step('safe', 'an outside page reaches nothing of the app', async () => {

@@ -259,8 +259,8 @@ fn parent(w: &WebviewWindow, a: &Value) -> Option<Option<WebviewWindow>> {
 fn on_main<T: Send + 'static>(app: &AppHandle, f: impl FnOnce(&AppHandle) -> T + Send + 'static) -> Result<T, String> {
     let (tx, rx) = mpsc::channel();
     let own = app.clone();
-    app.run_on_main_thread(move || drop(tx.send(f(&own)))).map_err(|e| e.to_string())?;
-    rx.recv().map_err(|_| "the app is ending".into())
+    app.run_on_main_thread(move || drop(tx.send(super::held(|| f(&own))))).map_err(|e| e.to_string())?;
+    rx.recv().map_err(|_| "the app is ending".to_string())?
 }
 fn on_window<T: Send + 'static>(app: &AppHandle, label: &str, f: impl FnOnce(&WebviewWindow) -> Result<T, String> + Send + 'static) -> Result<T, String> {
     let label = label.to_string();
