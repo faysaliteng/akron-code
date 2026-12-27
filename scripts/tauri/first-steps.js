@@ -99,8 +99,7 @@ async function run(bin, which, shots) {
       await step(app, 'the chats are kept by the Rust library', async () => { if (!await app.node("return Boolean(require('app/electron/native').area('db'))")) throw new Error('the library is not there'); });
       await step(app, 'the search finds words inside old chats', async () => { await finds('tomatoes', garden); await finds(thanks, bangla); });
       await step(app, 'a new chat gets an answer', async () => {
-        await app.page(`localStorage.setItem('autobot:provider', ${JSON.stringify(JSON.stringify({ baseURL: ai.url, apiKey: 'none', model: 'made-up-1', routingMode: 'direct' }))}); setTimeout(() => location.reload(), 50); true`);
-        await sleep(1500); await app.until(chat, { ms: 30000 });
+        await app.choose({ baseURL: ai.url, apiKey: 'none', model: 'made-up-1', routingMode: 'direct' }); await app.until(chat, { ms: 30000 });
         await app.click('New chat', { ms: 8000 }).catch(() => {}); await app.until(chat);
         await app.page(`__t.type(${chat}, 'Remember the word marmalade')`); await app.page(`__t.key(${chat}, 'Enter'); true`);
         await app.until(`document.body.innerText.includes(${JSON.stringify(ANSWER)})`, { ms: 40000, what: 'the answer on the page' }); return `${ai.asked.length} requests`;

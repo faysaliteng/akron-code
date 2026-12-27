@@ -98,6 +98,7 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
   let gone = null;
   const exited = new Promise((r) => child.once('exit', (code, sig) => {
     gone = `ended (${code === null ? sig : code})`;
+    if (code === null && !/KILL|TERM/.test(sig)) console.log(`THE APP CRASHED (${sig}):\n${log.split('\n').filter((l) => /panicked|unwrap|error|exception|fatal/i.test(l)).slice(-6).join('\n').slice(-2000) || log.slice(-1200)}`);
     for (const w of waiting.values()) w.reject(new Error(`the app ${gone}\n${log.slice(-1500)}`)); // nobody answers any more
     waiting.clear(); r(gone);
   }));

@@ -286,6 +286,16 @@ document.getElementById('login').addEventListener('submit', async (e) => {
       assert.ok(Math.abs(a[0].red - 72) < 1.5 && Math.abs(a[0].first - 28.8) < 1.5, `96 pixels are ${a[0].red} points, from ${a[0].first}`);
       const l = await pdfOf(path.join(dir, 'letter.pdf')); assert.deepStrictEqual([Math.round(l[0].w), Math.round(l[0].h)], [792, 612], JSON.stringify(l)); return `${a.length} sheets of ${a[0].w} x ${a[0].h}, 96 pixels are ${a[0].red} points`;
     });
+    await check('answers', 'an answer that comes when the page does not wait for it any more harms nobody', async () => {
+      // The page's own way to the back end, copied from one real question and then given up at every moment of its way.
+      const n = await app.page(`(async () => {
+        const real = window.fetch; let one = null; window.fetch = function (u, o) { if (!one && /ipc:|ipc\\.localhost/.test(String(u))) one = [u, o]; return real.apply(this, arguments); };
+        try { await window.autobot.getVersion(); } finally { window.fetch = real; } if (!one) return 'the page asks in another way';
+        let gone = 0, came = 0; const end = Date.now() + 12000;
+        while (Date.now() < end) await Promise.all(Array.from({ length: 24 }, async (_, i) => { const c = new AbortController(); setTimeout(() => c.abort(), (i % 12) / 2); try { await (await real(one[0], { ...one[1], signal: c.signal })).text(); came += 1; } catch (e) { gone += 1; } }));
+        return [gone, came]; })()`, { ms: 60000 });
+      assert.match(String((await app.page('window.autobot.getVersion()')).app), /^\d/); return Array.isArray(n) ? `${n[0]} given up, ${n[1]} came` : n;
+    });
     if (win32 && results.some((r) => !r.ok && /known (?:colours|text)/.test(r.name))) {
       // Which kind of page it is that gives no picture or no PDF: one line for each, no check of its own.
       const file = path.join(app.home, 'kind.html'); fs.writeFileSync(file, '<!doctype html><title>kind</title><p>kind');
