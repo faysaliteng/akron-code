@@ -260,7 +260,8 @@ test('the microphone of the app\'s own windows opens although nobody sees them, 
   for (const f of ['guest/mac.rs', 'guest/linux.rs']) assert.doesNotMatch(src(f), /RequiresFocus|mic-linux/, 'the pages in the browser pane keep the rule');
   assert.match(src('page/linux.rs'), /if super::own\(&label\) \{\s*m\.add_script\(&UserScript::new\(include_str!\("[./]*bridge\/mic-linux\.js"\), UserContentInjectedFrames::TopFrame/);
   // The made-up microphone is for tests only: a published build does not know the word.
-  assert.match(src('page.rs'), /#\[cfg\(all\(feature = "drive"[^\n]*\nfn made_up_microphone/);
+  assert.match(src('page.rs'), /#\[cfg\(feature = "drive"\)\]\npub\(super\) fn made_up_microphone/);
+  assert.match(src('window.rs'), /#\[cfg\(feature = "drive"\)\]\n[^\n]*made_up_microphone\(\)[^\n]*--use-fake-device-for-media-stream/); assert.equal(src('window.rs').split('use-fake-device').length, 2);
 });
 test('Linux: every request for the microphone comes from a frame of its own, which goes when its sound has ended', async () => {
   // WebKitGTK lets a frame's second request wait until the window is seen; a frame's first one it answers at once.
