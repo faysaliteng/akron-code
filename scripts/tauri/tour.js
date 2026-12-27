@@ -3,7 +3,7 @@
 // A walk through the features of the parity list (docs/RUST-PARITY.md) in a running test build, with made-up data in a sealed
 // home. Every call goes the way of the app: page, shell, back end and back. Each line it prints begins with the name of a
 // feature, and scripts/tauri/seen.js counts a feature as seen when all of its checks passed.
-//   node scripts/tauri/tour.js <program> [--only <word in the feature's name>] [--show]
+//   node scripts/tauri/tour.js <program> [--only <words in the features' names, with commas>] [--show]
 // Left out on a person's computer, because it would be heard, seen or asked there: sound, the phone link, the real clipboard.
 const fs = require('fs');
 const http = require('http');
@@ -100,10 +100,10 @@ async function tour(bin, { only = '', show = false } = {}) {
     await app.until("document.querySelector('#root') && document.querySelector('#root').children.length > 0", { ms: 30000 });
     await app.page(`localStorage.setItem('autobot:provider', ${J(J({ baseURL: ai.url, apiKey: 'none', model: 'made-up-1', routingMode: 'direct' }))}); setTimeout(() => location.reload(), 50); true`); await sleep(1500); await loaded();
     for (const [feature, checks] of require('./tour-stops')(x)) {
-      if (only && !feature.toLowerCase().includes(only.toLowerCase())) continue;
+      if (only && !only.toLowerCase().split(',').some((o) => feature.toLowerCase().includes(o))) continue;
       for (const [name, fn] of checks) {
         const t = Date.now();
-        try { const note = await fn(); good += 1; console.log(`ok   ${feature}: ${name} (${Date.now() - t} ms)${note ? ` ${String(typeof note === 'string' ? note : J(note)).slice(0, 200)}` : ''}`); } catch (e) { bad += 1; console.log(`FAIL ${feature}: ${name} (${Date.now() - t} ms) ${String((e && e.message) || e).split('\n').slice(0, 3).join(' | ').slice(0, 700)}`); }
+        try { const note = await fn(); good += 1; console.log(`ok   ${feature}: ${name} (${Date.now() - t} ms)${note ? ` ${String(typeof note === 'string' ? note : J(note)).slice(0, 200)}` : ''}`); } catch (e) { bad += 1; if (process.env.AKRON_LOOK) console.log(`     the page shows: ${await app.page('document.documentElement.lang + " " + document.body.innerText.slice(-600)').catch((x) => x.message)}`); console.log(`FAIL ${feature}: ${name} (${Date.now() - t} ms) ${String((e && e.message) || e).split('\n').slice(0, 3).join(' | ').slice(0, 700)}`); }
       }
     }
   } finally { if (bad && process.env.AKRON_TAIL) console.log(app.log().slice(-4000)); await app.quit(); ai.close(); }

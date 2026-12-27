@@ -213,7 +213,7 @@ module.exports = (x) => {
 
   F('Sign-ins of the browser pane are taken over', ['a page opened from the chat still knows who is signed in', async () => {
     const got = []; const s = http.createServer((q, r) => { got.push(q.headers.cookie || ''); r.setHeader('content-type', 'text/html'); r.end('<title>Made-up page</title>Hello'); }); await new Promise((r) => s.listen(0, '127.0.0.1', r));
-    try { await send(`LINK http://127.0.0.1:${s.address().port}/`); await app.click('the made-up page', { in: 'a', ms: 30000 }); await until(() => got.length, 'the page being asked for', 20000); assert.match(got[0], /login=alice/, `it came with "${got[0]}"`); return got[0]; } finally { s.closeAllConnections(); s.close(); }
+    try { await app.page("localStorage.setItem('autobot:linkOpen', 'app'); true"); await send(`LINK http://127.0.0.1:${s.address().port}/`); await app.click('the made-up page', { in: 'a', ms: 30000 }); await until(() => got.length, 'the page being asked for', 20000); assert.match(got[0], /login=alice/, `it came with "${got[0]}"`); return got[0]; } finally { s.closeAllConnections(); s.close(); }
   }]);
 
   if (mac && !show) F('Files dropped on the window', ['a file pulled onto the message box comes with its place on the disk', async () => {
