@@ -14,14 +14,14 @@ The Rust version replaces the old one on a system when none of its features is o
 |---|---|---|---|
 | macOS | 26ae2ba | a Mac with an Apple chip, unseen | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, page-proof, smoke, tour-atoms, tour-settings, tour, window-proof |
 | Windows | b6d4958 | GitHub, Windows Server 2025 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
-| Linux | e2ea82f | GitHub, Ubuntu 24.04 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, smoke, tour-atoms, tour-settings, tour, window-proof |
 | Linux | 836cbcf | GitHub, Ubuntu 24.04 | over-old |
+| Linux | 7075d14 | GitHub, Ubuntu 24.04 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, smoke, tour-atoms, tour-settings, tour, window-proof |
 
 ## Summary
 
 |  | lines | macOS: works / open / worse / missing | Windows: works / open / worse / missing | Linux: works / open / worse / missing |
 |---|---|---|---|---|
-| Features | 50 | 43 / 7 / 0 / 0 | 46 / 4 / 0 / 0 | 49 / 1 / 0 / 0 |
+| Features | 50 | 43 / 7 / 0 / 0 | 46 / 4 / 0 / 0 | 50 / 0 / 0 / 0 |
 | Channels | 715 | 555 / 160 / 0 / 0 | 584 / 131 / 0 / 0 | 584 / 131 / 0 / 0 |
 | Electron calls and events in use | 199 | 147 / 52 / 0 / 0 | 144 / 55 / 0 / 0 | 140 / 58 / 1 / 0 |
 
@@ -70,7 +70,7 @@ The Rust version replaces the old one on a system when none of its features is o
 | Quick Entry (shortcut from anywhere) | works | works | works | works | 2 / 2 / 2 of 2 | the walk through the app (tour.js): 1 | - |
 | Several windows, split view | works | works | works | works | 5 / 5 / 5 of 5 | the walk through the app (tour.js): 2 | - |
 | Clipboard with pictures | works | works | works | works | 0 / 0 / 0 of 4 | the walk through the app (tour.js): 1 | - |
-| Files dropped on the window | works | open | open | works | - | macOS: a file pulled from another window onto the app, with its place on the disk: 1 | Windows: a file pulled from another window onto the app, with its place on the disk; Linux: a file pulled from another window onto the app, with its place on the disk: 1 of 1 failed |
+| Files dropped on the window | works | open | works | works | - | macOS: a file pulled from another window onto the app, with its place on the disk: 1; Linux: a file pulled from another window onto the app, with its place on the disk: 2 | Windows: a file pulled from another window onto the app, with its place on the disk |
 | Notifications, with a click that opens the chat | open | works | works | works | 3 / 3 / 3 of 3 | the walk through the app (tour.js): 1; Windows: a real one, clicked with the mouse (system-proof.js): 1 | macOS: a real one, clicked with the mouse (system-proof.js) |
 | Tray, menus, dock | works | works | works | works | 1 / 1 / 1 of 1 | the walk through the app (tour.js): 1 | - |
 | Links akron:// and helio:// | open | open | works | works | - | macOS, Linux: the walk through the app (tour.js): 1; Windows: entered in the system, opened by another program (system-proof.js): 1 | macOS: entered in the system, opened by another program (system-proof.js); Windows: the walk through the app (tour.js) |

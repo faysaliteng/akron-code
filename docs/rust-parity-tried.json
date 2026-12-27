@@ -2361,7 +2361,14 @@
  "linux": {
   "runs": [
    {
-    "commit": "e2ea82f",
+    "commit": "836cbcf",
+    "where": "GitHub, Ubuntu 24.04",
+    "proofs": [
+     "over-old"
+    ]
+   },
+   {
+    "commit": "7075d14",
     "where": "GitHub, Ubuntu 24.04",
     "proofs": [
      "extension-proof",
@@ -2377,13 +2384,6 @@
      "tour-settings",
      "tour",
      "window-proof"
-    ]
-   },
-   {
-    "commit": "836cbcf",
-    "where": "GitHub, Ubuntu 24.04",
-    "proofs": [
-     "over-old"
     ]
    }
   ],
@@ -2449,7 +2449,7 @@
    "guest-check/start: a link in the chat opens in the pane": true,
    "guest-check/start: quits by itself": true,
    "guest-check/start: the app is there": true,
-   "install/the self-test ended with 0 after 4025 ms": true,
+   "install/the self-test ended with 0 after 4035 ms": true,
    "over-old/AkronCode-1.9.0-linux-x86_64.AppImage over 1.8.70": true,
    "over-old/the self-test ended with 0 after 5393 ms": true,
    "page-proof/answers: an answer that comes when the page does not wait for it any more harms nobody": true,
@@ -2760,7 +2760,8 @@
    "tour/Editor, files, search, language servers: how the windows of the editor lay is kept": true,
    "tour/Editor, files, search, language servers: the tests of the project are found and run": true,
    "tour/Everything else (channels in none of the lines above): every view gets an answer to what it asks": true,
-   "tour/Files dropped on the window: a file pulled from another program onto the message box comes with its place on the disk": false,
+   "tour/Files dropped on the window: a file copied in another program and pasted into the message box comes with its place on the disk": true,
+   "tour/Files dropped on the window: a file pulled from another program onto the message box comes with its place on the disk": true,
    "tour/Git, pull requests, git accounts: /add-dir and /diff typed into the chat show the change of the project": true,
    "tour/Git, pull requests, git accounts: /diff shows what changed": true,
    "tour/Git, pull requests, git accounts: a change is shown, chosen, saved and sent, and one from elsewhere comes in": true,
@@ -2828,6 +2829,8 @@
   "channels": [
    "__akron:guest",
    "akron-shell:close-window",
+   "akron-shell:drop-paths",
+   "akron-shell:key",
    "akron-shell:last-taken",
    "akron-shell:taken-over",
    "autobot:activeRuns",
