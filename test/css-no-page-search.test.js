@@ -1,7 +1,7 @@
 'use strict';
 require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
-// Measured on 26 Dec 2026 (WebKit, a chat of 2,000 messages beside the editor): two rules of the form `.app:has(.x)` made
-// WebKit go through all 78,000 elements at every letter: 40 ms instead of 8. With `>` it looks at the children only.
+// A rule of the form `.app:has(.x)` makes WebKit go through every element of the page at every letter that is typed, also of a
+// long chat beside the editor. With `>` it looks at the children only.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

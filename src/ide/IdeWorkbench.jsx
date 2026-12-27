@@ -884,7 +884,7 @@ export function IdeWorkbench({
   };
   if (editorContextRef) editorContextRef.current = buildEditorContext;
   // The chat in the dock is the app's, not the editor's: it is drawn again when the app is, not at every letter in the
-  // editor (with a chat of 2,000 messages beside it a letter took 65 ms, two thirds of that for the chat).
+  // editor, however long the chat beside it is.
   const openDiffNow = useRef(openDiffForFile);
   openDiffNow.current = openDiffForFile;
   const agentDock = useMemo(() => renderAgentDock && renderAgentDock({ onOpenFileDiff: (fp) => openDiffNow.current(fp) }), [renderAgentDock]);
