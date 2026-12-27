@@ -20,6 +20,8 @@ mod ops;
 mod order;
 mod seal;
 #[cfg(target_os = "macos")]
+mod typed;
+#[cfg(target_os = "macos")]
 mod unseen;
 
 pub fn run() {
@@ -35,6 +37,8 @@ pub fn run() {
     if host::unseen() {
         unseen::guard::start();
     }
+    #[cfg(target_os = "macos")]
+    typed::as_typed();
     let builder = tauri::Builder::default();
     // A page whose process has ended stays white; the back end writes it down and loads it again (electron/renderer-recovery.js).
     #[cfg(target_os = "macos")]
