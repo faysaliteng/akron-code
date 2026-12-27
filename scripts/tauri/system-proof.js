@@ -45,7 +45,13 @@ async function main(bin) {
         await until(() => { last = hands.banner(title, ['AXPress', 'press']); return last.did; }, 15000, () => `the banner is not to be found: ${JSON.stringify(last)}`);
       } else {
         await until(async () => { const h = await heard(); if (h.some(([e]) => e === 'failed')) throw new Error(`the app heard ${JSON.stringify(h)}`); return h.length; }, 15000, 'Windows does not say that it was shown');
-        const at = await until(() => hands.find(title), 12000, 'no').catch(async () => { hands.notifications(); allowed = 'it lay in the list of notifications'; await sleep(1500); return until(() => hands.find(title), 25000, 'it stands neither on the screen nor in the list of notifications').catch((e) => { picture('notification'); throw new Error(`${e.message}; Windows itself: ${hands.listed('com.akronbot.app')}; the screen says ${hands.shownNames()}`); }); }); picture('notification'); hands.click(at.x, at.y);
+        let at = await until(() => hands.find(title), 12000, 'no').catch(() => null);
+        // "Do not disturb": it lies in the list. Three ways to open that one: the keys, its address, the bell.
+        for (let how = 0; how < 3 && !at; how += 1) { try { hands.notifications(how); allowed = 'it lay in the list of notifications'; } catch (e) { allowed = e.message.slice(0, 200); } await sleep(2500); picture(`notification-list-${how}`); at = await until(() => hands.find(title), 6000, 'no').catch(() => null); }
+        // An alarm is shown even then.
+        if (!at) { allowed = 'as an alarm'; await app.node(`const x = new electron.Notification({ title: ${JSON.stringify(title)}, toastXml: '<toast scenario="alarm" activationType="foreground"><visual><binding template="ToastGeneric"><text>${title}</text><text>made by a test</text></binding></visual><actions><action content="Open" arguments="open" activationType="foreground"/></actions></toast>' }); globalThis.__n2 = x; for (const e of ['click', 'action', 'failed']) x.on(e, (...a) => globalThis.__heard.push([e === 'action' ? 'click' : e, e === 'failed' ? String(a[1]) : ''])); x.show(); return true;`); at = await until(() => hands.find(title), 15000, 'no').catch(() => null); }
+        if (!at) { picture('notification'); throw new Error(`it stands neither on the screen nor in the open list of notifications; Windows itself: ${hands.listed('com.akronbot.app')}; the app heard ${JSON.stringify(await heard())}; the screen says ${hands.shownNames()}`); }
+        picture('notification'); hands.click(at.x, at.y);
       }
       await until(async () => (await heard()).some(([e]) => e === 'click'), 10000, 'the click did not come'); return allowed;
     });

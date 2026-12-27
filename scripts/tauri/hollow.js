@@ -28,7 +28,7 @@ function names() {
 /** The hollow ones that nothing explains: gaps.js says of the others why nothing is lost by them. */
 function unexplained(found, system = process.platform) {
   const { api } = require('../../src-tauri/sidecar/electron-shim/gaps');
-  return found.filter((l) => { const g = api[l.split(' ')[0]]; const state = g && (typeof g.state === 'object' ? g.state[system] || 'works' : g.state); return state !== 'works'; });
+  return found.filter((l) => { if (system !== 'darwin' && /^(App\.dock|Dock\.)/.test(l)) return false; /* only macOS has a dock, under Electron too */ const g = api[l.split(' ')[0]]; const state = g && (typeof g.state === 'object' ? g.state[system] || 'works' : g.state); return state !== 'works'; });
 }
 module.exports = { names, LOOK, unexplained };
 if (require.main === module) (async () => {

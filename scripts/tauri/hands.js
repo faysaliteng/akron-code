@@ -43,8 +43,9 @@ function banner(words, press = []) {
 function key(code) { alone(); if (process.platform !== 'darwin') throw new Error('macOS only'); jxa(`Application('System Events').keyCode(${Number(code)}); ''`); }
 
 /** Windows: the list of notifications (Windows key and N), where one lies that was not shown because nobody is to be disturbed. */
-function notifications() {
-  alone(); const bell = find('Notifications'); if (bell) { click(bell.x, bell.y); return; }
+function notifications(how = 0) {
+  alone(); if (how === 1) { powershell("Start-Process 'ms-actioncenter:'"); return; }
+  const bell = how ? find('Notifications') : null; if (bell) { click(bell.x, bell.y); return; }
   powershell(`Add-Type -Namespace A -Name K -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, System.UIntPtr e);'; [A.K]::keybd_event(0x5B,0,0,[UIntPtr]::Zero); [A.K]::keybd_event(0x4E,0,0,[UIntPtr]::Zero); [A.K]::keybd_event(0x4E,0,2,[UIntPtr]::Zero); [A.K]::keybd_event(0x5B,0,2,[UIntPtr]::Zero)`);
 }
 

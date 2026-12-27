@@ -57,6 +57,11 @@ struct Guest {
     loading: Cell<bool>,
     own_page: Cell<bool>,
     own_nav: Cell<Option<u64>>, // the number of the navigation to our own page
+    /// A redirect that waits for the back end's answer: the number of its navigation, until WebView2 has told its end. A load
+    /// that begins before that end is lost without a word (seen on Windows, 27 December 2026).
+    turned: Cell<Option<u64>>,
+    /// Where it leads to, once the back end has let it: the address, and whether the app had started the load.
+    then: RefCell<Option<(String, bool)>>,
     no: Cell<u64>, // the back end's number of the load
     ran: Cell<u64>, // the one that the load on its way belongs to; a newer one may have been asked for already
     failed: Cell<Option<i32>>, // why the last document did not come, by the protocol; WebView2 itself often says only "unknown"
@@ -382,7 +387,7 @@ fn finish(id: u64, main: HWND, host: HWND, ctl: ICoreWebView2Controller, a: &Val
         let g = Rc::new(Guest {
             id, partition: text(a, "partition").to_string(), main, host, ctl, view,
             placed: Cell::new(0), expect: RefCell::new(None), mine: Cell::new(None), starting: Cell::new(false), loading: Cell::new(false),
-            own_page: Cell::new(false), own_nav: Cell::new(None), late: RefCell::new(Vec::new()), ran: Cell::new(0), failed: Cell::new(None),
+            own_page: Cell::new(false), own_nav: Cell::new(None), turned: Cell::new(None), then: RefCell::new(None), late: RefCell::new(Vec::new()), ran: Cell::new(0), failed: Cell::new(None),
             no: Cell::new(0), at: RefCell::new(String::new()), inspected: Cell::new(false),
         });
         listen(&g).map_err(why)?;
@@ -688,18 +693,41 @@ unsafe fn starting(g: &Rc<Guest>, args: &ICoreWebView2NavigationStartingEventArg
         args.SetCancel(true)?;
         if web || scheme == "file" || scheme == "blob" {
             let (mine, no) = (redirect && g.mine.get() == Some(nav), g.no.get());
+            if redirect {
+                g.turned.set(Some(nav));
+                *g.then.borrow_mut() = None;
+            }
             ask(id, "go", v, move |a| {
                 crate::ops::trace(|| format!("guest {id} answer for {}: {a:?}, no was {no}, is {:?}", crate::ops::page::short(&url), guest(id).map(|g| g.no.get())));
                 // Another address from the app in the meantime counts more than where the page wanted to go.
-                if let (Some(g), Some("allow")) = (guest(id).filter(|g| g.no.get() == no), a.as_ref().and_then(Value::as_str)) {
-                    *g.expect.borrow_mut() = Some(url.clone());
-                    g.starting.set(mine);
-                    let _ = g.view.Navigate(&HSTRING::from(url));
+                let Some(g) = guest(id) else { return };
+                let good = g.no.get() == no && a.as_ref().and_then(Value::as_str) == Some("allow");
+                let ended = !redirect || g.turned.get() != Some(nav);
+                match (good, ended) {
+                    (true, true) => go_on(&g, url, mine),
+                    (true, false) => *g.then.borrow_mut() = Some((url, mine)),
+                    // Its end was told before the answer was there, and kept back for it.
+                    (false, true) if redirect && g.no.get() == no => {
+                        g.mine.set(None);
+                        tell(id, "fail", json!({ "url": url, "code": -999, "domain": "NSURLErrorDomain", "text": "", "early": true, "mine": mine, "no": g.ran.get() }));
+                        g.loading.set(false);
+                        changed(&g, "loading");
+                    }
+                    (false, false) => g.turned.set(None),
+                    (false, true) => {}
                 }
             });
         }
         Ok(())
     }
+}
+
+/// The page goes where the back end has let it go.
+fn go_on(g: &Guest, url: String, mine: bool) {
+    *g.expect.borrow_mut() = Some(url.clone());
+    g.starting.set(mine);
+    // SAFETY: a live COM object on its own thread.
+    let _ = unsafe { g.view.Navigate(&HSTRING::from(url)) };
 }
 
 unsafe fn completed(g: &Guest, args: &ICoreWebView2NavigationCompletedEventArgs) -> windows::core::Result<()> {
@@ -712,6 +740,14 @@ unsafe fn completed(g: &Guest, args: &ICoreWebView2NavigationCompletedEventArgs)
             g.own_page.set(false);
             tell(g.id, "shown", Value::Null);
             return Ok(());
+        }
+        if g.turned.get() == Some(nav) {
+            g.turned.set(None);
+            crate::ops::trace(|| format!("guest {} redirect of {nav} ended, goes on to {:?}", g.id, g.then.borrow().as_ref().map(|t| crate::ops::page::short(&t.0))));
+            if let Some((url, mine)) = g.then.take() {
+                go_on(g, url, mine);
+            }
+            return Ok(()); // without an answer yet: that one goes on by itself
         }
         let mut http = 0i32;
         if let Ok(a) = args.cast::<ICoreWebView2NavigationCompletedEventArgs2>() {

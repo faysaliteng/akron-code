@@ -259,12 +259,12 @@ module.exports = (x) => {
   }]);
 
   // The panel beside the chat (EnvPanelRows.jsx).
-  const panel = async () => {
-    if (await app.page("Boolean(document.querySelector('[data-testid=env-panel]'))")) return;
-    await app.until("document.querySelector('.conv-overview-badge') || [...document.querySelectorAll('button')].some((b) => /overview/i.test(b.title || b.getAttribute('aria-label') || ''))", { what: 'the button for the overview' });
-    await app.page("__t.click(document.querySelector('.conv-overview-badge') ? document.querySelector('.conv-overview-badge').closest('button') : [...document.querySelectorAll('button')].find((b) => /overview/i.test(b.title || b.getAttribute('aria-label') || ''))); true");
-    await app.until("(() => { const b = [...document.querySelectorAll('.overview-pop button')].find((e) => e.title === 'Environment'); if (!b) return false; __t.click(b); return true; })()", { what: 'the button for the panel' }); await app.until("document.querySelector('[data-testid=env-panel]')", { what: 'the panel beside the chat' });
-  };
+  // The small window closes when the chat it belongs to is made in the same moment: a person clicks once more.
+  const panel = () => app.until(`(() => {
+    if (document.querySelector('[data-testid=env-panel]')) return true;
+    const env = [...document.querySelectorAll('.overview-pop button')].find((b) => b.title === 'Environment'); if (env) { __t.click(env); return false; }
+    const badge = document.querySelector('.conv-overview-badge'); const b = badge ? badge.closest('button') : [...document.querySelectorAll('button')].find((e) => /overview/i.test(e.title || e.getAttribute('aria-label') || ''));
+    if (b && Date.now() - (window.__opened || 0) > 1500) { window.__opened = Date.now(); __t.click(b); } return false; })()`, { what: 'the panel beside the chat' });
   const press = (sel, words = '') => app.until(`(() => { const e = [...document.querySelectorAll(${J(sel)})].find((b) => !${J(words)} || ${words ? `/${words}/` : '/./'}.test(b.textContent)); if (!e || e.disabled) return false; __t.click(e); return true; })()`, { ms: 8000, what: `something to click: ${sel} ${words}` });
   F('Memory, notebooks, documents, notepads',
     ['the panel beside the chat: the instructions open, are written and saved', async () => {

@@ -147,7 +147,10 @@
  "Connectors and plugins: packs for a repository": "FFTF Unknown featured pack: none",
  "Connectors and plugins: the list of servers is read anew": "T",
  "Connectors and plugins: updates of plugins": "T",
- "Environments (SSH, containers, WSL, machines): a computer far away is looked at": "TFF No ssh-agent found (SSH_AUTH_SOCK is not",
+ "Environments (SSH, containers, WSL, machines): a computer far away is looked at": {
+  "all": "TFF No ssh-agent found (SSH_AUTH_SOCK is not",
+  "win32": "TFF connect ECONNREFUSED 127.0.0.1:1"
+ },
  "Environments (SSH, containers, WSL, machines): a computer that runs Akron Code": "sssss",
  "Environments (SSH, containers, WSL, machines): a container": "FF No .devcontainer/devcontainer.json or .d",
  "Environments (SSH, containers, WSL, machines): a machine in a window": "FF No Akron Desktop guest agent on 127.0.0.",
@@ -157,7 +160,10 @@
  "SwoopDive with its button, bar and pointer: what it may is asked, given and taken back": "ssss",
  "SwoopDive with its button, bar and pointer: a job is recorded": "T",
  "SwoopDive with its button, bar and pointer: the way of old": "F Unknown Computer Use channel: status",
- "Voice: typing, reading aloud, talking: a text is read aloud by the system, and stopped": "FT Nothing to read aloud.",
+ "Voice: typing, reading aloud, talking: a text is read aloud by the system, and stopped": {
+  "all": "FT Nothing to read aloud.",
+  "linux": "FT No speech program was found, so answers "
+ },
  "Voice: typing, reading aloud, talking: a sound goes to be written down": "F",
  "Voice: typing, reading aloud, talking: a sound goes to the one that listens": "n",
  "Voice: typing, reading aloud, talking: another program that listens (ParaDev)": "oFFF Paradev API key not configured. Create a",
@@ -184,5 +190,13 @@
  "Chat with every AI (API keys, sign-ins, own servers, free router): the AI asks, and is answered": "Ts",
  "Chat with every AI (API keys, sign-ins, own servers, free router): a file goes back to what it was before the AI changed it": "s#Ts",
  "Chat with every AI (API keys, sign-ins, own servers, free router): an error of the page reaches the back end's crash report": "t",
- "Artifacts, media, print: the window of a page made by the AI prints, writes PowerPoint, saves, opens a link": "TtTtFTFT channel not allowed: autobot:setSettings"
+ "Artifacts, media, print: the window of a page made by the AI prints, writes PowerPoint, saves, opens a link": "TtTtFTFT channel not allowed: autobot:setSettings",
+ "Sign-ins with subscriptions (the official programs): those of this computer are taken over": "TT",
+ "Sign-ins with subscriptions (the official programs): one that broke is mended": "T",
+ "Sign-ins that need an empty computer: the other sign-ins begin, and are given up": "FTTTTTTTF Claude is signed in through the Claude C",
+ "Sign-ins that need an empty computer: each official program is asked to sign in, and given up": "TTTTTTTT",
+ "Git, pull requests, git accounts: signing in to GitHub with a code": "FF Browser sign-in is not configured. Use a",
+ "Git, pull requests, git accounts: sign-in with the program gh": "F GitHub CLI is not installed or not signe",
+ "Environments (SSH, containers, WSL, machines): its state is kept before something risky": "F Not available — Akron Desktop doesn't ex",
+ "Chat with every AI (API keys, sign-ins, own servers, free router): Ollama": "F"
 }
