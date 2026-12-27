@@ -6,6 +6,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::ffi::{c_char, c_void};
 use std::rc::Rc;
 use std::sync::{mpsc, OnceLock};
 use std::time::Duration;
@@ -13,6 +14,7 @@ use std::time::Duration;
 use base64::Engine;
 use gtk::prelude::*;
 use gtk::{cairo, gdk, gio, glib};
+use glib::translate::{FromGlibPtrContainer, FromGlibPtrFull, ToGlibPtr};
 use javascriptcore::ValueExt;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
@@ -265,6 +267,8 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
             Ok(Value::Null)
         }),
         "cookie" => cookie(app, a),
+        "cookies" => cookies(app, a),
+        "uncookie" => uncookie(app, a),
         "clear" => clear(app, a),
         "state" => with(app, id, move |g| Ok(state_of(&g.view))),
         _ => Err(format!("not available in the Tauri build yet: guest.{name}")),
@@ -766,6 +770,94 @@ fn cookie(app: &AppHandle, a: Value) -> Result<Value, String> {
         jar.add_cookie(&mut c, gio::Cancellable::NONE, move |r| {
             let _ = tx.send(r.map_err(|e| e.message().to_string()));
         });
+        Ok(())
+    })?;
+    rx.recv_timeout(LONG).map_err(|_| "the store did not answer".to_string())??;
+    Ok(Value::Null)
+}
+
+type Listed = Box<dyn FnOnce(Result<Vec<soup::Cookie>, String>)>;
+type Finish = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut *mut glib::ffi::GError) -> *mut glib::ffi::GList;
+struct Asked {
+    finish: Finish,
+    done: Listed,
+}
+
+/// The cookies of an address, or all of them. The question for all came with WebKitGTK 2.42; it is looked for, so that the app also
+/// starts with 2.40, where it then says no.
+fn listed(jar: &CookieManager, url: &str, done: Listed) {
+    if !url.is_empty() {
+        jar.cookies(url, gio::Cancellable::NONE, move |r| done(r.map_err(|e| e.message().to_string())));
+        return;
+    }
+    extern "C" {
+        fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+    unsafe extern "C" fn answer(from: *mut c_void, res: *mut c_void, data: *mut c_void) {
+        // SAFETY: `data` is the box that was given with the question, and GIO calls back once.
+        let asked = unsafe { Box::from_raw(data.cast::<Asked>()) };
+        let mut error = std::ptr::null_mut();
+        // SAFETY: the function that belongs to the question; it gives the list away.
+        let r = unsafe {
+            let all = (asked.finish)(from, res, &mut error);
+            if error.is_null() { Ok(FromGlibPtrContainer::from_glib_full(all)) } else { Err(glib::Error::from_glib_full(error)) }
+        };
+        (asked.done)(r.map_err(|e| e.message().to_string()));
+    }
+    // SAFETY: both names have the signatures of webkit2/WebKitCookieManager.h; a null handle looks in what the program has loaded.
+    unsafe {
+        let start = dlsym(std::ptr::null_mut(), c"webkit_cookie_manager_get_all_cookies".as_ptr());
+        let finish = dlsym(std::ptr::null_mut(), c"webkit_cookie_manager_get_all_cookies_finish".as_ptr());
+        if start.is_null() || finish.is_null() {
+            done(Err("this WebKitGTK lists cookies only for an address".into()));
+            return;
+        }
+        let start: unsafe extern "C" fn(*mut c_void, *mut c_void, unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void), *mut c_void) = std::mem::transmute(start);
+        let asked = Box::new(Asked { finish: std::mem::transmute::<*mut c_void, Finish>(finish), done });
+        let jar: *mut webkit2gtk::ffi::WebKitCookieManager = jar.to_glib_none().0;
+        start(jar.cast(), std::ptr::null_mut(), answer, Box::into_raw(asked).cast());
+    }
+}
+
+fn jar_of(app: &AppHandle, a: &Value) -> Result<CookieManager, String> {
+    store(app, text(a, "partition"))?.website_data_manager().and_then(|d| d.cookie_manager()).ok_or_else(|| "no store for cookies".into())
+}
+
+/// The cookies of a store, also those that no script can read.
+fn cookies(app: &AppHandle, a: Value) -> Result<Value, String> {
+    let (tx, rx) = mpsc::channel();
+    let h = app.clone();
+    on_main(app, move || {
+        listed(&jar_of(&h, &a)?, text(&a, "url"), Box::new(move |r| {
+            let _ = tx.send(r.map(|all| all.into_iter().map(|mut c| json!({
+                "name": c.name().map(|s| s.to_string()), "value": c.value().map(|s| s.to_string()), "domain": c.domain().map(|s| s.to_string()), "path": c.path().map(|s| s.to_string()),
+                "secure": c.is_secure(), "httpOnly": c.is_http_only(), "expirationDate": c.expires().map(|d| d.to_unix()),
+                "sameSite": match c.same_site_policy() { soup::SameSitePolicy::Lax => "lax", soup::SameSitePolicy::Strict => "strict", _ => "none" },
+            })).collect::<Vec<_>>()));
+        }));
+        Ok(())
+    })?;
+    Ok(Value::Array(rx.recv_timeout(LONG).map_err(|_| "the store did not answer".to_string())??))
+}
+
+/// Takes one cookie out: the one with this name, domain and path. `url` is its own address.
+fn uncookie(app: &AppHandle, a: Value) -> Result<Value, String> {
+    let (tx, rx) = mpsc::channel();
+    let h = app.clone();
+    on_main(app, move || {
+        let jar = jar_of(&h, &a)?;
+        let from = jar.clone();
+        let url = text(&a, "url").to_string();
+        listed(&from, &url, Box::new(move |r| {
+            let is = |s: Option<glib::GString>, k: &str| s.is_some_and(|s| s.as_str() == text(&a, k));
+            match r {
+                Err(e) => drop(tx.send(Err(e))),
+                Ok(all) => match all.into_iter().find_map(|mut c| (is(c.name(), "name") && is(c.domain(), "domain") && is(c.path(), "path")).then_some(c)) {
+                    None => drop(tx.send(Ok(()))),
+                    Some(mut c) => jar.delete_cookie(&mut c, gio::Cancellable::NONE, move |r| drop(tx.send(r.map_err(|e| e.message().to_string())))),
+                },
+            }
+        }));
         Ok(())
     })?;
     rx.recv_timeout(LONG).map_err(|_| "the store did not answer".to_string())??;

@@ -42,6 +42,38 @@ function cookieFields(c) {
   if (site) f.sameSite = site;
   return f;
 }
+/** One cookie of a store as Electron gives it. */
+function cookieFound(c) {
+  const until = Number(c.expirationDate !== undefined && c.expirationDate !== null ? c.expirationDate : c.session === false ? c.expires : 0);
+  const site = { none: 'no_restriction', lax: 'lax', strict: 'strict' }[String(c.sameSite || '').toLowerCase()] || 'unspecified';
+  const out = { name: String(c.name || ''), value: String(c.value || ''), domain: String(c.domain || ''), hostOnly: !String(c.domain || '').startsWith('.'), path: String(c.path || '/'), secure: Boolean(c.secure), httpOnly: Boolean(c.httpOnly), session: !(until > 0), sameSite: site };
+  if (until > 0) out.expirationDate = until;
+  return out;
+}
+/** Whether a cookie is meant by the words of cookies.get(); without words, every one is. */
+function cookieMeant(c, f = {}) {
+  const bare = (d) => String(d || '').toLowerCase().replace(/^\./, ''); const below = (host, d) => host === d || host.endsWith(`.${d}`);
+  if (f.url) {
+    let u; try { u = new URL(String(f.url)); } catch (_) { return false; }
+    const host = u.hostname.toLowerCase(); const p = c.path.endsWith('/') ? c.path : `${c.path}/`;
+    if (c.hostOnly ? host !== bare(c.domain) : !below(host, bare(c.domain))) return false;
+    if (u.pathname !== c.path && !u.pathname.startsWith(p)) return false;
+    if (c.secure && !/^(https|wss):$/.test(u.protocol)) return false;
+  }
+  if (f.domain && !below(bare(c.domain), bare(f.domain))) return false;
+  return (!f.name || c.name === f.name) && (!f.path || c.path === f.path) && ['secure', 'session', 'httpOnly'].every((k) => typeof f[k] !== 'boolean' || c[k] === f[k]);
+}
+let stores = 0;
+/** A question to the store of a partition. WebView2 reaches one only through a page in it: without any, an empty one is made for it. */
+async function ofStore(op, a) {
+  try { return await area.call(op, a); } catch (e) {
+    const win = electron.BrowserWindow.getAllWindows().find((w) => !w.isDestroyed());
+    if (!/open the browser pane first/.test(e.message) || !win) throw e;
+    const id = 900000000 + (stores += 1); // no guest gets so far
+    await area.call('create', { id, label: win._label, partition: a.partition, agent: agent(), page: '', side: '', ready: '' });
+    try { return await area.call(op, a); } finally { area.call('destroy', { id }).catch(() => {}); }
+  }
+}
 function adopt(ses, partition) {
   if (!partition || kept.has(ses)) return ses;
   const own = { partition, file: null, request: null };
@@ -52,7 +84,9 @@ function adopt(ses, partition) {
   protocol.unhandle = (scheme) => { if (scheme === 'file') own.file = null; return unhandle(scheme); };
   ses.setPermissionRequestHandler = (fn) => { own.request = typeof fn === 'function' ? fn : null; };
   ses.setPermissionCheckHandler = (fn) => { own.check = typeof fn === 'function' ? fn : null; };
-  ses.cookies.set = (c) => area.call('cookie', { partition, url: String(c.url), header: cookieLine(c), cookie: cookieFields(c) }).then(() => undefined);
+  ses.cookies.set = (c) => ofStore('cookie', { partition, url: String(c.url), header: cookieLine(c), cookie: cookieFields(c) }).then(() => undefined);
+  ses.cookies.get = (f = {}) => ofStore('cookies', { partition, url: String((f && f.url) || '') }).then((all) => (all || []).map(cookieFound).filter((c) => cookieMeant(c, f || {})));
+  ses.cookies.remove = async (url, name) => { for (const c of await ses.cookies.get({ url: String(url), name: String(name) })) await ofStore('uncookie', { partition, url: `http${c.secure ? 's' : ''}://${c.domain.replace(/^\./, '')}${c.path}`, name: c.name, domain: c.domain, path: c.path }); };
   ses.clearStorageData = () => area.call('clear', { partition, what: 'all' }).then(() => undefined);
   ses.clearCache = () => area.call('clear', { partition, what: 'cache' }).then(() => undefined);
   return ses;

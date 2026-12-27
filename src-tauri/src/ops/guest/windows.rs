@@ -279,6 +279,15 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
             });
             Ok(())
         }),
+        "cookies" => later(app, move |tx| {
+            cdp(&one_of(text(&a, "partition"))?, "Network.getAllCookies", json!({}), move |r| drop(tx.send(r.map(|mut v| v["cookies"].take()))));
+            Ok(())
+        }),
+        "uncookie" => later(app, move |tx| {
+            let which = json!({ "name": a["name"], "domain": a["domain"], "path": a["path"] });
+            cdp(&one_of(text(&a, "partition"))?, "Network.deleteCookies", which, move |r| drop(tx.send(r.map(|_| Value::Null))));
+            Ok(())
+        }),
         "clear" => later(app, move |tx| {
             // SAFETY: on the main thread.
             unsafe {

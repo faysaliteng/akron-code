@@ -6,7 +6,9 @@ const { WebSocketServer, WebSocket } = require('ws');
 const link = require('../../electron/phone-link'); // deriveRoom, seal, open: how the two sides lock what they say
 
 async function madeUpRelay() {
-  const server = http.createServer((q, r) => { r.statusCode = 404; r.end(); }); const wss = new WebSocketServer({ noServer: true, handleProtocols: (all) => [...all][0] || false });
+  // The account server, for somebody without an account: a code can be asked for, none is right, and nothing leaves this computer.
+  const SAYS = { '/api/app/auth/start': [200, { ok: true }], '/api/app/auth/link/start': [200, { ok: true, poll_token: 'made-up', url: 'https://example.com/link', user_code: 'SIX-SIX', expires_in: 600, interval: 5 }], '/api/app/auth/link/poll': [200, { ok: false, pending: true }], '/api/app/auth/verify': [400, { ok: false, error: 'invalid_code', message: 'That code is not right.' }], '/api/app/auth/password': [401, { ok: false, error: 'invalid_login', message: 'That password is not right.' }], '/api/crash': [200, { ok: true }] };
+  const server = http.createServer((q, r) => { const [code, body] = SAYS[q.url.split('?')[0]] || [404, { ok: false, error: 'not_found' }]; q.resume(); r.writeHead(code, { 'content-type': 'application/json' }); r.end(JSON.stringify(body)); }); const wss = new WebSocketServer({ noServer: true, handleProtocols: (all) => [...all][0] || false });
   const rooms = new Map(); const seen = { auth: '', inUrl: false }; // the lasting pairing has one, every invitation another
   const count = (r) => { if (r.host) r.host.send(JSON.stringify({ t: 'peer', phones: r.phones.size })); };
   server.on('upgrade', (q, s, head) => {
