@@ -341,7 +341,14 @@
       "extraResources": [
         {
           "from": "swoopdive/native/computer-helper-linux",
-          "to": "native/computer-helper-linux"
+          "to": "native/computer-helper-linux",
+          "filter": [
+            "akron_atspi.py"
+          ]
+        },
+        {
+          "from": "build/computer-helper-linux",
+          "to": "computer-helper-linux"
         },
         {
           "from": "vendor/runtimes",

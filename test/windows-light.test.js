@@ -26,11 +26,12 @@ const AGENT_IDS = rt.DESCRIPTORS.map((d) => d.id);
 test('Windows package: only node, git and python from vendor/runtimes, plus the on-demand list (Mac and Linux too since item 80)', () => {
   const b = JSON.parse(read('package.json')).build;
   assert.ok(!b.extraResources.some((e) => e && e.from === 'vendor/runtimes'), 'not in the shared list (platform lists are added to it, never subtracted)');
-  // Each system gets its own computer-use helper (macOS: a native binary, scripts/build-computer-helper.sh; Windows and
-  // Linux: SwoopDive's scripts); apart from it the lists are the same.
-  const helperOf = { mac: 'build/computer-helper', win: 'swoopdive/native/computer-helper-win', linux: 'swoopdive/native/computer-helper-linux' };
-  const shared = (list) => list.filter((e) => !(e && Object.values(helperOf).includes(e.from)));
-  for (const plat of Object.keys(helperOf)) assert.deepStrictEqual(b[plat].extraResources.filter((e) => e && Object.values(helperOf).includes(e.from)).map((e) => e.from), [helperOf[plat]], `${plat} packs its own helper and no other`);
+  // Each system gets its own computer-use helper (macOS and Linux: a native binary, scripts/build-computer-helper*.sh;
+  // Windows: SwoopDive's scripts); apart from it the lists are the same.
+  const helperOf = { mac: 'build/computer-helper', win: 'swoopdive/native/computer-helper-win', linux: ['swoopdive/native/computer-helper-linux', 'build/computer-helper-linux'] };
+  const helpers = Object.values(helperOf).flat();
+  const shared = (list) => list.filter((e) => !(e && helpers.includes(e.from)));
+  for (const plat of Object.keys(helperOf)) assert.deepStrictEqual(b[plat].extraResources.filter((e) => e && helpers.includes(e.from)).map((e) => e.from), [].concat(helperOf[plat]), `${plat} packs its own helper and no other`);
   for (const plat of ['mac', 'linux']) {
     assert.deepStrictEqual(shared(b[plat].extraResources), shared(b.win.extraResources), plat + ' is built light like Windows (item 80)');
   }

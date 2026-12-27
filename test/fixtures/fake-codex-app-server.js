@@ -15,7 +15,7 @@ process.stdin.on('data', (c) => {
     const m = JSON.parse(line);
     if (log) fs.appendFileSync(log, JSON.stringify({ pid: process.pid, method: m.method, params: m.params }) + '\n');
     if (m.method === 'initialize') send({ id: m.id, result: { userAgent: 'fake' } });
-    else if (m.method === 'thread/start') send({ id: m.id, result: { thread: { id: `thr-${process.pid}-${++threadSeq}` }, model: m.params.model } });
+    else if (m.method === 'thread/start') send({ id: m.id, result: { thread: { id: `thr-${process.pid}-${++threadSeq}` }, model: m.params.model, sandbox: { type: 'workspaceWrite', writableRoots: ['/from-config'], networkAccess: true } } });
     else if (m.method === 'model/list') send({ id: m.id, result: { data: [{ id: 'gpt-6-luna', model: 'gpt-6-luna', displayName: 'GPT-6-Luna', hidden: false, isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }] }, { id: 'old-hidden', model: 'old-hidden', displayName: 'Old', hidden: true, isDefault: false }], nextCursor: null } });
     else if (m.method === 'thread/resume') send({ id: m.id, result: { thread: { id: m.params.threadId } } });
     else if (m.method === 'turn/start') {

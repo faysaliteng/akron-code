@@ -47,6 +47,7 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
   const [ptt, setPtt] = useState(false);
   const warmedAt = useRef(0);
   const [speak, setSpeak] = useState(false);
+  const [answersSystem, setAnswersSystem] = useState(!settings || settings.deepdiveSystemQuestions !== false); // what is saved comes with the status
   const [listenOn, setListenOn] = useState(false);
   const [steerText, setSteerText] = useState('');
   const [speaking, setSpeaking] = useState(false);
@@ -58,7 +59,7 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
   const refresh = useCallback(async () => {
     const s = await call('status');
     // The push-to-talk box mirrors the main process: it stays registered across panel mounts.
-    if (s && s.ok) { setStatus(s); setGrants(s.grants || []); setPtt(!!(s.voice && s.voice.ptt)); }
+    if (s && s.ok) { setStatus(s); setGrants(s.grants || []); setPtt(!!(s.voice && s.voice.ptt)); if (typeof s.answersComputer === 'boolean') setAnswersSystem(s.answersComputer); if (typeof s.speak === 'boolean') setSpeak(s.speak); }
     const m = await call('marks'); if (m && m.ok) setMarks(m.list || []);
     const k = await call('memory'); if (k && k.ok) setMemory({ facts: k.facts || [], ways: k.ways || [], off: !!k.off });
     const g = await call('sends'); if (g && g.ok) setSends(g.sends);
@@ -157,11 +158,14 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
     const r = await call('steer', { text: t });
     setEvents((l) => [...l.slice(-79), { at: Date.now(), type: 'swoopdive', kind: 'heard', text: t, action: r && r.action }]);
   };
-  const [answersSystem, setAnswersSystem] = useState(!settings || settings.deepdiveSystemQuestions !== false);
-  useEffect(() => { setAnswersSystem(!settings || settings.deepdiveSystemQuestions !== false); }, [settings && settings.deepdiveSystemQuestions]);
+  useEffect(() => { if (settings && typeof settings.deepdiveSystemQuestions === 'boolean') setAnswersSystem(settings.deepdiveSystemQuestions); }, [settings && settings.deepdiveSystemQuestions]);
   const pickAnswersSystem = async (on) => {
     setAnswersSystem(on);
     try { await window.autobot.setSettings({ deepdiveSystemQuestions: on }); } catch (e) { setAnswersSystem(!on); if (setNotice) setNotice(String((e && e.message) || e), { kind: 'warning' }); }
+  };
+  const pickSpeak = async (on) => {
+    setSpeak(on);
+    try { await window.autobot.setSettings({ deepdiveSpeak: on }); } catch (e) { setSpeak(!on); if (setNotice) setNotice(String((e && e.message) || e), { kind: 'warning' }); }
   };
   const pickBackend = async (v) => {
     try { await window.autobot.setSettings({ deepdiveLiveBackend: v }); } catch (e) { if (setNotice) setNotice(String((e && e.message) || e), { kind: 'warning' }); }
@@ -253,7 +257,7 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
         </button>
         <label className="check" title="Control+Space anywhere: press to start listening, press again to stop"><input type="checkbox" checked={ptt} onChange={togglePtt} /> Push-to-talk key (⌃Space)</label>
         <label className="check" title="Keep the microphone open while SwoopDive works: speaking pauses it at once; 'stop' ends the run, 'wait' holds it, anything else steers the next step. Transcribed on this machine; nothing is recorded." data-testid="swoopdive-listen"><input type="checkbox" checked={listenOn} onChange={(e) => setListenOn(e.target.checked)} /> {listen.state === 'hearing' ? 'Hearing you…' : listen.state === 'transcribing' ? 'Understanding…' : 'Listen while working'}</label>
-        <label className="check" title="Read SwoopDive's short replies aloud (on-device voice)."><input type="checkbox" checked={speak} onChange={(e) => setSpeak(e.target.checked)} disabled={running} /> Speak replies</label>
+        <label className="check" title="Read SwoopDive's short replies aloud (on-device voice)."><input type="checkbox" checked={speak} onChange={(e) => pickSpeak(e.target.checked)} disabled={running} /> Speak replies</label>
       </div>
       <label className="check" style={{ marginTop: 6 }} title="Permissions and password windows of the system. On: SwoopDive works there as in any other window. Off: they stay yours, SwoopDive presses nothing there and waits for your answer when it can't go on without it." data-testid="swoopdive-system-questions"><input type="checkbox" checked={answersSystem} onChange={(e) => pickAnswersSystem(e.target.checked)} /> Let SwoopDive answer what the computer itself asks</label>
       {running && (

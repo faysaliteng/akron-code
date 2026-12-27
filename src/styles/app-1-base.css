@@ -1088,3 +1088,12 @@ body.sidebar-resizing .sidebar { transition: none; }
 
 .md .md-remote-img { display: inline-flex; align-items: center; max-width: 100%; margin: 4px 0; padding: 6px 10px; border: 1px dashed var(--border-strong); border-radius: 8px; background: transparent; color: var(--text-muted, inherit); font: inherit; font-size: 12.5px; cursor: pointer; text-align: start; overflow-wrap: anywhere; }
 .md .md-remote-img:hover { border-style: solid; }
+
+/* Linux: WebKitGTK paints its own white box over a list to choose from, whatever colours it was given, and light words on it cannot
+   be read (27 Dec). So the list is drawn here: the colours of its place, or these, and an arrow. */
+:where(:root[data-os="linux"]) select { appearance: none; -webkit-appearance: none; background-color: var(--bg-000); color: var(--text-000); border: 1px solid var(--border-strong); border-radius: 8px; padding: 4px 8px; }
+:root[data-os="linux"] select:not([multiple]):not([size]) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%238a8f98' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important; background-position: right 9px center !important; background-size: 10px 6px !important; padding-inline-end: 26px !important;
+}
+[dir="rtl"][data-os="linux"] select:not([multiple]):not([size]), :root[data-os="linux"] [dir="rtl"] select:not([multiple]):not([size]) { background-position: left 9px center !important; }

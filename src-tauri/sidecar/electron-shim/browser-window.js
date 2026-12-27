@@ -84,7 +84,10 @@ class WebContents extends EventEmitter {
   focus() { this._win.focus(); }
   loadURL(u, o) { return this._win.loadURL(u, o); }
   loadFile(f, o) { return this._win.loadFile(f, o); }
-  reload() { this._win._call('reload'); }
+  reload() {
+    const w = this._win; const may = require('./leaving').ask(w, { reload: true });
+    if (may === true) w._call('reload'); else may.then((yes) => { if (yes) w._call('reload'); });
+  }
   reloadIgnoringCache() { this.reload(); }
   forcefullyCrashRenderer() { this.reload(); }
   stop() {}
@@ -182,7 +185,7 @@ class BrowserWindow extends EventEmitter {
       transparent: !!o.transparent, hasShadow: o.hasShadow !== false,
       theme: theme.shouldUseDarkColors ? 'dark' : 'light',
     };
-    this._enqueue(() => channel.host('window.create', { label: this._label, url, preload: this._preload, seed: this._preload === 'main' ? require('./seed').take() : undefined, opts }).then((st) => this._applyState(st)));
+    this._enqueue(() => channel.host('window.create', { label: this._label, url, preload: this._preload, seed: this._preload === 'main' ? require('./seed').take() : undefined, last: this._preload === 'main' ? require('./leaving').take() : undefined, opts }).then((st) => this._applyState(st)));
   }
   _enqueue(fn) {
     const p = this._q.then(fn);
@@ -230,7 +233,7 @@ class BrowserWindow extends EventEmitter {
     const wc = this.webContents;
     if (m.e === 'gone') { // the page's process has ended; only Windows gives a reason
       const why = { reason: m.reason || 'crashed', exitCode: m.code || 0 };
-      wc._loading = false;
+      wc._loading = false; this._gone = true;
       wc.emit('render-process-gone', preventable(), why);
       if (appRef) appRef.emit('render-process-gone', preventable(), wc, why);
       return;
@@ -238,7 +241,7 @@ class BrowserWindow extends EventEmitter {
     // A window that was made empty tells of its empty page when another one is on its way already: that is not the end of the load.
     if (this._wants) { if (m.u === 'about:blank') return; if (m.e !== 'started') this._wants = ''; }
     if (m.e === 'started') {
-      wc._loading = true; wc._setUrl(m.u);
+      this._gone = false; wc._loading = true; wc._setUrl(m.u);
       wc.emit('did-start-loading');
       wc.emit('did-start-navigation', { url: wc._url, isMainFrame: true, isSameDocument: false }, wc._url, false, true);
     } else {
@@ -399,7 +402,8 @@ class BrowserWindow extends EventEmitter {
     const ev = preventable();
     this.emit('close', ev);
     if (ev.defaultPrevented) return;
-    this.destroy();
+    const may = require('./leaving').ask(this); // the page may hold it back: a file that is not saved
+    if (may === true) this.destroy(); else may.then((yes) => { if (yes) this.destroy(); });
   }
   destroy() {
     if (this._destroyed) return;

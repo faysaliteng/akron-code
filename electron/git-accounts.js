@@ -432,7 +432,7 @@ async function createPullRequest(cwd, { title = '', body = '', draft = false } =
   const info = await remoteInfo(cwd);
   if (!info.origin) return { ok: false, error: 'This repository has no remote. Publish it first.' };
   const acct = loadAccounts().find((a) => a.host === info.origin.host && a.kind !== 'git');
-  if (!acct) return { ok: false, error: `Sign in to ${info.origin.host} (Settings → Git accounts) to create a pull request.` };
+  if (!acct) return { ok: false, error: `Sign in to ${info.origin.host || 'your git host'} (Settings → Git accounts) to create a pull request.` };
   const repo = repoPathOf(info.origin.url);
   if (!repo) return { ok: false, error: 'Could not read the repository from the remote URL.' };
   const branch = info.branch;

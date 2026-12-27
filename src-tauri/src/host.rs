@@ -34,9 +34,10 @@ fn has_left(label: &str) {
     LEAVING.0.lock().unwrap().retain(|l| l != label);
     LEAVING.1.notify_all();
 }
-/// Not on the main thread: that is the one which brings the word. A window that never says it holds nobody up for good.
+/// Not on the main thread: that is the one which brings the word. A window that never says it holds nobody up for good; two seconds
+/// were too few on a slow Mac (one of 80 windows was taken away).
 fn all_have_left() {
-    let (l, _) = LEAVING.1.wait_timeout_while(LEAVING.0.lock().unwrap(), std::time::Duration::from_secs(2), |l| !l.is_empty()).unwrap();
+    let (l, _) = LEAVING.1.wait_timeout_while(LEAVING.0.lock().unwrap(), std::time::Duration::from_secs(12), |l| !l.is_empty()).unwrap();
     if !l.is_empty() {
         eprintln!("[host] still not gone: {}", l.join(", "));
     }
@@ -201,12 +202,14 @@ fn page_process() -> Value {
 }
 
 /// `seed`: what the Electron version kept in the page's storage, once, at the first start (sidecar/electron-shim/seed.js).
-fn init_script(kind: &str, seed: Option<&Value>) -> String {
+/// `last`: what the pages kept in their last minutes before the app ended (sidecar/electron-shim/leaving.js).
+fn init_script(kind: &str, seed: Option<&Value>, last: Option<&Value>) -> String {
     if kind != "main" {
         return IN_PAGE_JS.to_string();
     }
     let seed = seed.filter(|v| v.is_array()).map(|v| format!("window.__AKRON_SEED={v};\n")).unwrap_or_default();
-    format!("window.__AKRON_PROCESS={};\n{}{}\n{}", page_process(), seed, IN_PAGE_JS, PRELOAD_JS)
+    let last = last.filter(|v| v.is_object()).map(|v| format!("window.__AKRON_LAST={v};\n")).unwrap_or_default();
+    format!("window.__AKRON_PROCESS={};\n{}{}{}\n{}", page_process(), seed, last, IN_PAGE_JS, PRELOAD_JS)
 }
 
 /// Maps the URL the back end gave (`app:index.html`, `akronfile:<rel>`, http(s)://…) to a WebView URL.
@@ -320,7 +323,7 @@ fn build_window(app: &AppHandle, a: &Value, features: Option<tauri::webview::New
         // which keeps the app out of the Mac App Store; it is shipped outside the store, as the Electron build is.
         .transparent(b(&o, "transparent").unwrap_or(false))
         .shadow(b(&o, "hasShadow").unwrap_or(true))
-        .initialization_script(&init_script(&preload, a.get("seed")))
+        .initialization_script(&init_script(&preload, a.get("seed"), a.get("last")))
         .on_navigation(move |u| {
             if crate::ops::page::may_open(&nav_label, u).unwrap_or_else(|| is_app_url(u)) {
                 return true;
@@ -445,7 +448,7 @@ fn on_window(w: &WebviewWindow<Wry>, f: impl FnOnce(&objc2::runtime::AnyObject) 
     w.run_on_main_thread(move || {
         if let Ok(p) = win.ns_window() {
             // SAFETY: the pointer is this window's NSWindow, `win` keeps it alive, and this is the main thread.
-            f(unsafe { &*(p as *const objc2::runtime::AnyObject) });
+            let _ = crate::ops::held(|| f(unsafe { &*(p as *const objc2::runtime::AnyObject) }));
         }
     })
     .map_err(|e| e.to_string())
@@ -507,6 +510,9 @@ fn window_call(app: &AppHandle, a: &Value) -> Result<Value, String> {
             if unseen() {
                 crate::unseen::through(w.ns_window().map_err(|e| e.to_string())?, on);
             }
+            #[cfg(target_os = "linux")]
+            crate::ops::window::pass_through(&w, on)?;
+            #[cfg(not(target_os = "linux"))]
             e(w.set_ignore_cursor_events(on))?
         }
         "setVisibleOnAllWorkspaces" => e(w.set_visible_on_all_workspaces(x.as_bool().unwrap_or(false)))?,
@@ -973,8 +979,17 @@ pub fn page_load(webview: &Webview<Wry>, payload: &tauri::webview::PageLoadPaylo
             tauri::webview::PageLoadEvent::Started => "started",
             tauri::webview::PageLoadEvent::Finished => "finished",
         };
+        crate::ops::trace(|| format!("page {} {e} {}", webview.label(), crate::ops::page::short(payload.url().as_str())));
         bridge::mark(&format!("page {} {e}", webview.label()));
-        br.send(json!({ "t": "page", "w": webview.label(), "e": e, "u": payload.url().to_string() }));
+        br.send(json!({ "t": "page", "w": webview.label(), "e": e, "u": crate::ops::page::address(webview.label(), payload.url().to_string()) }));
+    }
+}
+
+/// A page has ended to load under an address that Tauri does not take for one, so that it says nothing itself.
+#[cfg(windows)]
+pub fn page_ended(label: &str, url: &str) {
+    if let Some(br) = bridge::get() {
+        br.send(json!({ "t": "page", "w": label, "e": "finished", "u": url }));
     }
 }
 
