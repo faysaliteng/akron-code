@@ -56,7 +56,8 @@ test('the Swift helper source has the SwoopDive commands and a bumped version', 
   // Drive mode still reaches the HID tap: 1.2.0's first build had postEvent call itself (stack overflow,
   // SIGSEGV on every move / click / scroll / key; hand test 19 Dec 09:33).
   assert.match(src, /else \{ e\.post\(tap: \.cghidEventTap\) \}/);
-  assert.strictEqual((src.match(/e\.post\(tap: \.cghidEventTap\)/g) || []).length, 2, 'two HID posts: inside postEvent, and the Control key alone that hushes a screen reader');
+  assert.strictEqual((src.match(/e\.post\(tap: \.cghidEventTap\)/g) || []).length, 3, 'three HID posts: inside postEvent, the Control key alone that hushes a screen reader, and the keys for sound and music');
+  assert.match(src, /func pressMedia\(_ key: Int\) throws \{\s*if kept != nil \{ throw bad\(/, 'with one window only, sound and music stay with the person');
   assert.match(src, /secondsSinceLastEventType/);
   assert.match(src, /req\["pid"\]/);
   assert.match(src, /let MAX_SNAPSHOTS = 4/, 'only a few snapshots are held');

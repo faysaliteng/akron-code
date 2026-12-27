@@ -219,21 +219,22 @@ function loadWindowsExt() {
   try { reg = require(file); } finally { Module._load = origLoad; }
   const windows = new Set();
   const mcpCalls = [];
+  const bound = [];
   const ctx = {
     windows, artifactWindows: new Map(), extensionWindows: new Map(), windowIconProps: () => ({}), winFor: () => null,
     findMainWindow: () => null, focusMainWindow() {}, createWindow() {}, createTray() {}, store: { getSettings: () => ({}) },
     artifactcanvas: { isCanvas: (l) => l === 'slides', canvasHtml: () => '' },
     artifactstore: { keyFor: () => 'canvas-abc', get: () => null },
     artifacttypes: { faviconDataUri: () => '', documentTitle: (l, n) => n || 'Artifact', windowTitle: (l, n) => n || 'Artifact' },
-    extHost: { scan() {}, installed: () => ({ ok: true, manifest: {}, name: 'Ext' }), extensionDir: () => null, detachSink() {}, servePage: (u) => ({ ok: true, body: 'page:' + u, mime: 'text/html' }), extensions: new Map() },
-    extensionhost: { normalizeExtensionId: (x) => String(x || ''), safeExtensionPath: (p) => p, sanitizeError: (e) => String(e && e.message), registerIpc() {} },
+    extHost: { scan() {}, installed: () => ({ ok: true, manifest: {}, name: 'Ext' }), messagesOf: () => ({ hi: { message: 'Hello' } }), extensionDir: () => null, detachSink() {}, attachSink() {}, bindSender(wc, id) { bound.push([wc, id]); }, pageGone() {}, reportAgain() {}, servePage: (u) => ({ ok: true, body: 'page:' + u, mime: 'text/html' }), extensions: new Map() },
+    extensionhost: { normalizeExtensionId: (x) => String(x || ''), safeExtensionPath: (p) => p, sanitizeError: (e) => String(e && e.message), registerIpc() {}, backgroundPath: require('../electron/extensionhost').backgroundPath },
     unfurlMod: {}, compliance: {}, computeruse: {}, brandGuard: {}, broadcast() {}, pendingComputerUseRef: { waiters: new Map() },
     mcp: { servers: new Map(), callTool: async (...a) => { mcpCalls.push(a); return {}; } },
     gdrive: { status: () => { mcpCalls.push('status'); return { connected: false }; } },
     computer: {}, oneLine: String, describeConnectError: String,
   };
   const ctrl = reg(ctx);
-  return { ctrl, ctx, created, handlers, opened, boxes, setAnswer: (a) => { answer = a; }, sessions, windows, mcpCalls, BrowserWindow };
+  return { bound, ctrl, ctx, created, handlers, opened, boxes, setAnswer: (a) => { answer = a; }, sessions, windows, mcpCalls, BrowserWindow };
 }
 
 test('helio-extension is served on the extension partition, which also denies camera/mic by default', async () => {
@@ -249,6 +250,9 @@ test('helio-extension is served on the extension partition, which also denies ca
   assert.equal(granted, false, 'no camera/microphone unasked');
   const created = h.created[h.created.length - 1];
   assert.equal(created.webContents.session, ses);
+  assert.deepEqual(h.bound.map(([wc, id]) => [wc === created.webContents, id]), [[true, 'abc']], 'the page is known as a page of this extension, and of no other');
+  const told = created.opts.webPreferences.additionalArguments.find((x) => x.startsWith('--helio-descriptor='));
+  assert.deepEqual(JSON.parse(Buffer.from(told.split('=')[1], 'base64').toString()).messages, { hi: { message: 'Hello' } }, 'its words in its own language');
   // main.js uses the same handler for the default session
   assert.match(read('electron/main.js'), /protocol\.handle\('helio-extension', winExtCtrl\.serveHelioExtension\)/);
 });
