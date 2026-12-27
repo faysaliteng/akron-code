@@ -111,7 +111,7 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
     sock.write(`${JSON.stringify({ id, ...m })}\n`);
   });
   const app = {
-    pid: child.pid, root, home: base.HOME, env: e, log: () => log,
+    pid: child.pid, bin, root, home: base.HOME, env: e, log: () => log,
     page: (js, o = {}) => ask({ op: 'page', js: `${IN_PAGE};${js}`, w: o.w }, o.ms),
     node: (js, o = {}) => ask({ op: 'node', js }, o.ms),
     windows: () => ask({ op: 'windows' }),

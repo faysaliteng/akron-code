@@ -63,9 +63,9 @@ module.exports = (x) => {
 
   F('Voice: typing, reading aloud, talking',
     ['its models are listed, and sound goes to the back end as sound', async () => { const i = await fine("A.voice('info')"); const r = await call("A.voice('once', { samples: new Float32Array(16000), lang: 'en' })"); assert.ok(r.ok || r.none, `the samples did not arrive: ${J(r)}`); return J(i.models || i).slice(0, 160); }],
-    ...(show && (mac || win) ? [['a spoken sentence becomes text', async () => {
+    ...(show ? [['a spoken sentence becomes text', async () => {
       const wav = path.join(P, 'said.wav'); const words = 'My garden needs six hours of sun.';
-      if (mac) execFileSync('say', ['-o', wav, '--data-format=LEI16@16000', '-v', 'Samantha', words]); else execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono); $s.SetOutputToWaveFile('${wav}', $f); $s.Speak('${words}'); $s.Dispose()`]);
+      if (mac) execFileSync('say', ['-o', wav, '--data-format=LEI16@16000', '-v', 'Samantha', words]); else if (!win) execFileSync('flite', ['-voice', 'slt', '-t', words, '-o', wav]); else execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono); $s.SetOutputToWaveFile('${wav}', $f); $s.Speak('${words}'); $s.Dispose()`]);
       const g = await call("A.voice('get', { id: 'quick' })", { ms: 600000 }); assert.ok(g && g.ok !== false, J(g).slice(0, 300)); const b = fs.readFileSync(wav); const d = b.indexOf('data') + 8; const n = []; for (let i = d; i + 1 < b.length; i += 2) n.push(Math.round(b.readInt16LE(i) / 3.2768) / 10000);
       const r = await call(`A.voice('once', { samples: Float32Array.from(${J(n)}), lang: 'en' })`, { ms: 120000 }); assert.match(String(r.text), /garden needs six hours of sun/i, J(r)); return r.text;
     }]] : []));
@@ -260,9 +260,13 @@ module.exports = (x) => {
     const h = (await app.held()).filter((o) => /notif/i.test(o.op)); assert.ok(h.length, 'the system was not asked'); const no = (h[0].a || {}).id === undefined ? id : h[0].a.id; await op('system.tryClick', { id: no, what: 'click' }); return until(async () => { const l = await app.node('return globalThis.__heard'); return l.includes('click') && l.join(' '); }, `the click (${J(h[0]).slice(0, 200)})`, 5000);
   }]);
 
-  if (mac) F('Links akron:// and helio://', ['a link from outside opens the chat that it names', async () => {
+  // macOS tells the app that runs; elsewhere the system starts the program once more with the link, and that one hands it over.
+  if (mac || process.env.GITHUB_ACTIONS) F('Links akron:// and helio://', ['a link from outside opens the chat that it names', async () => {
     const c = { id: 'made-up-link', title: 'Lemons', createdAt: Date.now(), updatedAt: Date.now(), messages: [{ role: 'user', content: 'Where do lemons grow?' }, { role: 'assistant', content: 'Where it stays warm.' }] }; await call(`A.dbUpsertConv(${J(c)})`);
-    await app.page("window.__linked = []; window.autobot.onEvent((e) => { if (e && e.type === 'deeplink') window.__linked.push(e.url); }); true"); await op('system.tryLink', { url: 'akron://chat/made-up-link' }); return app.until("window.__linked.length && document.body.innerText.includes('Where it stays warm.') && window.__linked.join(' ')", { ms: 8000 }).catch(async (e) => { throw new Error(`${e.message}; windows: ${J(await app.node("return electron.BrowserWindow.getAllWindows().map((w) => [w.id, w.webContents.isLoading(), w.isDestroyed(), w.isVisible(), w.webContents.getURL().slice(-60), w.getTitle(), w.webContents.listenerCount('did-start-loading')])"))}`); });
+    await app.page("window.__linked = []; window.autobot.onEvent((e) => { if (e && e.type === 'deeplink') window.__linked.push(e.url); }); true"); let second = null;
+    if (mac) await op('system.tryLink', { url: 'akron://chat/made-up-link' });
+    else { const env = { ...app.env }; delete env.AKRON_DRIVE; second = require('child_process').spawn(app.bin, ['akron://chat/made-up-link'], { env, stdio: 'ignore', windowsHide: true }); const ended = new Promise((r) => { second.on('exit', (c, s) => r(s || c)); second.on('error', (e) => r(e.message)); }); const how = await Promise.race([ended, sleep(20000).then(() => 'it runs on')]); if (how !== 0) { second.kill(); throw new Error(`the second copy did not hand over and end: ${how}`); } }
+    return app.until("window.__linked.length && document.body.innerText.includes('Where it stays warm.') && window.__linked.join(' ')", { ms: 8000 }).catch(async (e) => { throw new Error(`${e.message}; windows: ${J(await app.node("return electron.BrowserWindow.getAllWindows().map((w) => [w.id, w.webContents.isLoading(), w.isDestroyed(), w.isVisible(), w.webContents.getURL().slice(-60), w.getTitle(), w.webContents.listenerCount('did-start-loading')])"))}`); });
   }]);
 
   F('Git, pull requests, git accounts', ['/add-dir and /diff typed into the chat show the change of the project', async () => { // late: the chat keeps this folder
