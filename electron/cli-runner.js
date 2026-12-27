@@ -1090,6 +1090,7 @@ function buildCliInvocation(kind, provider, prompt, systemPrompt, opts = {}) {
     } else if (pm) {
       args.push('--permission-mode', pm);
     }
+    if (!opts.remote) args.push(...require('./extra-folders').args(cwd));
     if (opts.noSessionPersistence !== false) args.push('--no-session-persistence');
     args.push(claudeDisallowedArg(), CLAUDE_CLI_ALLOW_AKRON_BRIDGE);
     return args;
@@ -1097,7 +1098,7 @@ function buildCliInvocation(kind, provider, prompt, systemPrompt, opts = {}) {
 
   if (kind === 'chatgpt' || kind === 'codex') {
     const tb = require('./tool-bridge');
-    const args = ['exec', '--json', '--skip-git-repo-check', '-C', cwd, ...tb.codexMcpArgs(undefined, undefined, [...tb.optInGroupsFor(prompt), ...(isSingleTurn || opts.leanTurn ? [] : ['plan'])], opts.convId)];
+    const args = ['exec', '--json', '--skip-git-repo-check', '-C', cwd, ...require('./extra-folders').args(cwd), ...tb.codexMcpArgs(undefined, undefined, [...tb.optInGroupsFor(prompt), ...(isSingleTurn || opts.leanTurn ? [] : ['plan'])], opts.convId)];
     if (model && !opts.omitModel) args.push('-m', model);
     const effort = !isSingleTurn && !opts.fastTurn && !opts.leanTurn && !opts.omitModel ? pickedEffort(provider, CODEX_EFFORTS) : '';
     if (effort) args.push('-c', `model_reasoning_effort=${effort}`);
@@ -1122,7 +1123,7 @@ function buildCliInvocation(kind, provider, prompt, systemPrompt, opts = {}) {
 
   if (kind === 'kimi' || kind === 'moonshot' || kind === 'kimi-code') {
     const fullPrompt = systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt;
-    const args = ['-p', fullPrompt, '--output-format', 'stream-json', '--add-dir', cwd];
+    const args = ['-p', fullPrompt, '--output-format', 'stream-json', '--add-dir', cwd, ...require('./extra-folders').args(cwd)];
     if (model && !opts.omitModel) args.push('-m', model);
     const kPerm = mapPermissionMode('kimi', opts.permissions);
     if (kPerm === 'plan') args.push('--plan');
@@ -1166,7 +1167,7 @@ function buildCliInvocation(kind, provider, prompt, systemPrompt, opts = {}) {
   const fullPrompt = systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt;
   const useAgy = binName.startsWith('agy') || binName.startsWith('antigravity') || (!binName && (kind === 'agy' || kind === 'antigravity'));
   if (useAgy) {
-    const args = ['-p', fullPrompt, '--output-format', 'stream-json', '--add-dir', cwd];
+    const args = ['-p', fullPrompt, '--output-format', 'stream-json', '--add-dir', cwd, ...require('./extra-folders').args(cwd)];
     const agyModel = model ? normalizeAgyModelSlug(model, provider && provider.reasoningLevel) : '';
     if (agyModel && !opts.omitModel) args.push('--model', agyModel);
     if (isSingleTurn || opts.fastTurn) args.push('--disable-slash-commands');
@@ -2130,7 +2131,7 @@ function warmSpecForKind(kind, binToRun, provider, { cwd, permissions, mcpConfig
 
   if ((kind === 'antigravity' || kind === 'agy' || kind === 'google') && (binBase.startsWith('agy') || binBase.startsWith('antigravity'))) {
     const agyModel = model ? normalizeAgyModelSlug(model, provider && provider.reasoningLevel) : '';
-    const args = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands', '--add-dir', cwd];
+    const args = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands', '--add-dir', cwd, ...require('./extra-folders').args(cwd)];
     if (agyModel) args.push('--model', agyModel);
     if (perm === 'bypass' || perm === 'auto') args.push('--dangerously-skip-permissions');
     else if (perm === 'plan') args.push('--mode', 'plan');
@@ -2140,7 +2141,7 @@ function warmSpecForKind(kind, binToRun, provider, { cwd, permissions, mcpConfig
   }
 
   if (kind === 'chatgpt' || kind === 'codex') {
-    const args = ['exec', '--json', '--skip-git-repo-check', '-C', cwd, ...require('./tool-bridge').codexMcpArgs()];
+    const args = ['exec', '--json', '--skip-git-repo-check', '-C', cwd, ...require('./extra-folders').args(cwd), ...require('./tool-bridge').codexMcpArgs()];
     if (model) args.push('-m', model);
     const sb = mapPermissionMode('codex', perm);
     if (sb === 'danger-full-access') args.push('--dangerously-bypass-approvals-and-sandbox');

@@ -60,6 +60,12 @@ export function RemoteControlRow({ setNotice }) {
   };
   // With a device connected, RemotePairing says how many (item 87); the line says only the link's state.
   const state = !on ? '' : st.connected ? (st.phones > 0 ? 'Connected' : 'Ready · nothing connected yet') : (st.error ? 'Reconnecting…' : 'Connecting…');
+  const approve = Boolean(st && st.approve !== false);
+  const setApprove = async () => {
+    if (busy || !api.phoneApprove) return;
+    setBusy(true);
+    try { setSt(await api.phoneApprove(!approve)); } catch (e) { if (setNotice) setNotice(`Remote Control: ${(e && e.message) || e}`); } finally { setBusy(false); }
+  };
   const signedOut = Boolean(st && st.signin && st.signin.signedIn === false);
 
   return (
@@ -69,6 +75,13 @@ export function RemoteControlRow({ setNotice }) {
         <span className="env-crow-label">Remote Control</span>
         <span className={'env-switch' + (on ? ' on' : '') + (st ? '' : ' wait')}><span /></span>
       </button>
+      {on && api.phoneApprove && (
+        <button type="button" className="env-crow env-click" onClick={setApprove} disabled={busy} role="switch" aria-checked={approve} data-testid="env-phone-approve" title="Off: the phone and the browser can still say no, but not yes">
+          <Icon name="LockShield" size={15} />
+          <span className="env-crow-label">Approve from phone</span>
+          <span className={'env-switch' + (approve ? ' on' : '')}><span /></span>
+        </button>
+      )}
       {on && (
         <div className="env-remote-card" data-testid="env-remote-link-card">
           <div className="env-remote-state" role="status">{state}</div>

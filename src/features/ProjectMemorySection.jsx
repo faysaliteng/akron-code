@@ -6,7 +6,8 @@ import { Icon } from '../components/Icon.jsx';
 
 const baseName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || p;
 
-export function ProjectMemorySection({ cwd }) {
+/** `only`: the keys of the files to show, without the heading (the panel beside the chat). */
+export function ProjectMemorySection({ cwd, only = null }) {
   const api = typeof window !== 'undefined' ? window.autobot : null;
   const usable = Boolean(api && api.projectMemoryList && cwd);
   const [data, setData] = useState(null);
@@ -36,7 +37,7 @@ export function ProjectMemorySection({ cwd }) {
       </div>
     );
   }
-  const files = (data && data.files) || [];
+  const files = ((data && data.files) || []).filter((f) => !only || only.includes(f.key));
   const kept = files.filter((f) => f.exists);
 
   const save = async (f) => {
@@ -53,13 +54,13 @@ export function ProjectMemorySection({ cwd }) {
 
   return (
     <div className="pmem" data-testid="project-memory">
-      <div className="pmem-head">
+      {!only && <div className="pmem-head">
         <Icon name="Folder" size={14} />
         <b>This project</b>
         <span className="muted pmem-root" title={data && data.root}>{baseName(data && data.root)}</span>
         <span className="pmem-grow" />
         <span className="muted pmem-count">{kept.length ? `${kept.length} of ${files.length} files kept` : 'Nothing kept yet'}</span>
-      </div>
+      </div>}
       {data && data.error && <p className="muted pmem-empty">{data.error}</p>}
       {files.map((f) => {
         const isOpen = open === f.key;

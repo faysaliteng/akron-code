@@ -251,6 +251,32 @@ module.exports = (x) => {
     put('hello.js', 'const a = 2;\n'); await send(`/add-dir ${P}`); await sleep(1200); await send('/diff'); await app.until("document.body.innerText.includes('+const a = 2;')", { ms: 15000, what: 'the change in the chat' }); git(['checkout', '--', 'hello.js']);
   }]);
 
+  // The panel beside the chat (EnvPanelRows.jsx). After /add-dir above, so that the chat has the project's folder.
+  const panel = async () => {
+    if (await app.page("Boolean(document.querySelector('[data-testid=env-panel]'))")) return;
+    await app.page("__t.click(document.querySelector('.conv-overview-badge') ? document.querySelector('.conv-overview-badge').closest('button') : [...document.querySelectorAll('button')].find((b) => /overview/i.test(b.title || b.getAttribute('aria-label') || ''))); true"); await sleep(400);
+    await app.page("__t.click([...document.querySelectorAll('.overview-pop button')].find((b) => b.title === 'Environment')); true"); await app.until("document.querySelector('[data-testid=env-panel]')", { what: 'the panel beside the chat' });
+  };
+  const press = (sel) => app.page(`__t.click(document.querySelector(${J(sel)})); true`);
+  F('Memory, notebooks, documents, notepads',
+    ['the panel beside the chat: the instructions open, are written and saved', async () => {
+      await panel(); await app.until("document.querySelector('[data-testid=env-instructions]')"); await press('[data-testid=env-instructions]'); await app.until("document.querySelector('.envpanel .pmem-file-head')"); await press('.envpanel .pmem-file-head'); await sleep(300);
+      await app.page("__t.click([...document.querySelectorAll('.envpanel .pmem-row button')].find((b) => /Start this file|Edit/.test(b.textContent))); true"); await app.until("document.querySelector('.envpanel .pmem-editor')");
+      await app.page("(() => { const b = document.querySelector('.envpanel .pmem-editor'); b.focus(); return __t.type(b, 'Count in sixes.'); })()"); await app.page("__t.click([...document.querySelectorAll('.envpanel .pmem-row button')].find((b) => b.textContent === 'Save')); true");
+      await until(() => fs.existsSync(at('AGENTS.md')) && fs.readFileSync(at('AGENTS.md'), 'utf8').includes('Count in sixes.'), 'the instructions in the project'); await press('[data-testid=env-instructions]'); await app.until("document.querySelector('[data-testid=env-instructions]').innerText.includes('AGENTS.md')"); fs.rmSync(at('AGENTS.md'));
+    }],
+    ['the panel beside the chat: a further folder is added, told to the AI and taken out', async () => {
+      const more = path.join(app.home, 'more-of-it'); fs.mkdirSync(more, { recursive: true }); await panel(); await app.answer('dialog.open', { canceled: false, filePaths: [more] });
+      try { await press('[data-testid=env-add-folder]'); await app.until("document.querySelector('[data-testid=env-extra-folder]')", { what: 'the folder in the panel' }); } finally { await app.answer('dialog.open', { canceled: true, filePaths: [] }); }
+      const n = ai.asked.length; await answers('What is in the folders?', 'The made-up AI heard'); assert.ok(ai.asked.slice(n).some((q) => J(q.messages[0]).includes('more-of-it')), 'the AI was not told of the folder');
+      await press('[data-testid=env-extra-folder] button'); await app.until("!document.querySelector('[data-testid=env-extra-folder]')"); assert.deepStrictEqual((await fine(`A.extraFolders(${p})`)).folders, []);
+    }]);
+  F('Terminals', ['the panel beside the chat shows what runs in the background, and stops it', async () => {
+    const wait = win ? 'Start-Sleep -Seconds 120' : 'sleep 120'; await panel(); await answers(`Start it: DO Bash {"command":${J(wait)},"run_in_background":true}`, 'The tool said');
+    await app.until(`(document.querySelector('[data-testid=env-background]') || { innerText: '' }).innerText.includes(${J(wait)})`, { what: 'the command in the panel' }); const jobs = () => app.node("return require('app/electron/bg.js').listJobs().filter((j) => j.status === 'running').length;"); assert.ok(await jobs() >= 1);
+    await press('[data-testid=env-background] .env-crow button'); await until(async () => (await jobs()) === 0, 'the end of the command'); await app.until("/stopped/.test(document.querySelector('[data-testid=env-background]').innerText)", { what: '"stopped" in the panel' });
+  }]);
+
   // What the views ask for when they open: each call once, with the made-up project. None of them signs in, installs,
   // opens anything or leaves this computer. Every one has to be answered, and not by an error of the code itself.
   F('Everything else (channels in none of the lines above)', ['every view gets an answer to what it asks', async () => {
