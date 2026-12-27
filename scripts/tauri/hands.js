@@ -19,6 +19,13 @@ function find(words) {
   const out = powershell(`Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; $all = [Windows.Automation.Condition]::TrueCondition; $best = $null; $size = 1e12; foreach ($w in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $all)) { if ($w.Current.ClassName -match '^(Chrome_WidgetWin|Progman|WorkerW|Tauri|ConsoleWindow|CASCADIA)') { continue } $n = @($w); try { $n += $w.FindAll('Descendants', $all) } catch {} foreach ($e in $n) { try { if (([string]$e.Current.Name).Contains('${words.replace(/'/g, "''")}')) { $r = $e.Current.BoundingRectangle; if (-not $r.IsEmpty -and $r.Width * $r.Height -gt 0 -and $r.Width * $r.Height -lt $size) { $size = $r.Width * $r.Height; $best = $r } } } catch {} } } if ($best) { '{0},{1}' -f [int]($best.X + $best.Width / 2), [int]($best.Y + $best.Height / 2) }`);
   const m = /^(-?\d+),(-?\d+)$/.exec(out); return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
 }
+/** Windows: a point at the right edge of the screen, where banners and the list of notifications stand, whose thing (or what holds
+ *  it) has these words in its name. Those windows are not among the children of the desktop, so find() does not come to them. */
+function atEdge(words) {
+  alone();
+  const out = powershell(`Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase,System.Windows.Forms; $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $up = [Windows.Automation.TreeWalker]::RawViewWalker; $hit = ''; for ($y = 40; $y -lt $s.Height - 50 -and -not $hit; $y += 24) { foreach ($x in 300, 120) { $e = $null; try { $e = [Windows.Automation.AutomationElement]::FromPoint((New-Object Windows.Point(($s.Width - $x), $y))) } catch {}; for ($k = 0; $k -lt 6 -and $e -and -not $hit; $k += 1) { try { if ($e.Current.ClassName -match '^(Tauri|Chrome_WidgetWin)') { break }; if (([string]$e.Current.Name).Contains('${words.replace(/'/g, "''")}')) { $hit = '{0},{1}' -f ($s.Width - $x), $y }; $e = $up.GetParent($e) } catch { $e = $null } } if ($hit) { break } } } $hit`, 60000);
+  const m = /^(-?\d+),(-?\d+)$/.exec(out); return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
+}
 /** Windows: the names of what the windows of the system show, for the message of a check that did not find something. */
 function shownNames() {
   alone();
@@ -55,4 +62,4 @@ function listed(id) {
   return powershell(`[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null; $n = @(); try { $n = @([Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory('${id}') | ForEach-Object { $_.Content.InnerText }) } catch { $n = @('error: ' + $_.Exception.Message) }; $s = ''; try { $s = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('${id}').Setting } catch { $s = 'error: ' + $_.Exception.Message }; 'setting ' + $s + '; ' + $n.Count + ' in the list: ' + ($n -join ' | ')`);
 }
 
-module.exports = { listed, notifications, click, find, shownNames, banner, key, powershell };
+module.exports = { listed, notifications, click, find, atEdge, shownNames, banner, key, powershell };
