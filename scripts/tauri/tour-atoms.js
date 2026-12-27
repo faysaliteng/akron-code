@@ -138,7 +138,7 @@ module.exports = (x) => {
   const heard = (want) => app.page(`(globalThis.__heard || []).filter((e) => ${want}).slice(-1)[0] || null`);
   G('Chat with every AI (API keys, sign-ins, own servers, free router)',
     ['a run is held, told more, and goes on', async () => {
-      await app.page('if (!globalThis.__heard) { globalThis.__heard = []; window.autobot.onEvent((e) => { if (globalThis.__heard.push(e) > 4000) globalThis.__heard.splice(0, 2000); }); } true'); ai.slow = 350;
+      await app.page('if (!globalThis.__heard) { globalThis.__heard = []; window.autobot.onEvent((e) => { if (globalThis.__heard.push(e) > 4000) globalThis.__heard.splice(0, 2000); }); } true'); ai.slow = 1200; // on a slow machine the answer was over before it was held
       try {
         await send('Say it slowly once more'); const run = await until(async () => ((await heard("e && e.runId && e.type !== 'done'")) || {}).runId, 'the run'); const r = J(run); const out = [];
         out.push(await call(`A.pause(${r})`)); await sleep(500); out.push(await call(`A.steerAgent(${r}, '', 'count in sixes')`), await call(`A.busyNote(${r}, 'and quickly')`), await call(`A.resume(${r}, 'go on', true)`)); return out;

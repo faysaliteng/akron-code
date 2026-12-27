@@ -512,6 +512,26 @@ unsafe fn stand_behind(c: &ICoreWebView2Controller) -> Win {
 
 /// WebView2 draws nothing for a window that is not shown, and the answer to a question for its picture never comes. For as long
 /// as `f` takes, such a window stands outside every screen.
+/// Chromium in Electron tells a page that its window is hidden or minimised (`document.visibilityState`), and then
+/// draws nothing and lets its timers rest. WebView2 does that only when it is told.
+pub fn seen(app: &AppHandle, label: &str) {
+    let _ = on_page(app, label, |p| {
+        let mut own = HWND::default();
+        let mut is = BOOL(0);
+        // SAFETY: the window of a live controller, on its own thread.
+        unsafe {
+            p.controller.ParentWindow(&mut own).map_err(e)?;
+            let top = GetAncestor(own, GA_ROOT);
+            let now = IsWindowVisible(top).as_bool() && !IsIconic(top).as_bool();
+            p.controller.IsVisible(&mut is).map_err(e)?;
+            if is.as_bool() != now {
+                p.controller.SetIsVisible(now).map_err(e)?;
+            }
+            Ok(())
+        }
+    });
+}
+
 fn drawn<T>(app: &AppHandle, label: &str, f: impl FnOnce() -> Answer<T>) -> Answer<T> {
     let was = on_page(app, label, |p| {
         let mut own = HWND::default();
@@ -521,19 +541,26 @@ fn drawn<T>(app: &AppHandle, label: &str, f: impl FnOnce() -> Answer<T>) -> Answ
         unsafe {
             p.controller.ParentWindow(&mut own).map_err(e)?;
             let top = GetAncestor(own, GA_ROOT);
-            if IsWindowVisible(top).as_bool() {
-                return Ok(None);
-            }
             p.controller.IsVisible(&mut seen).map_err(e)?;
+            if IsWindowVisible(top).as_bool() {
+                if seen.as_bool() {
+                    return Ok(None);
+                }
+                p.controller.SetIsVisible(true).map_err(e)?; // minimised: nothing to move, it only has to draw again
+                return Ok(Some(None));
+            }
             GetWindowRect(top, &mut at).map_err(e)?;
             let style = GetWindowLongPtrW(top, GWL_EXSTYLE);
             stand_behind(&p.controller).map_err(e)?;
             p.controller.SetIsVisible(true).map_err(e)?;
-            Ok(Some((top.0 as isize, style, at.left, at.top, seen.as_bool())))
+            Ok(Some(Some((top.0 as isize, style, at.left, at.top, seen.as_bool()))))
         }
     })?;
     let got = f();
-    if let Some((top, style, x, y, seen)) = was {
+    if let Some(None) = was {
+        seen(app, label);
+    }
+    if let Some(Some((top, style, x, y, seen))) = was {
         let _ = on_page(app, label, move |p| {
             // SAFETY: as above.
             unsafe {

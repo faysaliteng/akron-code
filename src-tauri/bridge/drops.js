@@ -78,8 +78,9 @@ function install(win, ask) {
     e.stopImmediatePropagation();
     const n = ++turn;
     const webview2 = win.chrome && win.chrome.webview;
-    try { if (webview2 && webview2.postMessageWithAdditionalObjects) webview2.postMessageWithAdditionalObjects({ akronFiles: n }, files); } catch { /* the shell then says that it does not know */ }
-    Promise.resolve().then(() => ask({ n, paste: type === 'paste', ...(bare ? { whole: true } : {}) })).then((list) => { if (!Array.isArray(list)) return; if (!bare) match(files, list); else if (list.length) transfer = made(win, list); }, () => {}).then(() => {
+    let why = ''; // written into the log by the back end: a file without its place must not stay a riddle
+    try { if (webview2) { if (webview2.postMessageWithAdditionalObjects) webview2.postMessageWithAdditionalObjects({ akronFiles: n }, files); else why = 'this WebView2 cannot hand over files'; } } catch (err) { why = String((err && err.message) || err); }
+    Promise.resolve().then(() => ask({ n, ...(why ? { why } : {}), paste: type === 'paste', ...(bare ? { whole: true } : {}) })).then((list) => { if (!Array.isArray(list)) return; if (!bare) match(files, list); else if (list.length) transfer = made(win, list); }, () => {}).then(() => {
       const init = { bubbles: true, cancelable: true, composed: true };
       let again;
       if (type === 'drop') {

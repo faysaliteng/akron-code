@@ -104,14 +104,21 @@ mod system {
                             // Text messages are Tauri's own; ours is an object with one number.
                             let Some(n) = serde_json::from_str::<Value>(&take_pwstr(text)).ok().and_then(|v| v.get("akronFiles")?.as_u64()) else { return Ok(()) };
                             let mut paths = vec![];
-                            if let Ok(list) = args.cast::<ICoreWebView2WebMessageReceivedEventArgs2>().and_then(|a| a.AdditionalObjects()) {
+                            let objects = args.cast::<ICoreWebView2WebMessageReceivedEventArgs2>().and_then(|a| a.AdditionalObjects());
+                            if let Err(e) = &objects {
+                                eprintln!("[system] dropped files: WebView2 gave no objects: {e}");
+                            }
+                            if let Ok(list) = objects {
                                 let mut count = 0;
                                 list.Count(&mut count)?;
                                 for i in 0..count {
                                     let mut path = PWSTR::null();
                                     paths.push(match list.GetValueAtIndex(i).and_then(|o| o.cast::<ICoreWebView2File>()).and_then(|f| f.Path(&mut path)) {
                                         Ok(()) => take_pwstr(path),
-                                        Err(_) => String::new(), // its place counts
+                                        Err(e) => {
+                                            eprintln!("[system] dropped files: number {i} has no place: {e}");
+                                            String::new() // its place counts
+                                        }
                                     });
                                 }
                             }

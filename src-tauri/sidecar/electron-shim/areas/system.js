@@ -81,7 +81,9 @@ async function whole(list) {
 }
 function droppedFiles(electron) {
   electron.ipcMain.handle('akron-shell:drop-paths', async (e, m) => {
-    const list = await area.call('dropPaths', { w: (e.sender && e.sender._win && e.sender._win._label) || '', n: Number(m && m.n) || 0, paste: Boolean(m && m.paste) });
+    if (m && m.why) console.warn(`[tauri-bridge] dropped files: ${m.why}`);
+    const list = await area.call('dropPaths', { w: (e.sender && e.sender._win && e.sender._win._label) || '', n: Number(m && m.n) || 0, paste: Boolean(m && m.paste) }).catch((err) => { console.warn(`[tauri-bridge] dropped files: ${err.message}`); throw err; });
+    if (Array.isArray(list) && !list.filter(Boolean).length) console.warn('[tauri-bridge] dropped files: the system named no place');
     return m && m.whole ? whole(list) : list;
   });
   // Windows and Linux tell the paths only to someone who listens to that window from the start.

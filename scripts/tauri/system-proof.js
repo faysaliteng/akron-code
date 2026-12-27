@@ -46,7 +46,9 @@ async function main(bin) {
           last = hands.banner('', ['Allow', 'Erlauben']); if (last.did) allowed = 'permission given in the system\'s banner'; return false;
         }, 40000, () => `macOS asks for permission and nobody can answer here: ${JSON.stringify(last)}`);
         await sleep(1200); picture('notification');
-        await until(() => { last = hands.banner(title, ['AXPress', 'press']); return last.did; }, 15000, () => `the banner is not to be found: ${JSON.stringify(last)}`);
+        // A banner goes by itself after a few seconds, and GitHub's Mac shows others at the same time (Tips, a program in the background): those are closed, and ours is shown anew until it is caught.
+        for (const other of ['Tips', 'App Background Activity']) hands.banner(other, ['Close', 'Schließen']);
+        await until(async () => { last = hands.banner(title, ['AXPress', 'press']); if (!last.did) { await app.node('globalThis.__n.show(); return true;'); await sleep(900); } return last.did; }, 45000, () => `the banner is not to be found: ${JSON.stringify(last)}`);
       } else {
         await until(async () => { const h = await heard(); if (h.some(([e]) => e === 'failed')) throw new Error(`the app heard ${JSON.stringify(h)}`); return h.length; }, 15000, 'Windows does not say that it was shown');
         const look = () => hands.find(title) || hands.atEdge(title); let at = await until(look, 12000, 'no').catch(() => null);

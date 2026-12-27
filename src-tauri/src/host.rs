@@ -472,9 +472,14 @@ fn window_call(app: &AppHandle, a: &Value) -> Result<Value, String> {
         _ => m,
     };
     match m {
-        "show" if !unseen() => e(w.show())?,
-        "show" | "showInactive" => show_inactive(&w)?,
-        "hide" => e(w.hide())?,
+        "show" | "showInactive" => {
+            if m == "show" && !unseen() { e(w.show())? } else { show_inactive(&w)? }
+            told_seen(app, w.label())
+        }
+        "hide" => {
+            e(w.hide())?;
+            told_seen(app, w.label())
+        }
         "focus" => {
             e(w.show())?;
             e(w.set_focus())?
@@ -937,6 +942,12 @@ pub fn run_host_op(app: AppHandle, msg: Value) {
     });
 }
 
+/// Windows: whether anybody can see the window is told to its page (macOS and Linux do it themselves).
+fn told_seen(_app: &AppHandle, _label: &str) {
+    #[cfg(windows)]
+    crate::ops::page::seen(_app, _label);
+}
+
 pub fn window_event(window: &Window<Wry>, event: &WindowEvent) {
     let br = match bridge::get() {
         Some(b) => b,
@@ -962,10 +973,16 @@ pub fn window_event(window: &Window<Wry>, event: &WindowEvent) {
             has_left(&label);
             br.send(json!({ "t": "win", "w": label, "e": "closed" }));
         }
-        WindowEvent::Focused(true) => send("focus", Value::Null),
+        WindowEvent::Focused(true) => {
+            told_seen(window.app_handle(), &label);
+            send("focus", Value::Null)
+        }
         WindowEvent::Focused(false) => send("blur", Value::Null),
         WindowEvent::Moved(_) => send("move", Value::Null),
-        WindowEvent::Resized(_) => send("resize", Value::Null),
+        WindowEvent::Resized(_) => {
+            told_seen(window.app_handle(), &label); // minimising and coming back are changes of the size
+            send("resize", Value::Null)
+        }
         WindowEvent::ThemeChanged(t) => {
             br.send(json!({ "t": "app", "e": "theme", "theme": if *t == Theme::Light { "light" } else { "dark" } }));
         }
