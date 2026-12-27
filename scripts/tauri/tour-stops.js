@@ -54,13 +54,13 @@ module.exports = (x) => {
 
   F('SwoopDive with its button, bar and pointer',
     ['it is there, and says what it may and what it still needs', async () => { const s = await fine("A.swoopdive('status')"); assert.ok(s.supported, 'not for this system'); const c = await fine('A.computerUseStatus()'); assert.ok(c.permissions, J(c).slice(0, 200)); return J({ enabled: s.enabled, helper: s.helper, permissions: c.permissions }).slice(0, 200); }],
-    ...(show ? [['it sees the screen of this computer', async () => { await fine("A.computerUseGrant('full', {})").catch(() => {}); const r = await call("A.swoopdive('see', {})", { ms: 60000 }); assert.ok(r && r.ok !== false && J(r).length > 60, J(r).slice(0, 300)); return J(r).slice(0, 160); }]] : []));
+    ...(show ? [['it sees the screen of this computer', async () => { await fine("A.computerUseGrant('full', {})").catch(() => {}); const r = await call("A.swoopdive('see', {})", { ms: 60000 }); assert.ok(r && r.ok === true && r.elements.length, J(r).slice(0, 400)); return `${J(r.app).slice(0, 100)}, ${r.elements.length} things`; }]] : []));
 
   F('Voice: typing, reading aloud, talking',
     ['its models are listed, and sound goes to the back end as sound', async () => { const i = await fine("A.voice('info')"); const r = await call("A.voice('once', { samples: new Float32Array(16000), lang: 'en' })"); assert.ok(r.ok || r.none, `the samples did not arrive: ${J(r)}`); return J(i.models || i).slice(0, 160); }],
-    ...(show && !process.env.AKRON_NO_MODEL ? [['a spoken sentence becomes text, and a written one becomes sound', async () => {
+    ...(show && (mac || win) ? [['a spoken sentence becomes text', async () => {
       const wav = path.join(P, 'said.wav'); const words = 'The tomatoes need six hours of sun.';
-      if (mac) execFileSync('say', ['-o', wav, '--data-format=LEI16@16000', '-v', 'Samantha', words]); else if (win) execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono); $s.SetOutputToWaveFile('${wav}', $f); $s.Speak('${words}'); $s.Dispose()`]); else return 'no speech maker here';
+      if (mac) execFileSync('say', ['-o', wav, '--data-format=LEI16@16000', '-v', 'Samantha', words]); else execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono); $s.SetOutputToWaveFile('${wav}', $f); $s.Speak('${words}'); $s.Dispose()`]);
       const g = await call("A.voice('get', { id: 'quick' })", { ms: 600000 }); assert.ok(g && g.ok !== false, J(g).slice(0, 300)); const b = fs.readFileSync(wav); const d = b.indexOf('data') + 8; const n = []; for (let i = d; i + 1 < b.length; i += 2) n.push(Math.round(b.readInt16LE(i) / 3.2768) / 10000);
       const r = await call(`A.voice('once', { samples: Float32Array.from(${J(n)}), lang: 'en' })`, { ms: 120000 }); assert.match(String(r.text), /tomatoes.*sun/i, J(r)); return r.text;
     }]] : []));
@@ -236,7 +236,31 @@ module.exports = (x) => {
 
   if (mac) F('Links akron:// and helio://', ['a link from outside opens the chat that it names', async () => {
     const c = { id: 'made-up-link', title: 'Lemons', createdAt: Date.now(), updatedAt: Date.now(), messages: [{ role: 'user', content: 'Where do lemons grow?' }, { role: 'assistant', content: 'Where it stays warm.' }] }; await call(`A.dbUpsertConv(${J(c)})`);
-    await app.page("window.__linked = []; window.autobot.onEvent((e) => { if (e && e.type === 'deeplink') window.__linked.push(e.url); }); true"); await op('system.tryLink', { url: 'akron://chat/made-up-link' }); return app.until("window.__linked.length && window.__linked.join(' ')", { ms: 8000 }).catch(async (e) => { throw new Error(`${e.message}; windows: ${J(await app.node("return electron.BrowserWindow.getAllWindows().map((w) => [w.id, w.webContents.isLoading(), w.isDestroyed(), w.isVisible(), w.webContents.getURL().slice(-60), w.getTitle(), w.webContents.listenerCount('did-start-loading')])"))}`); });
+    await app.page("window.__linked = []; window.autobot.onEvent((e) => { if (e && e.type === 'deeplink') window.__linked.push(e.url); }); true"); await op('system.tryLink', { url: 'akron://chat/made-up-link' }); return app.until("window.__linked.length && document.body.innerText.includes('Where it stays warm.') && window.__linked.join(' ')", { ms: 8000 }).catch(async (e) => { throw new Error(`${e.message}; windows: ${J(await app.node("return electron.BrowserWindow.getAllWindows().map((w) => [w.id, w.webContents.isLoading(), w.isDestroyed(), w.isVisible(), w.webContents.getURL().slice(-60), w.getTitle(), w.webContents.listenerCount('did-start-loading')])"))}`); });
+  }]);
+
+  F('Git, pull requests, git accounts', ['/add-dir and /diff typed into the chat show the change of the project', async () => { // late: the chat keeps this folder
+    put('hello.js', 'const a = 2;\n'); await send(`/add-dir ${P}`); await sleep(1200); await send('/diff'); await app.until("document.body.innerText.includes('+const a = 2;')", { ms: 15000, what: 'the change in the chat' }); git(['checkout', '--', 'hello.js']);
+  }]);
+
+  // What the views ask for when they open: each call once, with the made-up project. None of them signs in, installs,
+  // opens anything or leaves this computer. Every one has to be answered, and not by an error of the code itself.
+  F('Everything else (channels in none of the lines above)', ['every view gets an answer to what it asks', async () => {
+    const f = J(at('hello.js')); const asks = `autoCurateStatus() orgStatus() cyberhuntStatus() pluginCategories() suggestPlugins("tests",{}) pluginStats() registryStatus() pluginAuthStatus("made-up") parts("status") cliTerminalTurns("claude",{}) cliResumeId("made-up","claude")
+      eventHookInfo() getSandbox() sandboxCheck({kind:"command",value:"ls"}) secretStatus() secretList() searchAll({query:"six",cwd:${p}}) searchFiles({query:"hello",cwd:${p}}) getMindmap(${p}) netPolicyList() claudeImportScan([]) getHooks(${p}) listCommands(${p}) listWorkspaceFiles(${p},"hel")
+      mentionGit(${p}) mentionChats("a") mentionRules(${p}) resolveCommand("made-up","",${p}) projectMemoryList(${p}) getProjectMemory(${p}) listAuditLedger(5) listCheckpoints("made-up") turnDiffs("made-up","made-up",${p}) gitDiffFiles(${p}) sessionHealth({}) allSessionsHealth([]) searchSessionIndex({query:"six"}) proactiveState() getCuratedMemory()
+      pushGetConfig() poolStatus() sessionLog("made-up") expandPath("~") inferWorkspace([${p}]) studioInspect({}) voiceStatus() projectTrustList(${p}) sideCalls("list") shellList() worktreeCheck(${p}) worktreeSleeping(${p}) specsList(${p}) jumpPorts([${p}]) sessionSearch("six") serverInfo() diff("a\\nb","a\\nc","x") resolveUrl("hello.js",${p})
+      browserListTabs() pickerRules("list",{}) brandStatus() getLegalDocs() complianceAudit(5) computerUsePermissions(false) agentsMdGet(${p}) desktopRec("list",{}) desktopSkills("list",{}) extensionList() extensionStatus() ideLspStatus({cwd:${p}}) ideFimStatus({}) ideGitFileAtIndex({cwd:${p},path:"hello.js"}) ideGitFileAtHead({cwd:${p},path:"hello.js"}) ideScmConflicts({cwd:${p}})
+      gitRepos() ideNotebookStatus({}) cloudListTasks() vmProbe({}) depsStatus() listGitPlugins() repoPacksList() projectsExisting([${p}]) marketplaces() orcaPlugins() linearStatus() bugbotStatus() bugbotServerStatus() notepadsList(${p},"") tokenBudget({messages:[]}) browserRulesCheck({url:"https://example.test/"}) doctorList() settingsDefaults() keybindingsReadVsCode({}) migrationScan({}) paradevStatus({})
+      statusPorts() askHistory({query:"six"}) freellmProviders() finishAlertSet("made-up",true) teammatesActivity("made-up",{}) cloudListSyncDevices() envGetHostToken() ideTerminalSuggest({line:"git st",cwd:${p}}) orchestratorAutoPick({}) reaStatus() writeFile({path:${J(at('made-up.txt'))},content:"six"})`.trim().split(/\s+(?=\w+\()/);
+    const bad = []; let n = 0;
+    for (const a of asks) {
+      if (!await app.page(`typeof window.autobot[${J(a.slice(0, a.indexOf('(')))}] === 'function'`)) { bad.push(`${a}: no such call`); continue; }
+      const r = await call(`A.${a}.then((v) => ({ v: v === undefined ? null : v }), (e) => ({ no: String(e && e.message || e) }))`, { ms: 40000 }).catch((e) => ({ no: `not answered: ${e.message.slice(0, 80)}` })); n += 1;
+      const said = r.no || J(r.v).slice(0, 4000); if (r.no || /is not defined|is not a function|Cannot (read|set) prop|not (yet|available) in the Tauri build|No handler registered/.test(said)) bad.push(`${a.slice(0, 50)}: ${(r.no || said).slice(0, 160)}`);
+      if (process.env.AKRON_LOOK) console.log(`     ${a.slice(0, 44)} ${said.slice(0, 150)}`);
+    }
+    void f; assert.deepStrictEqual(bad, []); return `${n} calls`;
   }]);
 
   F('Crash reports and stall watch',
@@ -248,10 +272,6 @@ module.exports = (x) => {
       try { app.page('(() => { const e = Date.now() + 75000; while (Date.now() < e); })()', { ms: 90000 }).catch(() => {}); const h = await until(async () => (await app.held()).find((o) => o.op === 'dialog.message' && /not responding/.test(J(o.a))), 'the question', 70000); await sleep(2000); await app.until(box, { ms: 90000 }); return String(h.a.message || '').slice(0, 80); } finally { await app.node('electron.BrowserWindow.getFocusedWindow = globalThis.__f; return true;'); await app.answer('dialog.message', { response: 0 }); }
     }]);
   // The last one: the stops above look for English words.
-  F('Git, pull requests, git accounts', ['/add-dir and /diff typed into the chat show the change of the project', async () => { // late: the chat keeps this folder
-    put('hello.js', 'const a = 2;\n'); await send(`/add-dir ${P}`); await sleep(1200); await send('/diff'); await app.until("document.body.innerText.includes('+const a = 2;')", { ms: 15000, what: 'the change in the chat' }); git(['checkout', '--', 'hello.js']);
-  }]);
-
   F('Languages of the window', ['another language is taken over, also one that is written from the right', async () => {
     const to = async (l) => { await app.page(`(() => { const s = JSON.parse(localStorage.getItem('autobot:settings') || '{}'); s.locale = ${J(l)}; localStorage.setItem('autobot:settings', JSON.stringify(s)); setTimeout(() => location.reload(), 50); return true; })()`); await sleep(1500); await app.until("document.querySelector('.inputbar textarea, textarea')", { ms: 30000 }); await sleep(500); };
     const look = () => app.page("(() => { const r = document.querySelector('[dir]'); return { dir: r && r.getAttribute('dir'), text: document.body.innerText.slice(0, 400) }; })()"); const en = await look();
