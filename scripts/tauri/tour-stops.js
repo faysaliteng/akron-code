@@ -236,7 +236,7 @@ module.exports = (x) => {
 
   if (mac) F('Links akron:// and helio://', ['a link from outside opens the chat that it names', async () => {
     const c = { id: 'made-up-link', title: 'Lemons', createdAt: Date.now(), updatedAt: Date.now(), messages: [{ role: 'user', content: 'Where do lemons grow?' }, { role: 'assistant', content: 'Where it stays warm.' }] }; await call(`A.dbUpsertConv(${J(c)})`);
-    await app.page("window.__linked = []; window.autobot.onEvent((e) => { if (e && e.type === 'deeplink') window.__linked.push(e.url); }); true"); await op('system.tryLink', { url: 'akron://chat/made-up-link' }); return app.until("window.__linked.length && window.__linked.join(' ')", { ms: 8000 });
+    await app.page("window.__linked = []; window.autobot.onEvent((e) => { if (e && e.type === 'deeplink') window.__linked.push(e.url); }); true"); await op('system.tryLink', { url: 'akron://chat/made-up-link' }); return app.until("window.__linked.length && window.__linked.join(' ')", { ms: 8000 }).catch(async (e) => { throw new Error(`${e.message}; windows: ${J(await app.node("return electron.BrowserWindow.getAllWindows().map((w) => [w.id, w.webContents.isLoading(), w.isDestroyed(), w.isVisible(), w.webContents.getURL().slice(-60), w.getTitle(), w.webContents.listenerCount('did-start-loading')])"))}`); });
   }]);
 
   F('Crash reports and stall watch',
