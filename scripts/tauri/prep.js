@@ -58,6 +58,7 @@ const RUNTIMES = { node: ['node.exe', 'bin/node'], git: ['cmd/git.exe', 'bin/git
 
 /** The app and its resources as package.json "build" lists them (scripts/tauri/stage.js), then the seal over the app. */
 async function stage() {
+  console.log(`SwoopDive's helper: ${require('./helper-ready')(ROOT) || 'made where the app runs'}`);
   const { appFiles, resourceFiles, put, withoutParts } = require('./stage');
   const STAGE = path.join(ROOT, '.tauri-stage');
   const triple = targetTriple();
