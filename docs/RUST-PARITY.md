@@ -20,7 +20,7 @@ The Rust version replaces the old one on a system when none of its features is o
 |---|---|---|---|---|
 | Features | 50 | 43 / 7 / 0 / 0 | 0 / 50 / 0 / 0 | 0 / 50 / 0 / 0 |
 | Channels | 715 | 555 / 160 / 0 / 0 | 0 / 715 / 0 / 0 | 0 / 715 / 0 / 0 |
-| Electron calls and events in use | 199 | 147 / 52 / 0 / 0 | 16 / 183 / 0 / 0 | 16 / 182 / 1 / 0 |
+| Electron calls and events in use | 199 | 147 / 52 / 0 / 0 | 17 / 182 / 0 / 0 | 17 / 181 / 1 / 0 |
 
 | From the code alone | lines | macOS: works / worse / missing | Windows: works / worse / missing | Linux: works / worse / missing |
 |---|---|---|---|---|
@@ -214,7 +214,6 @@ The Rust version replaces the old one on a system when none of its features is o
 | `Session.clearStorageData` | works | open | open | ipc/ipc-features-2.js, verify-ui.js |  |
 | `Session.defaultSession` | works | open | open | extensionhost.js, ipc/ipc-self-heal.js, ipc/ipc-storage.js, main.js +1 |  |
 | `Session.extensions` | works | open | open | extensionhost.js, ide/lsp-registry.js, ipc/ipc-windows-extensions.js, linear-api.js +2 |  |
-| `Session.flushStorageData` | works | open | open | main.js | the system WebView writes by itself, sometimes too late for a program that ends: what the page kept last goes along to the next start (leaving.js) |
 | `Session.fromPartition` | works | open | open | extensionhost.js, ipc/ipc-features-2.js, ipc/ipc-windows-extensions.js, window-security.js |  |
 | `Session.loadExtension` | open | open | open | ipc/ipc-windows-extensions.js | the app shows an extension's pages itself and runs its background script in a page nobody sees; chrome.extension.getBackgroundPage answers nothing |
 | `Session.protocol` | works | open | open | cli-runner.js |  |
