@@ -40,15 +40,18 @@ const NOT = [
 // Fields of a form or a filter: they take what is put in, and are empty again at the next start.
 const FORM = [
   [/^(usage) pressed Range/, 'the range that is looked at'], [/^(skills) /, 'filters of the list'], [/^(mcp) /, 'a connector that is being entered'],
-  [/^(feedback) /, 'a message that is being written'], [/^(environments|worktrees) /, 'a computer or a branch that is being entered'], [/^(harness) (list|words) /, 'a tool that is being entered'],
+  [/^(feedback) /, 'a message that is being written'], [/^providers words Filter/, 'a filter'], [/^media words Extra setting/, 'kept with the key beside it'], [/^git words Host/, 'an account that is being entered'], [/^browser words Test URL/, 'a page that is being tried'], [/^server words Relay URL/, 'kept with its button Connect'], [/^runtimes words Git repository/, 'a program that is being added'], [/^(environments|worktrees) /, 'a computer or a branch that is being entered'], [/^(harness) (list|words) /, 'a tool that is being entered'],
   [/^(orchestrator) (choice Preset|list Model tier|words)/, 'a test run or a provider that is being entered'], [/^(security) (switch Push-to-talk|list App|list Custom rule|list Rule list|words)/, 'a task or a rule that is being entered; the key to talk works while the page is open'],
 ];
 const PAGES = ['system', 'appearance', 'notifications', 'shortcuts', 'providers', 'orchestrator', 'media', 'usage', 'memory', 'agentsmd', 'harness', 'skills', 'mcp', 'project', 'worktrees', 'environments', 'migrate', 'git', 'browser', 'server', 'voice', 'rea', 'security', 'storage', 'runtimes', 'about', 'feedback'];
-const SAVE = { git: "document.querySelector('[data-testid=linear-agent-card] .btn-mini.primary')" }; // cards that keep nothing before their own button
+// Several controls of one and the same setting: the last one that was moved counts.
+const SAME = [[/^appearance (list |number Chat Width.*)$/], [/^appearance number (Chat Font Size|UI font size)/], [/^appearance number (Code Block Font Size|Code font size)/], [/^appearance list (Line Height|UI font family)/]].map(([r]) => r);
+const same = (id, a, b) => SAME.some((r) => r.test(`${id} ${a}`) && r.test(`${id} ${b}`));
+const SAVE = { agentsmd: "[...document.querySelectorAll('.settings-modal button')].find((b) => /^Save\\b/.test(b.innerText.trim()) && !b.disabled)", git: "document.querySelector('[data-testid=linear-agent-card] .btn-mini.primary')" }; // cards that keep nothing before their own button
 
 const until = async (fn, what, ms = 15000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`not in ${ms} ms: ${what}`); await sleep(100); } };
 const click = (o) => ['switch', 'choice', 'pressed'].includes(o.kind);
-const other = (o) => (o.kind === 'list' ? o.options.find((v) => v !== o.state) : o.kind === 'number' ? (() => { const s = Number(o.step) || 1; const v = Number(o.state) || Number(o.min) || 0; const up = Number((v + s).toFixed(6)); return String(o.max !== '' && up > Number(o.max) ? Number((v - s).toFixed(6)) : up); })() : o.kind === 'time' ? (o.state === '06:06' ? '07:07' : '06:06') : o.kind === 'color' ? '#123456' : `${o.state} six`.trim());
+const other = (o) => (/Rulers/.test(o.key) ? '66' : o.kind === 'list' ? o.options.find((v) => v !== o.state) : o.kind === 'number' ? (() => { const s = Number(o.step) || 1; const v = Number(o.state) || Number(o.min) || 0; const up = Number((v + s).toFixed(6)); return String(o.max !== '' && up > Number(o.max) ? Number((v - s).toFixed(6)) : up); })() : o.kind === 'time' ? (o.state === '06:06' ? '07:07' : '06:06') : o.kind === 'color' ? '#123456' : `${o.state} six`.trim());
 
 /** What the walk does in one start of the app. */
 const hands = (app) => {
@@ -56,6 +59,7 @@ const hands = (app) => {
     await app.until("document.querySelector('[aria-label=Settings]') || document.querySelector('.settings-modal')", { ms: 30000 }); // the chat may be away: the app can also open with a terminal
     if (!await app.page("Boolean(document.querySelector('.settings-modal'))")) { await app.page("__t.click(document.querySelector('[aria-label=Settings]')); true"); await app.until("document.querySelector('.settings-modal .settings-nav-btn')", { ms: 10000 }); }
     await app.until(`(() => { const b = [...document.querySelectorAll('.settings-modal .settings-nav-btn')].find((e) => (e.getAttribute('data-section') || e.id) === ${J(id)}); if (!b) return false; __t.click(b); return true; })()`);
+    if (id === 'runtimes') await app.until("!document.querySelector('.settings-modal').innerText.includes('Reading runtime status')", { ms: 60000 });
     let n = ''; await until(async () => { await sleep(350); const l = J((await app.page(LOOK) || []).map((o) => [o.key, o.state, o.off])); const same = l === n; n = l; return same; }, `the page ${id} to stand still`, 15000);
   };
   const look = async () => (await app.page(LOOK)) || []; const at = async (key) => (await look()).find((o) => o.key === key);
@@ -94,12 +98,14 @@ async function settings(bin, { only = [], show = false } = {}) {
           if (n.state !== want) { bad[id].push(`${o.key}: put to ${J(want).slice(0, 40)}, it says ${J(n.state).slice(0, 40)}`); continue; }
           if (['switch', 'list'].includes(o.kind) && can(await h.look()) < free) { alone.push({ ...o, want, id }); await h.to(o, o.state); await until(async () => can(await h.look()) >= free, `the others to come back with ${o.key}`, 5000); continue; }
           changed[id].push({ ...o, want });
+          // Which change undoes an earlier one: another setting that contains it, or a fault.
+          const by = new Map((await h.look()).map((x) => [x.key, x.state])); for (const c of changed[id]) if (c.key !== o.key && !c.by && !['choice', 'pressed'].includes(c.kind) && by.has(c.key) && by.get(c.key) !== c.want) { if (same(id, c.key, o.key)) { c.want = by.get(c.key); continue; } c.by = o.key; c.got = by.get(c.key); }
         }
         if (SAVE[id]) { await app.page(`(() => { const b = ${SAVE[id]}; if (b) __t.click(b); return true; })()`); await sleep(1200); }
       });
       await each(async (id) => {
         await h.open(id); now[id] = new Map((await h.look()).map((o) => [o.key, o.state]));
-        for (const o of changed[id]) if (!['choice', 'pressed'].includes(o.kind) && keeps(id, o) && now[id].has(o.key) && now[id].get(o.key) !== o.want) { bad[id].push(`${o.key}: put to ${J(o.want).slice(0, 40)}, and when the page is opened again it says ${J(now[id].get(o.key)).slice(0, 40)}`); now[id].delete(o.key); }
+        for (const o of changed[id]) if (!['choice', 'pressed'].includes(o.kind) && keeps(id, o) && now[id].has(o.key) && now[id].get(o.key) !== o.want) { bad[id].push(`${o.key}: put to ${J(o.want).slice(0, 40)}, and when the page is opened again it says ${J(now[id].get(o.key)).slice(0, 40)}${o.by ? ` (since "${o.by}")` : ''}`); now[id].delete(o.key); }
       }); await sleep(1500);
     });
     await start(async (h, app) => {
