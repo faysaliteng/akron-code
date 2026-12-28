@@ -16,6 +16,7 @@ const { EventEmitter } = require('events');
 const REPO = path.join(__dirname, '..', '..');
 const [seconds, server] = [Number(process.argv[2]), process.argv[3]];
 const root = process.env.AKRON_START_ROOT;
+let asksNow = false; let lookedUp = false; // `codex login status` was started after something needed Node
 const said = (what, ...more) => fs.writeSync(1, `${JSON.stringify({ what, more })}\n`);
 
 for (const k of ['NODE_TEST_CONTEXT', 'NODE_ENV', 'AKRON_TEST']) delete process.env[k];
@@ -52,7 +53,7 @@ for (const name of ['spawn', 'execFile', 'spawnSync', 'execFileSync']) {
   cp[name] = function (file, ...a) {
     const base = path.basename(String(file));
     let at = ''; try { at = path.dirname(fs.realpathSync(String(file))); } catch (_) {}
-    if (at === path.join(root, 'clis')) said('cli', base, Array.isArray(a[0]) ? a[0] : []);
+    if (at === path.join(root, 'clis')) { said('cli', base, Array.isArray(a[0]) ? a[0] : []); if (asksNow && base === 'codex' && Array.isArray(a[0]) && a[0].join(' ') === 'login status') lookedUp = true; }
     return real.call(this, NEVER.test(base) ? path.join(root, 'none', base) : file, ...a);
   };
   const promised = real[require('util').promisify.custom];
@@ -99,7 +100,8 @@ boot().then((all) => {
     await new Promise((r) => { later(r, 1000); }); // so that what was asked for until now can be told from what is asked for next
     // The other half of the test: the same process, and now something does need a part.
     const r = await require(path.join(REPO, 'electron', 'parts.js')).need('node').catch((e) => ({ ok: false, error: String(e) }));
-    said('needed', Boolean(r.ok), r.error || '');
-    later(() => process.exit(0), 12000);
+    asksNow = true; said('needed', Boolean(r.ok), r.error || '');
+    // Over as soon as it has looked up who is signed in, or after a time that is long also for a small computer.
+    const since = Date.now(); const look = () => { if (lookedUp || Date.now() - since > 45000) later(() => process.exit(0), 500); else later(look, 250); }; look();
   }, seconds * 1000);
 }).catch((e) => { console.error(e.stack); process.exit(1); });
