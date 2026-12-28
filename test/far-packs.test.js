@@ -5,7 +5,7 @@ const assert = require('node:assert');
 
 /** A chat of `n` packs, one below the other, the watchers of the web view in the test's hand, and a clock that runs when it is told.
  *  A pack passed over has the height it was given; `late` is what the web view counts only when it lays the pack out again. */
-async function chat(n, { late = 0, view = 600 } = {}) {
+async function chat(n, { late = 0, view = 600, busy = () => false } = {}) {
   const { createFarPacks } = await import('../src/utils/farPacks.js');
   const clock = []; let watch; let size; const listeners = {}; const els = []; let top = 0;
   const heights = () => els.map((e) => e.now()); const total = () => heights().reduce((a, b) => a + b, 0); const cut = (v) => Math.max(0, Math.min(v, total() - view));
@@ -13,7 +13,7 @@ async function chat(n, { late = 0, view = 600 } = {}) {
   class Seen { constructor(f, o) { watch = f; Seen.o = o; } observe() {} unobserve(e) { els.splice(els.indexOf(e), 1); } disconnect() { Seen.ended = true; } }
   class Sized { constructor(f) { size = f; } observe() {} disconnect() {} }
   const doc = { sel: null, addEventListener: (k, f) => { listeners[k] = f; }, removeEventListener: (k) => { delete listeners[k]; }, getSelection: () => doc.sel };
-  const care = createFarPacks(box, { Seen, Sized, doc, later: (f, ms) => { const t = { f, ms }; clock.push(t); return t; }, notLater: (t) => { if (t) t.f = null; } });
+  const care = createFarPacks(box, { Seen, Sized, doc, busy, later: (f, ms) => { const t = { f, ms }; clock.push(t); return t; }, notLater: (t) => { if (t) t.f = null; } });
   const packs = Array.from({ length: n }, (_, i) => {
     const el = { style: {}, h: 1000 + i, imgs: [], laid: 0, was: '', now() { const s = this.style.contentVisibility === 'auto' ? 'auto' : ''; if (s !== this.was) { this.was = s; if (!s) this.laid++; } return s ? parseFloat(this.style.containIntrinsicBlockSize.slice(5)) : this.h && this.h + (this.laid ? late : 0); }, getBoundingClientRect() { const y = heights().slice(0, els.indexOf(this)).reduce((a, b) => a + b, 0) - box.scrollTop; const h = this.now(); return { height: h, top: y, bottom: y + h }; }, querySelectorAll() { return this.imgs; } };
     els.push(el); return { el, ...care.add(el) };
@@ -32,6 +32,9 @@ test('what the web view counts only at the second look is in the height, and the
   const c = await chat(5, { late: 50 }); c.box.scrollTop = 1e9; c.scroll([3, 4]); c.run(); assert.strictEqual(c.given(1), 'auto 1051px'); assert.strictEqual(c.box.scrollHeight - c.box.scrollTop - 600, 0, 'the end stays the end');
   const d = await chat(5, { late: 50 }); d.scroll([2, 3]); d.box.scrollTop = 2101; const y = () => d.packs[2].el.getBoundingClientRect().top; const was = y(); d.run(); assert.strictEqual(d.given(0), 'auto 1050px'); assert.strictEqual(y(), was, 'and the line in the middle stays where it was');
   assert.strictEqual(d.box.style.overflowAnchor, 'none', 'the web view does not move it a second time'); d.run(); assert.strictEqual(d.box.style.overflowAnchor, '');
+});
+test('while somebody types nothing is measured', async () => {
+  let types = true; const c = await chat(3, { busy: () => types }); c.scroll([2]); c.run(); c.run(); assert.deepStrictEqual(c.out(), []); types = false; c.run(); assert.deepStrictEqual(c.out(), [0, 1]);
 });
 test('a pack that gets more messages is measured anew', async () => {
   const c = await chat(2); c.scroll([1]); c.run(); assert.deepStrictEqual(c.out(), [0]);

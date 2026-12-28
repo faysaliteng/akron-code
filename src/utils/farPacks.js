@@ -3,6 +3,8 @@
 // The messages of a chat lie in packs (components/chat/MessagePack.jsx). A pack that is far outside of the view is passed over
 // as one block of the height it has (CSS content-visibility: auto); search, jumps and screen readers still reach what is in it.
 // Near the view a pack is an ordinary block: a menu may stand out over its edge there.
+import { typing } from './typing.js';
+
 export const PACK = 50; // messages in one
 const NEAR = '1500px 0px'; // so much of the chat above and below the view stays as it is
 const SETTLE = 400; // ms without a change before a pack is passed over
@@ -16,7 +18,7 @@ export function holdPlace(box, { later = setTimeout, notLater = clearTimeout } =
 }
 
 /** Looks after the packs in one scrolling box. `add(el)` gives { changed(), gone() } for a pack. */
-export function createFarPacks(box, { Seen = globalThis.IntersectionObserver, Sized = globalThis.ResizeObserver, later = setTimeout, notLater = clearTimeout, doc = globalThis.document } = {}) {
+export function createFarPacks(box, { Seen = globalThis.IntersectionObserver, Sized = globalThis.ResizeObserver, later = setTimeout, notLater = clearTimeout, doc = globalThis.document, busy = typing } = {}) {
   const packs = new Map(); let width = box.clientWidth; let turned = null; let picked = null; let away = !width;
   const high = (el) => el.getBoundingClientRect().height;
   const skip = (p, h) => { p.el.style.containIntrinsicBlockSize = `auto ${h}px`; p.el.style.contentVisibility = 'auto'; };
@@ -35,7 +37,7 @@ export function createFarPacks(box, { Seen = globalThis.IntersectionObserver, Si
   const pass = (p) => {
     if (!p.far || (p.out && p.sure) || isPicked(p)) return;
     const h = high(p.el); if (!h) return; // a view that is not shown has no heights
-    if (waits(p.el)) { settle(p, 2000); return; }
+    if (waits(p.el) || busy()) { settle(p, busy() ? 700 : 2000); return; }
     still(() => {
       // Measured twice: the web view of macOS counts the bar below a wide code block only when it lays the block out again (10 px each).
       skip(p, h); high(p.el); p.el.style.contentVisibility = ''; skip(p, high(p.el)); p.out = true; p.sure = true;

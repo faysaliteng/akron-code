@@ -68,7 +68,7 @@ async function startOnce(file, template, { limitMs = 600000, pictures = '' } = {
   const probe = B.parseProbeOutput(out);
   if (!probe || probe.error) return { error: (probe && probe.error) || `no answer (${code})`, scenes: (probe && probe.scenes) || {}, tail: out.slice(-3000) };
   const turn = probe.turn || {}; const scenes = probe.scenes || {};
-  scenes.firstWord = turn.firstWordAt && mock.stats.firstSentAt ? { ms: Math.round((turn.firstWordAt - mock.stats.firstSentAt) * 10) / 10 } : { error: turn.error || 'no answer was shown' };
+  scenes.firstWord = turn.firstWordAt && mock.stats.firstSentAt ? { ms: Math.round((turn.firstWordAt - mock.stats.firstSentAt) * 10) / 10, inPage: Math.round((turn.firstTokenAt - mock.stats.firstSentAt) * 10) / 10 } : { error: turn.error || 'no answer was shown' };
   return { scenes, frames: B.frameStats(turn.frameDeltas) };
 }
 

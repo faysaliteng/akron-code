@@ -1067,8 +1067,8 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
         </div>
       )}
       {MessageComponent && conv && <ArchivedHistory conv={conv} MessageComponent={MessageComponent} onRestore={onRestoreArchive} messageProps={{ convId, cwd, uiSettings, copyMessage, editMessage, deleteMessage, retryMessage, forkFromMessage, shareFromMessage, onOpenReview, onPromptAction, onOpenInIde, onOpenMediaStudio, onConfigureMediaKey }} />}
-      <KeepPlace box={chatRootRef} chat={convId} from={from} />
       {drawnMessages}
+      <KeepPlace box={chatRootRef} chat={convId} from={from} />{/* after them: their packs have grown before the place is set right */}
       {live && <div className="msg assistant">
         {(!uiSettings || uiSettings.showAvatars !== false) && <div className="avatar avatar-assistant"><Logo size={20} /></div>}
         <div className="body">
