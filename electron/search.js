@@ -32,7 +32,7 @@ async function searchFiles({ query, cwd, glob, limit = 80 }) {
   const chk = sandbox.isReadAllowed(root);
   if (chk !== true) return [];
   if (!fs.existsSync(root)) return [];
-  const readOk = sandbox.isReadAllowed;
+  const readOk = sandbox.readChecker();
   const hits = [];
   const add = (rel, line, text) => {
     const file = path.join(root, rel);

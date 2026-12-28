@@ -60,6 +60,9 @@ computer use off or forbids the model's service is final.
    moved out of the plain JSON files into the secret store (Phase 9); the store's files (`secrets.json`,
    `master.key`, …) are on the protected list no agent tool or preview may read (`electron/sandbox.js`).
 5. **Reads of key stores ask** like writes, so Automatic mode reviews them.
+6. **A folder in the policy's lists is a place, not a set of files.** `sandbox.filesystem.denyRead` and `denyWrite`
+   (settings.json, managed-settings.json) cover what lies in the folder; a hard link to one of its files that was made
+   in another folder is not covered, so a file that must stay closed under every name has to be listed itself.
 
 ## Open items
 

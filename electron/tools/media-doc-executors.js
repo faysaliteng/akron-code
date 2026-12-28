@@ -330,7 +330,7 @@ function readArgsProblem(args, execCtx) {
       const t = sandbox.credentialTargets();
       const targets = [...t.files, ...t.dirs, t.ssh].flatMap(forms).map((x) => sandbox.fold(x));
       const dirs = forms(dir).map((x) => sandbox.fold(x));
-      if (targets.some((x) => dirs.some((d) => isInsideOrSame(x, d)))) {
+      if (targets.some((x) => dirs.some((d) => isInsideOrSame(x, d))) || sandbox.holdsCredentials(dir)) {
         return `Error: source_dir ${String(args.source_dir).slice(0, 200)} holds a credential store (keys, tokens); Akron Code will not pack it.`;
       }
     } catch (_) { return 'Error: source_dir could not be checked, so it was not read.'; }

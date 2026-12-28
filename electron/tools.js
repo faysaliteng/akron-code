@@ -876,12 +876,21 @@ const executors = {
     const matches = [];
     let visits = 0;
     let truncatedWalk = false;
-    const readOk = sandbox.isReadAllowed;
+    const readOk = sandbox.readChecker();
     const pathOk = (f) => { try { return readOk(f) === true; } catch (_) { return false; } };
     const walk = (dir, depth) => {
       if (depth > GLOB_MAX_DEPTH) { truncatedWalk = true; return; }
       let entries;
       try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      const files = new Map(); // the files here that match -> may be read; asked together, at the first one
+      const matching = (name) => { const rel = path.relative(base, path.join(dir, name)).split(path.sep).join('/'); return res.some((re) => re.test(rel)); };
+      const fileOk = (name) => {
+        if (!files.size) {
+          const all = entries.filter((x) => !x.isDirectory() && matching(x.name)).map((x) => x.name);
+          try { readOk.folder(dir, all).forEach((v, i) => files.set(all[i], v === true)); } catch (_) { files.set(name, false); }
+        }
+        return files.get(name) === true;
+      };
       for (const e of entries) {
         if (++visits > GLOB_MAX_VISITS) { truncatedWalk = true; return; }
         const full = path.join(dir, e.name);
@@ -893,7 +902,7 @@ const executors = {
           if (e.name.startsWith('.') && !wantsDot) continue;
           if (!pathOk(full)) continue; // ~/.ssh, ~/.aws, denyRead folders: never descend or list inside
           walk(full, depth + 1);
-        } else if (res.some((re) => re.test(rel)) && pathOk(full)) { // isReadAllowed resolves symlinks
+        } else if (res.some((re) => re.test(rel)) && fileOk(e.name)) { // the check resolves symlinks
           matches.push({ rel, full });
         }
       }
@@ -1041,18 +1050,29 @@ const executors = {
     }
     // The root passing the read check does not make every file under it readable (round 25): a search of `~`
     // with a glob reached ~/.ssh keys and denyRead folders. Every matched file is checked like a Read.
-    const readOk = sandbox.isReadAllowed;
+    const readOk = sandbox.readChecker();
     const okCache = new Map();
-    const fileOk = (f) => {
-      if (!okCache.has(f)) { let ok = false; try { ok = readOk(path.isAbsolute(f) ? f : path.resolve(searchCwd, f)) === true; } catch (_) { ok = false; } okCache.set(f, ok); }
-      return okCache.get(f);
-    };
+    const lines = String(out || '').split(mode === 'files_with_matches' ? /[\0\n]/ : '\n');
+    if (!onlyFile) {
+      const folders = new Map(); // folder -> the files found in it, asked together
+      for (const line of lines) {
+        const i = mode === 'files_with_matches' ? line.length : line.indexOf('\0');
+        if (i < 1 || okCache.has(line.slice(0, i))) continue;
+        const f = line.slice(0, i); const full = path.isAbsolute(f) ? f : path.resolve(searchCwd, f);
+        okCache.set(f, false);
+        const dir = path.dirname(full);
+        if (!folders.has(dir)) folders.set(dir, []);
+        folders.get(dir).push([f, path.basename(full)]);
+      }
+      for (const [dir, found] of folders) try { readOk.folder(dir, found.map((x) => x[1])).forEach((v, i) => okCache.set(found[i][0], v === true)); } catch (_) {}
+    }
+    const fileOk = (f) => okCache.get(f) === true;
     let all;
     if (mode === 'files_with_matches') {
-      all = String(out || '').split(/[\0\n]/).filter(Boolean).filter((f) => onlyFile || fileOk(f));
+      all = lines.filter(Boolean).filter((f) => onlyFile || fileOk(f));
     } else {
       all = [];
-      for (const line of String(out || '').split('\n')) {
+      for (const line of lines) {
         if (!line) continue;
         const i = line.indexOf('\0');
         if (i < 0) { if (onlyFile || line === '--') all.push(line); continue; }
