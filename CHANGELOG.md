@@ -13,6 +13,7 @@ All notable changes to **Akron Code** are documented here.
 - **Files are found and searched in Rust,** also in very large projects.
 - **A smaller download for Macs with an Apple chip.** Git, Python, Node.js, the language servers and the video tools are fetched the first time something needs them. On Windows, Linux and Macs with an Intel chip they are still in the package.
 - **What it needs has changed.** Mac: macOS 13.3 or later. On an older Mac the app says so, and 1.8.70 goes on working. Windows 10 and 11: WebView2, which is there on almost every computer. Linux: WebKitGTK 4.1, for example Ubuntu 22.04 or later.
+- **On a small screen the window fits.** On a laptop at 150 %, for example, it opens no taller than the screen has room, so the message field is not below the edge.
 - **A file you changed is not lost by accident.** Akron asks before a window with unsaved files closes, loads again or the app quits.
 
 **Beside the chat**
@@ -1591,7 +1592,6 @@ Workspace view in the style of Orca (owner's request, with Orca's MIT source as 
 - In a team run on a demo project with a local Postgres: three workers got `shop_lane_0`–`2`, each dropped when its worker finished; the main database was unchanged.
 
 ### Fixed
-- On a small screen, for example a laptop at 150 %, the window opens no taller than the screen has room, so the message field is not below its edge.
 - **"In ~/my-project, fix …" now works in that folder.** Only "work in …" was understood, so a request that named its folder the everyday way ran in the chat's previous folder: a team's worktrees and lanes never started and the IDE showed another project. An existing folder inside your home folder counts (not Downloads, Desktop and the like, and never a path that is only mentioned).
 
 ## [1.7.28] - 2026-12-02
