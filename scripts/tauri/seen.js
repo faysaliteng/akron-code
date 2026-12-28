@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 
 /** The outputs that count; other *.txt files of a folder are left alone. */
-const PROOF = /^(tour|smoke|first-steps-\w+|guest-check|extension-proof|page-proof|window-proof|system-proof|install|over-old|ran(-[\w-]+)?)$/;
+const PROOF = /^(tour|tour-atoms|tour-settings|smoke|first-steps-\w+|guest-check|extension-proof|page-proof|window-proof|system-proof|calls-proof|install|over-old|self-update|ran(-[\w-]+)?)$/;
 const FILE = path.join(__dirname, '..', '..', 'docs', 'rust-parity-tried.json');
 
 /** The lines of a proof: what -> true or false. */

@@ -84,6 +84,8 @@ jobs:
           node scripts/speech-engine.js --check
       - name: Page and protected licence files
         run: npm run build
+      - name: SwoopDive's helper for macOS
+        run: bash scripts/build-computer-helper.sh
       - name: Rust version
         run: |
           node scripts/tauri/native.js
@@ -118,8 +120,8 @@ jobs:
       fail-fast: false
       matrix:
         # Linux: the oldest Ubuntu there is; a program built there also starts on newer systems, never the other way round.
-        # A branch whose name begins with rust-lin runs Linux alone.
-        include: ${{ fromJSON(startsWith(github.ref_name, 'rust-lin') && '[{"system":"linux","os":"ubuntu-22.04"}]' || '[{"system":"windows","os":"windows-2025"},{"system":"linux","os":"ubuntu-22.04"},{"system":"macos","os":"macos-latest"}]') }}
+        # A branch whose name begins with rust-lin, rust-mac or rust-win runs that system alone, without the long measurement.
+        include: ${{ fromJSON(startsWith(github.ref_name, 'rust-lin') && '[{"system":"linux","os":"ubuntu-22.04"}]' || startsWith(github.ref_name, 'rust-mac') && '[{"system":"macos","os":"macos-latest"}]' || startsWith(github.ref_name, 'rust-win') && '[{"system":"windows","os":"windows-2025"}]' || '[{"system":"windows","os":"windows-2025"},{"system":"linux","os":"ubuntu-22.04"},{"system":"macos","os":"macos-latest"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     defaults:
@@ -137,6 +139,13 @@ jobs:
         run: |
           mkdir -p test-output
           if [ "$RUNNER_OS" = Windows ]; then { echo "TEMP=$RUNNER_TEMP"; echo "TMP=$RUNNER_TEMP"; } >> "$GITHUB_ENV"; fi
+      - name: A screen as large as a person's (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
       - name: Linux packages
         id: linux_packages
         if: runner.os == 'Linux'
@@ -144,7 +153,7 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
           sudo apt-get update -q
-          sudo apt-get install -yq build-essential file patchelf libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libfuse2 xvfb openbox dbus dbus-x11 imagemagick xdg-utils libenchant-2-2 hunspell-en-us x11-utils
+          sudo apt-get install -yq build-essential file patchelf libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libfuse2 xvfb openbox dbus dbus-x11 at-spi2-core imagemagick xdg-utils xdotool xclip python3-gi gir1.2-gtk-3.0 flite libenchant-2-2 hunspell-en-us x11-utils zenity
           df -h / | tail -1
       - name: Rust
         id: rust
@@ -168,6 +177,14 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       # The back end's Rust library
+      - name: SwoopDive's helper for macOS (it sees the screen and moves the mouse)
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.npm.outcome == 'success' }}
+        timeout-minutes: 10
+        run: bash scripts/build-computer-helper.sh
+      - name: SwoopDive's helper for Linux (it sees the screen and moves the mouse)
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.npm.outcome == 'success' }}
+        timeout-minutes: 10
+        run: bash scripts/build-computer-helper-linux.sh
       - name: Native library, build and load
         id: native
         if: ${{ !cancelled() && steps.rust.outcome == 'success' && steps.npm.outcome == 'success' }}
@@ -239,6 +256,11 @@ jobs:
           echo "BIN=$bin" >> "$GITHUB_ENV"
           # What really runs in these apps is written down there (src-tauri/sidecar/ran.js), for docs/RUST-PARITY.md.
           echo "AKRON_RAN=$(node -p "require('path').resolve('test-output/ran.txt')")" >> "$GITHUB_ENV"
+      - name: The clipboard, dialogs with real keys, full screen, colors, requests (calls-proof.js)
+        id: calls_proof
+        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        timeout-minutes: 12
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/calls-proof.js "$BIN" --show --keep test-output/calls-proof 2>&1 | tee test-output/calls-proof.txt
       - name: The main things on the running test build (smoke.js)
         id: smoke
         if: ${{ !cancelled() && steps.where.outcome == 'success' }}
@@ -260,7 +282,7 @@ jobs:
           ! grep -qE '^(FAIL|Error)|Error:' test-output/first-steps.txt && [ "$(grep -cE '^[0-9]+ of [0-9]+$' test-output/first-steps.txt)" = 4 ]
       - name: Somebody with a lot of data, how long the waits are (scripts/perf/scenes.js)
         id: scenes
-        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !startsWith(github.ref_name, 'rust-lin') && !startsWith(github.ref_name, 'rust-win') && !startsWith(github.ref_name, 'rust-mac') }}
         timeout-minutes: 30
         run: |
           unset AKRON_RAN # nothing beside the app while it is measured
@@ -292,11 +314,33 @@ jobs:
         if: ${{ !cancelled() && steps.where.outcome == 'success' }}
         timeout-minutes: 30
         run: sh scripts/tauri/on-screen.sh node scripts/tauri/tour.js "$BIN" --show 2>&1 | tee test-output/tour.txt
+      - name: Every function that no other step calls, one by one (tour-atoms.js)
+        id: atoms
+        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        timeout-minutes: 20
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/tour.js "$BIN" --show --atoms 2>&1 | tee test-output/tour-atoms.txt
+      - name: Every setting changed, the app started again, and put back (tour-settings.js)
+        id: every_setting
+        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        timeout-minutes: 30
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/tour-settings.js "$BIN" --show 2>&1 | tee test-output/tour-settings.txt
       - name: Notification with its click, akron:// link, start at login (system-proof.js, macOS and Windows)
         id: system_proof
         if: ${{ !cancelled() && runner.os != 'Linux' && steps.where.outcome == 'success' }}
         timeout-minutes: 10
         run: node scripts/tauri/system-proof.js "$BIN" --show --keep test-output/system-proof 2>&1 | tee test-output/system-proof.txt
+      - name: Setup of the test build (Windows; quickly packed, only for the next step)
+        id: test_setup
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.where.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          $TAURI bundle --ci --config src-tauri/ci.conf.json --config '{"bundle":{"windows":{"nsis":{"compression":"none"}}}}' --features drive --bundles nsis
+          mkdir -p "$RUNNER_TEMP/test-setup" && mv "$OUT"/bundle/nsis/*-setup.exe "$RUNNER_TEMP/test-setup/setup.exe"
+      - name: The app starts itself anew, and puts a new version in its own place (self-update.js)
+        id: self_update
+        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        timeout-minutes: 15
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/self-update.js "$BIN" --show --setup "$RUNNER_TEMP/test-setup/setup.exe" 2>&1 | tee test-output/self-update.txt
       - name: The app's own words in that run
         if: ${{ failure() && steps.smoke.outcome == 'failure' }}
         run: node -e "try { console.log(String(require('./test-output/smoke.json').log).slice(-12000)); } catch (e) { console.log(e.message.split('\n')[0]); }"
@@ -307,6 +351,8 @@ jobs:
         if: ${{ !cancelled() && steps.test_build.outcome == 'success' }}
         timeout-minutes: 10
         run: |
+          # A program that a stopped test left running still holds its own file, and it could not be built anew.
+          if [ "$RUNNER_OS" = Windows ]; then taskkill //F //IM akron-code.exe //IM akron-node.exe || true; fi
           rm -rf "$OUT/app" "$OUT/bundle" # what the test build left there
           node scripts/tauri/prep.js --release
       - name: App, the shell

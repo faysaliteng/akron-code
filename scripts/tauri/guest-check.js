@@ -57,7 +57,7 @@ async function site() {
     const html = (s, code = 200, more = {}) => { res.writeHead(code, { 'content-type': 'text/html; charset=utf-8', ...more }); res.end(s); };
     switch (u.pathname) {
       case '/': return html(page('Page one', '<h1>Page one</h1><a id="two" href="/two">to page two</a> <a id="new" href="/two" target="_blank">new tab</a>'), 200, { 'set-cookie': 'crumb=1; Path=/; Max-Age=9999' });
-      case '/two': return html(page('Page two', '<h1>Page two</h1><a id="back" href="/">to page one</a><p style="height:1600px"></p><p id="low">at the bottom</p>', 'rgb(10,130,60)'));
+      case '/two': return html(page('Page two', '<h1>Page two</h1><a id="back" href="/">to page one</a><p style="height:1600px"></p><p id="low">at the bottom</p>', 'rgb(150,40,120)'));
       case '/away': res.writeHead(302, { location: '/two' }); return res.end();
       case '/gone': return html(page('Not here', 'Not here'), 404);
       case '/form': return html(page('A form', `<form id="f"><input name="who" id="who" placeholder="Name"><select id="pick" name="pick"><option value="a">A</option><option value="b">B</option></select><textarea id="long"></textarea><button type="button" id="go">Say hello</button></form><p id="out"></p><div id="hov" style="width:80px;height:30px">hover</div><p style="height:2000px"></p>
@@ -98,7 +98,8 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
     if (only && part !== 'start' && !only.includes(part)) return;
     const t = Date.now(); let r;
     try { r = { part, name, ok: true, note: (await fn()) || '' }; } catch (e) { r = { part, name, ok: false, note: String(e.message || e).split('\n').slice(0, 4).join(' | ') }; }
-    r.ms = Date.now() - t; results.push(r); console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${part}: ${name} (${r.ms} ms)${r.note ? ` ${r.note}` : ''}`);
+    if (!r.ok) { const l = app.log().split('\n').filter((x) => /^\[trace\]|^\[guest\]/.test(x)); r.trace = l.slice(-25); await app.page("(() => { if (document.querySelector('.settings-modal')) __t.key(document.body, 'Escape'); return true; })()").catch(() => {}); }
+    r.ms = Date.now() - t; results.push(r); console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${part}: ${name} (${r.ms} ms)${r.note ? ` ${r.note}` : ''}`); if (r.trace) console.log(r.trace.map((x) => `     ${x.slice(0, 260)}`).join('\n'));
   };
   const want = (ok, what) => { if (!ok) throw new Error(what); };
   const MARK = [255, 0, 200];
@@ -117,15 +118,18 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
     }
     if (process.platform === 'darwin') { app.shot(f); const p = png(f); const k = p.w / W; const top = p.h - H * k; return { file: f, W, H, css: (x, y) => p.at(x * k, top + y * k) }; }
     await app.page(`(() => { for (const at of ['left:0;top:0', 'right:0;bottom:0']) { const e = document.createElement('i'); e.className = '__mark'; e.style.cssText = 'position:fixed;z-index:2147483647;width:8px;height:8px;background:rgb(${MARK});' + at; document.body.append(e); } return true; })()`); await sleep(500);
-    app.shot(f); await app.page("document.querySelectorAll('.__mark').forEach((e) => e.remove()); true");
-    const p = png(f); let [l, t, r, b] = [1e9, 1e9, -1, -1]; for (let y = 0; y < p.h; y += 2) for (let x = 0; x < p.w; x += 2) if (near(p.at(x, y), MARK, 16)) { l = Math.min(l, x); t = Math.min(t, y); r = Math.max(r, x + 2); b = Math.max(b, y + 2); }
+    // On a slow machine the marks are drawn later; what else has changed by then is drawn with them.
+    let p; let l; let t; let r; let b; for (const end = Date.now() + 20000; ;) { app.shot(f); p = png(f); [l, t, r, b] = [1e9, 1e9, -1, -1]; for (let y = 0; y < p.h; y += 2) for (let x = 0; x < p.w; x += 2) if (near(p.at(x, y), MARK, 16)) { l = Math.min(l, x); t = Math.min(t, y); r = Math.max(r, x + 2); b = Math.max(b, y + 2); } if ((r - l >= 100 && b - t >= 100) || Date.now() > end) break; await sleep(500); }
+    await app.page("document.querySelectorAll('.__mark').forEach((e) => e.remove()); true");
     if (r - l < 100 || b - t < 100) throw new Error(`the page is not to be found on the screen (${f})`); const k = (r - l) / W; return { file: f, W, H, css: (x, y) => p.at(l + x * k, t + y * k) };
   };
   const TAG = "[...document.querySelectorAll('webview')].find((e) => e.offsetWidth)";
   const rect = () => app.page(`(() => { const e = ${TAG}; const r = e && e.getBoundingClientRect(); return r ? { x: r.x, y: r.y, w: r.width, h: r.height, W: innerWidth, H: innerHeight } : null; })()`);
   /** Where page colour shows in the tag's place: at 9 x 9 points, and how much outside of it. */
   const stands = async (name, color) => {
-    await sleep(500); const r = await rect(); const p = await shoot(name); let inside = 0; let outside = 0;
+    // The page may still be laying itself out on a slow computer: the picture counts when the pane stands at the same place before and after it.
+    let r; let p; for (let i = 0; i < 8; i++) { await sleep(500); r = await rect(); await sleep(150); if (JSON.stringify(await rect()) !== JSON.stringify(r)) continue; p = await shoot(name); if (JSON.stringify(await rect()) === JSON.stringify(r)) break; }
+    if (!p) throw new Error(`the pane does not come to rest: ${JSON.stringify(r)}`); let inside = 0; let outside = 0;
     for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) if (near(p.css(r.x + 3 + (i * (r.w - 6)) / 8, r.y + 3 + (j * (r.h - 6)) / 8), color)) inside++;
     for (let i = 0; i < 60; i++) for (let j = 0; j < 40; j++) { const x = ((i + 0.5) * r.W) / 60; const y = ((j + 0.5) * r.H) / 40; if ((x < r.x - 2 || x > r.x + r.w + 2 || y < r.y - 2 || y > r.y + r.h + 2) && near(p.css(x, y), color)) outside++; }
     return { inside, outside, r, p };
@@ -144,8 +148,7 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
   try {
     await step('start', 'the app is there', async () => {
       await app.until("document.querySelector('#root') && document.querySelector('#root').children.length > 0", { ms: 30000 });
-      await app.page(`localStorage.setItem('autobot:linkOpen', 'app'); localStorage.setItem('autobot:provider', ${q(q({ baseURL: ai.url, apiKey: 'none', model: 'made-up-1', routingMode: 'direct' }))}); setTimeout(() => location.reload(), 50); true`);
-      await sleep(1500);
+      await app.choose({ baseURL: ai.url, apiKey: 'none', model: 'made-up-1', routingMode: 'direct' }, { 'autobot:linkOpen': 'app' });
       if (await app.until("document.querySelector('[data-testid=first-run]')", { ms: 5000 }).catch(() => false)) {
         await app.page("__t.click(document.querySelector('[aria-label=\"Skip setup\"]') || __t.byText('Skip')); true"); await app.click('Skip', { ms: 3000 }).catch(() => {});
       }
@@ -190,7 +193,7 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
       await toggle(); await app.until(`!${key}`, { ms: 4000 }); await sleep(500);
       const p = await shoot('closed'); let n = 0; for (let i = 0; i < 60; i++) for (let j = 0; j < 40; j++) if (near(p.css(((i + 0.5) * p.W) / 60, ((j + 0.5) * p.H) / 40), BLUE, 12)) n++;
       want(n === 0, `the page still shows at ${n} points (${p.file})`); want((await guest('return w.length')) === 0, 'its guest is still there');
-      await toggle(); await title('Page one'); const e = await stands('again', BLUE); want(e.inside >= 74, `${e.inside} of 81`);
+      await toggle(); await title('Page one'); let e; for (let i = 0; i < 12; i++) { e = await stands('again', BLUE); if (e.inside >= 74) break; await sleep(500); } want(e.inside >= 74, `${e.inside} of 81, 6 seconds after its title`); // the title comes before the page is painted
     });
     await step('nav', 'address, link, back, forward, reload, title', async () => {
       await go('/two'); await title('Page two'); await button('Back'); await title('Page one'); await button('Forward'); await title('Page two');
@@ -200,7 +203,7 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
     });
     await step('nav', 'a link for a new window opens a tab, tabs switch and close', async () => {
       await go('/'); await title('Page one'); await inGuest("document.querySelector('#new').click()"); await till(async () => (await tabs()).length === 2, 'two tabs'); await title('Page two');
-      const s = await stands('second-tab', [10, 130, 60]); want(s.inside >= 74 && s.outside === 0, `${s.inside} of 81 (${s.p.file})`);
+      const s = await stands('second-tab', [150, 40, 120]); want(s.inside >= (process.platform === 'win32' ? 70 : 74) && /* this page is longer than the pane, and Windows draws a bar at its right side */ s.outside === 0, `${s.inside} of 81 (${s.p.file})`);
       await app.page("__t.click(document.querySelectorAll('.browser-tab')[0]); true"); await title('Page one'); const o = await stands('first-tab', BLUE); want(o.inside >= 74, `${o.inside} of 81 (${o.p.file})`);
       await app.page("__t.click(document.querySelectorAll('.browser-tab-close')[1]); true"); await till(async () => (await guest('return w.length')) === 1, 'one guest is left');
     });
@@ -224,7 +227,7 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
       await agent(`return b.loadURL(${q(`${web.base}/two`)})`);
       const r = await agent('const g = b.getGuest(); const a = await b.screenshot(false, g.id, g.hostWebContents); const f = await b.screenshot(true, g.id, g.hostWebContents); const c = await b.captureElementRect(g.id, { x: 0, y: 0, width: 50, height: 40 }); return [a, f, c].map((x) => ({ ok: x.ok, e: x.error, w: x.width, h: x.height, d: x.dataUrl }));');
       const pics2 = r.map((x, i) => { if (!x.ok) throw new Error(x.e); const f = path.join(tmp, `agent-${i}.png`); fs.writeFileSync(f, Buffer.from(x.d.split(',')[1], 'base64')); return png(f); });
-      const tag = await rect(); want(pics2.every((p) => near(p.at(4, 4), [10, 130, 60])), 'wrong colour'); want(pics2[1].h > pics2[0].h * 1.5 && Math.abs(pics2[0].w / pics2[0].h - tag.w / tag.h) < 0.03, pics2.map((p) => `${p.w}x${p.h}`).join(' ')); want(Math.abs(pics2[2].w / pics2[2].h - 50 / 40) < 0.05, `${pics2[2].w}x${pics2[2].h}`);
+      const tag = await rect(); want(pics2.every((p) => near(p.at(4, 4), [150, 40, 120])), 'wrong colour'); want(pics2[1].h > pics2[0].h * 1.5 && Math.abs(pics2[0].w / pics2[0].h - tag.w / tag.h) < 0.03, pics2.map((p) => `${p.w}x${p.h}`).join(' ')); want(Math.abs(pics2[2].w / pics2[2].h - 50 / 40) < 0.05, `${pics2[2].w}x${pics2[2].h}`);
       const after = await inGuest('[innerWidth, innerHeight]', '/two'); want(Math.abs(after[1] - tag.h) < 2, `the page keeps the size ${after}`); return pics2.map((p) => `${p.w}x${p.h}`).join(', ');
     });
     await step('safe', 'an outside page reaches nothing of the app', async () => {
@@ -249,7 +252,7 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
       const a = await app.page("[localStorage.getItem('of-the-guest'), document.cookie]"); const b = await inGuest("[localStorage.getItem('autobot:provider'), document.cookie]"); want(a[0] === null && b[0] === null && b[1] === 'crumb=1', q([a, b])); return q([a, b]);
     });
     await step('live', 'the live preview opens the page of a dev server, stands in its frame, changes width', async () => {
-      await app.node(`const x = electron.BrowserWindow.getAllWindows()[0]; ${process.platform === 'linux' ? 'x.setBounds({ x: 0, y: 0, width: 1590, height: 900 })' : 'x.setSize(1900, 900)'}; return true`); await app.click('IDE', { in: '.ws-mode-btn', ms: 5000 }); await app.until("document.querySelector('[data-testid=ide-live-preview-btn]')", { ms: 30000 }); await app.page("__t.click(document.querySelector('[data-testid=ide-live-preview-btn]')); true");
+      await app.node(`const x = electron.BrowserWindow.getAllWindows()[0]; ${process.platform === 'linux' ? 'x.setBounds({ x: 0, y: 0, width: 1590, height: 900 })' : process.platform === 'win32' ? 'x.setBounds({ x: 0, y: 0, width: 1900, height: 900 })' : 'x.setSize(1900, 900)'}; return true`); await app.click('IDE', { in: '.ws-mode-btn', ms: 5000 }); await app.until("document.querySelector('[data-testid=ide-live-preview-btn]')", { ms: 30000 }); await app.page("__t.click(document.querySelector('[data-testid=ide-live-preview-btn]')); true");
       const field = "document.querySelector('[data-testid=live-preview-url]')"; await app.until(field); await app.page(`(() => { const i = ${field}; i.focus(); i.select(); __t.type(i, ${q(`${web.base}/talks`)}); i.form.requestSubmit(); return true; })()`);
       await till(async () => (await guest("return w.some((x) => x.getURL().endsWith('/talks'))")), 'the page is there', 15000); const s = await stands('live', BLUE); want(s.inside >= 74 && s.outside === 0, `${s.inside} inside, ${s.outside} outside (${s.p.file})`);
       await app.page("__t.click([...document.querySelectorAll('.lp-devices button')].find((b) => /375/.test(b.title))); true"); await sleep(600); const m = await stands('live-375', BLUE); const w = await inGuest('innerWidth', '/talks');

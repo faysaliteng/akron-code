@@ -16,6 +16,7 @@ type float2 struct {
 	box   Rect
 	shown bool
 	pic   *canvas
+	large bool // a drawing: where points can be half clear it needs no cut
 }
 
 type badge struct {
@@ -67,7 +68,9 @@ func (b *badge) paint(f *float2, c *canvas, px, py int) {
 		x.Do(rq(54, 0).u32(pix))
 		f.pic = c
 		x.Do(rq(12, 0).u32(f.id).u16(1|2|4|8, 0).i32(px, py, c.W, c.H))
-		b.shape(f.id, c) // after the size: a compositor cuts the shape to the size it knows
+		if !f.large || !b.soft {
+			b.shape(f.id, c)
+		} // after the size: a compositor cuts the shape to the size it knows
 		x.Do(rq(61, 0).u32(f.id).u16(0, 0, 0, 0))
 	} else {
 		x.Do(rq(12, 0).u32(f.id).u16(1|2, 0).i32(px, py))
@@ -161,7 +164,11 @@ func badgeMode() int {
 	ui := s.unit()
 	calm := quietDesktop()
 	const wave = 400
-	sign, point := b.window(), b.window()
+	board, sign, point := b.window(), b.window(), b.window()
+	board.large = true
+	if !b.visible {
+		x.SetProp32(board.id, ownMark, "CARDINAL", drawingMark)
+	}
 	type ripple struct {
 		f          *float2
 		at         int64
@@ -370,6 +377,7 @@ func badgeMode() int {
 		if yes(o, "hide") {
 			hideReal(false)
 			placed, resting, title, note = false, true, "", "\x00"
+			b.hide(board)
 			b.hide(sign)
 			b.hide(point)
 			for i := range rings {
@@ -388,6 +396,20 @@ func badgeMode() int {
 				head = clip(h2, 40)
 			}
 			show(head, clip(t, 60))
+		}
+		if v, ok := o["sign"].(bool); ok && !v {
+			title, note = "", "\x00"
+			b.hide(sign)
+		}
+		if v, ok := o["draw"].([]any); ok {
+			if c, px, py := drawingPicture(v, ui, b.soft, s.monitors()); c == nil {
+				b.hide(board)
+			} else {
+				b.paint(board, c, px, py)
+				b.top(board)
+				b.top(sign)
+				b.top(point)
+			}
 		}
 		if c := list(o["click"]); len(c) == 2 {
 			goTo(numOf(c[0], 0), numOf(c[1], 0), true, 0)
@@ -429,7 +451,7 @@ func badgeMode() int {
 			in <- o
 		}
 	}, func() { close(in) })
-	send(D{"evt": "ready", "pid": os.Getpid(), "hidden": !b.visible})
+	send(D{"evt": "ready", "pid": os.Getpid(), "hidden": !b.visible, "ui": ui})
 	beat := 0
 	timer := time.NewTimer(15 * time.Millisecond)
 	for {
@@ -448,6 +470,7 @@ func badgeMode() int {
 			}
 			draw()
 			if beat++; beat%5 == 0 && !resting {
+				b.top(board)
 				b.top(sign)
 				b.top(point)
 				x.Flush()

@@ -168,7 +168,7 @@ public static class Native {
 }
 
 public static class Helper {
-  public const string VERSION = "2.8.0"; // 2.8.0: a program of the AI looks at every picture and acts by itself (`eyes`, `hand`), and what moves is told with its speed (`moving`). `--record` tells what the user does by hand, by the names of the controls, so that it can be repeated as steps. 2.7.0: before every letter of a text it is looked whether the window and the field are still those of the first one, and `type` says how much went out (`sent`, `left`, `into`). 2.6.0: which screen; a question of Windows for a permission or a password is a window like any other, unless a request says `leave`. 2.4.0: a locked screen, or one on which Windows asks for a permission, is told as that, and no picture of before is given; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture. 2.3.0: `paste`, a long text at once; the keys of a program that draws itself; Enter and the slash of the number pad
+  public const string VERSION = "2.9.0"; // 2.9.0: the sign draws on top of the screen (`draw`), and takes a picture or a film for the user (`shoot`); 2.8.0: a program of the AI looks at every picture and acts by itself (`eyes`, `hand`), and what moves is told with its speed (`moving`). `--record` tells what the user does by hand, by the names of the controls, so that it can be repeated as steps. 2.7.0: before every letter of a text it is looked whether the window and the field are still those of the first one, and `type` says how much went out (`sent`, `left`, `into`). 2.6.0: which screen; a question of Windows for a permission or a password is a window like any other, unless a request says `leave`. 2.4.0: a locked screen, or one on which Windows asks for a permission, is told as that, and no picture of before is given; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture. 2.3.0: `paste`, a long text at once; the keys of a program that draws itself; Enter and the slash of the number pad
   // Every event SwoopDive sends carries this mark, so that its own monitor never takes it for the user.
   static readonly IntPtr MARK = new IntPtr(0x414B524E);
   static readonly object outLock = new object();
@@ -2706,13 +2706,135 @@ public static class Helper {
     return 0;
   }
 
+  // ---------------------------------------------------------------- a picture or a film for the user
+  /// An MP4 with the part of Windows for films (Media Foundation), without sound. Its objects are called by their place in the interface: no type library is needed for them.
+  sealed unsafe class Film : IDisposable {
+    [DllImport("mfplat.dll")] static extern int MFStartup(uint version, uint flags);
+    [DllImport("mfplat.dll")] static extern int MFCreateMediaType(out IntPtr t);
+    [DllImport("mfplat.dll")] static extern int MFCreateSample(out IntPtr s);
+    [DllImport("mfplat.dll")] static extern int MFCreateMemoryBuffer(uint most, out IntPtr b);
+    [DllImport("mfreadwrite.dll", CharSet = CharSet.Unicode)] static extern int MFCreateSinkWriterFromURL(string file, IntPtr stream, IntPtr attributes, out IntPtr writer);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Plain(IntPtr o);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int SetInt(IntPtr o, ref Guid key, uint v);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int SetLong(IntPtr o, ref Guid key, ulong v);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int SetId(IntPtr o, ref Guid key, ref Guid v);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Stream(IntPtr o, IntPtr type, out uint index);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Input3(IntPtr o, uint index, IntPtr type, IntPtr more);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Hold(IntPtr o, out IntPtr p, out uint most, out uint now);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Size(IntPtr o, uint n);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Join(IntPtr o, IntPtr other);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Moment(IntPtr o, long t);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Write(IntPtr o, uint index, IntPtr sample);
+    static Delegate At(IntPtr o, int place, Type t) { return Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(Marshal.ReadIntPtr(o), place * IntPtr.Size), t); }
+    static void Do(int r, string what) { if (r < 0) throw new HelperError("film", "Windows cannot write the film (" + what + ", 0x" + r.ToString("X8") + ")"); }
+    static void Int(IntPtr t, string key, uint v) { Guid k = new Guid(key); Do(((SetInt)At(t, 21, typeof(SetInt)))(t, ref k, v), "its form"); }
+    static void Long(IntPtr t, string key, uint high, uint low) { Guid k = new Guid(key); Do(((SetLong)At(t, 22, typeof(SetLong)))(t, ref k, (ulong)high << 32 | low), "its size"); }
+    static void Id(IntPtr t, string key, string v) { Guid k = new Guid(key), i = new Guid(v); Do(((SetId)At(t, 24, typeof(SetId)))(t, ref k, ref i), "its kind"); }
+    static void Free(IntPtr o) { if (o != IntPtr.Zero) Marshal.Release(o); }
+    IntPtr writer; readonly uint index; readonly int w, h; readonly long each; public long Written; Write put;
+    public Film(string file, int width, int height, int rate) {
+      w = width; h = height; each = 10000000 / rate; IntPtr to = IntPtr.Zero, from = IntPtr.Zero;
+      try {
+        try { Do(MFStartup(0x20070, 1), "the start"); Do(MFCreateSinkWriterFromURL(file, IntPtr.Zero, IntPtr.Zero, out writer), "the file"); }
+        catch (DllNotFoundException) { throw new HelperError("film", "this Windows has no part for films (it is an N edition): Microsoft's Media Feature Pack, among the optional features in the settings of Windows, adds it"); }
+        Do(MFCreateMediaType(out to), "its kind"); Do(MFCreateMediaType(out from), "its kind");
+        foreach (IntPtr t in new IntPtr[] { to, from }) {
+          Id(t, "48eba18e-f8c9-4687-bf11-0a74c9f96a8f", "73646976-0000-0010-8000-00aa00389b71"); // a film
+          Long(t, "1652c33d-d6b2-4012-b834-72030849a37d", (uint)w, (uint)h); Long(t, "c459a2e8-3d2c-4e44-b132-fee5156c7bb0", (uint)rate, 1); Long(t, "c6376a1e-8d0a-4027-be45-6d9a0ad39bb6", 1, 1); Int(t, "e2724bb8-e676-4806-b4b2-a8d6efb44ccd", 2);
+        }
+        Id(to, "f7e34c9a-42e8-4714-b74b-cb29d72c35e5", "34363248-0000-0010-8000-00aa00389b71"); Int(to, "20332624-fb0d-4d9e-bd0d-cbf6786c102e", (uint)Math.Min(12000000, Math.Max(1500000, (long)w * h * 5))); // H.264
+        Id(from, "f7e34c9a-42e8-4714-b74b-cb29d72c35e5", "00000016-0000-0010-8000-00aa00389b71"); Int(from, "644b4e48-1e02-4516-b0eb-c01ca9d49ac6", (uint)(w * 4)); // RGB, the top row first
+        Do(((Stream)At(writer, 3, typeof(Stream)))(writer, to, out index), "H.264"); Do(((Input3)At(writer, 4, typeof(Input3)))(writer, index, from, IntPtr.Zero), "its pictures"); Do(((Plain)At(writer, 5, typeof(Plain)))(writer), "the beginning");
+        put = (Write)At(writer, 6, typeof(Write));
+      } catch (Exception) { Dispose(); throw; } finally { Free(to); Free(from); }
+    }
+    /// The next picture; `px`: its top left point, `row` bytes to the next line.
+    public void Add(byte* px, long row) {
+      IntPtr b = IntPtr.Zero, s = IntPtr.Zero;
+      try {
+        uint all = (uint)(w * h * 4), most, now; IntPtr p; Do(MFCreateMemoryBuffer(all, out b), "memory"); Do(((Hold)At(b, 3, typeof(Hold)))(b, out p, out most, out now), "memory");
+        for (int y = 0; y < h; y++) Buffer.MemoryCopy(px + y * row, (byte*)p + (long)y * w * 4, w * 4, w * 4);
+        ((Plain)At(b, 4, typeof(Plain)))(b); Do(((Size)At(b, 6, typeof(Size)))(b, all), "memory"); Do(MFCreateSample(out s), "a picture"); Do(((Join)At(s, 42, typeof(Join)))(s, b), "a picture");
+        Do(((Moment)At(s, 36, typeof(Moment)))(s, Written * each), "a picture"); Do(((Moment)At(s, 38, typeof(Moment)))(s, each), "a picture"); Do(put(writer, index, s), "a picture"); Written++;
+      } finally { Free(s); Free(b); }
+    }
+    public void End() { Do(((Plain)At(writer, 11, typeof(Plain)))(writer), "the end"); }
+    public void Dispose() { Free(writer); writer = IntPtr.Zero; }
+  }
+  /// `{shoot: {film, seconds, area {x,y,w,h}, out, hide, clip}}` to the process of the sign: a picture (PNG) or a film (MP4) of one part of the screen, as a file and in the clipboard. No capture shows
+  /// SwoopDive's windows; what it has drawn is let in for that moment, and the windows of password managers are black. `{cut: true}` ends a film.
+  static unsafe class Shooting {
+    public static volatile bool Cut; static int busy;
+    static bool OnClipboard(List<KeyValuePair<uint, byte[]>> what) {
+      NativeWindow n = new NativeWindow(); CreateParams c = new CreateParams(); c.Parent = new IntPtr(-3); n.CreateHandle(c);
+      try {
+        for (long end = clock.ElapsedMilliseconds + 2500; !Native.OpenClipboard(n.Handle);) { if (clock.ElapsedMilliseconds >= end) return false; Thread.Sleep(15); }
+        try { if (!Native.EmptyClipboard()) return false; bool all = true; foreach (KeyValuePair<uint, byte[]> k in what) { IntPtr h = Memory(k.Value); if (h == IntPtr.Zero || Native.SetClipboardData(k.Key, h) == IntPtr.Zero) all = false; } return all; } finally { Native.CloseClipboard(); }
+      } finally { n.DestroyHandle(); }
+    }
+    static List<KeyValuePair<uint, byte[]>> Kinds(params object[] kv) { List<KeyValuePair<uint, byte[]>> l = new List<KeyValuePair<uint, byte[]>>(); for (int i = 0; i < kv.Length; i += 2) l.Add(new KeyValuePair<uint, byte[]>((uint)kv[i], (byte[])kv[i + 1])); return l; }
+    /// The place as it is now; what is to stay hidden is black, as it stood before and after.
+    static void Take(Look look, Rectangle a) {
+      string dark = Dark(); if (dark.Length > 0) throw new HelperError("locked", dark == "locked" ? "the screen is locked" : "Windows asks for a permission");
+      Veil.Look(clock.ElapsedMilliseconds); List<Rectangle> hid = new List<Rectangle>(Veil.places); if (!look.Take()) throw new HelperError("capture", "Windows gives no picture of the screen right now"); Veil.Look(clock.ElapsedMilliseconds); hid.AddRange(Veil.places);
+      foreach (Rectangle v in hid) { Rectangle q = Rectangle.Intersect(Rectangle.Inflate(v, 1, 1), a); for (int y = q.Top; y < q.Bottom && q.Width > 0; y++) { uint* p = (uint*)(look.Px + ((long)(y - a.Y) * a.Width + q.X - a.X) * 4); for (int x = 0; x < q.Width; x++) p[x] = 0; } }
+    }
+    /// The same picture as every program takes it: 24 bits, the last row first.
+    static byte[] Dib(Look look, int w, int h) {
+      int row = (w * 3 + 3) / 4 * 4; byte[] b = new byte[40 + row * h]; Buffer.BlockCopy(BitConverter.GetBytes(40), 0, b, 0, 4); Buffer.BlockCopy(BitConverter.GetBytes(w), 0, b, 4, 4); Buffer.BlockCopy(BitConverter.GetBytes(h), 0, b, 8, 4); b[12] = 1; b[14] = 24; Buffer.BlockCopy(BitConverter.GetBytes(row * h), 0, b, 20, 4);
+      fixed (byte* to = b) for (int y = 0; y < h; y++) { byte* p = look.Px + (long)(h - 1 - y) * w * 4, q = to + 40 + (long)y * row; for (int x = 0; x < w; x++, p += 4, q += 3) { q[0] = p[0]; q[1] = p[1]; q[2] = p[2]; } } return b;
+    }
+    static Dictionary<string, object> Make(Dictionary<string, object> r) {
+      Dictionary<string, object> c = Get(r, "area") as Dictionary<string, object>; if (c == null) throw new HelperError("area", "which part of the screen?");
+      Rectangle a = Rectangle.Intersect(new Rectangle((int)Num(c, "x", 0), (int)Num(c, "y", 0), (int)Num(c, "w", 0), (int)Num(c, "h", 0)), SystemInformation.VirtualScreen); if (a.Width < 4 || a.Height < 4) throw new HelperError("area", "that part is on no screen");
+      string file = Str(r, "out"); bool clip = Yes(r, "clip"); Veil.Begin(r); for (int i = 0; i < 3; i++) if (Native.DwmFlush() != 0) Thread.Sleep(20); // until the drawing is let in
+      using (Look look = new Look(a)) {
+        Take(look, a);
+        if (!Yes(r, "film")) {
+          byte[] png; using (Bitmap b = new Bitmap(a.Width, a.Height, a.Width * 4, PixelFormat.Format32bppRgb, look.Mem)) using (MemoryStream m = new MemoryStream()) { b.Save(m, ImageFormat.Png); png = m.ToArray(); }
+          try { File.WriteAllBytes(file, png); } catch (Exception e) { throw new HelperError("file", "the picture cannot be saved: " + e.Message); }
+          return D("ok", true, "width", a.Width, "height", a.Height, "bytes", png.Length, "clip", clip && OnClipboard(Kinds(Native.ClipboardFormat("PNG"), png, 8u, Dib(look, a.Width, a.Height))));
+        }
+        // As large as it is on the screen, but no side over 1920; the encoder wants even numbers and nothing under 48.
+        double f = Math.Min(1.0, 1920.0 / Math.Max(a.Width, a.Height)); f = Math.Max(f, 48.0 / Math.Min(a.Width, a.Height)); int w = Math.Min(4096, (int)Math.Round(a.Width * f) & ~1), h = Math.Min(2304, (int)Math.Round(a.Height * f) & ~1); bool same = w == (a.Width & ~1) && h == (a.Height & ~1);
+        const int RATE = 25; double seconds = Clamp(Num(r, "seconds", 3), 0.5, 120); long began, until, ran;
+        try { if (File.Exists(file)) File.Delete(file); } catch (Exception) { }
+        using (Film film = new Film(file, w, h, RATE)) using (Bitmap from = new Bitmap(a.Width, a.Height, a.Width * 4, PixelFormat.Format32bppRgb, look.Mem)) using (Bitmap small = same ? null : new Bitmap(w, h, PixelFormat.Format32bppRgb)) {
+          Action<long> add = delegate (long count) {
+            if (film.Written >= count) return; if (same) { while (film.Written < count) film.Add(look.Px, a.Width * 4L); return; }
+            using (Graphics g = Graphics.FromImage(small)) { g.InterpolationMode = InterpolationMode.HighQualityBilinear; g.PixelOffsetMode = PixelOffsetMode.Half; g.CompositingMode = CompositingMode.SourceCopy; g.DrawImage(from, new Rectangle(0, 0, w, h), 0, 0, a.Width, a.Height, GraphicsUnit.Pixel); }
+            BitmapData d = small.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb); try { while (film.Written < count) film.Add((byte*)d.Scan0, d.Stride); } finally { small.UnlockBits(d); }
+          };
+          Native.timeBeginPeriod(1); began = clock.ElapsedMilliseconds; until = began + (long)(seconds * 1000); add(1); Send(D("evt", "going"));
+          for (;;) {
+            long next = began + film.Written * 1000 / RATE; while (!Cut && clock.ElapsedMilliseconds < Math.Min(next, until)) Thread.Sleep(2); if (Cut || clock.ElapsedMilliseconds >= until) break;
+            Take(look, a); add((clock.ElapsedMilliseconds - began) * RATE / 1000 + 1); // one that came late stands for those that were missed
+          }
+          ran = Math.Min(clock.ElapsedMilliseconds, until) - began; add(Math.Max(1, ran * RATE / 1000)); film.End();
+        }
+        byte[] name = Encoding.Unicode.GetBytes(file + "\0\0"), drop = new byte[20 + name.Length]; drop[0] = 20; drop[16] = 1; Buffer.BlockCopy(name, 0, drop, 20, name.Length); // a file, as Explorer copies it
+        return D("ok", true, "width", w, "height", h, "bytes", new FileInfo(file).Length, "seconds", Math.Round(ran / 1000.0, 2), "clip", clip && OnClipboard(Kinds(15u, drop, Native.ClipboardFormat("Preferred DropEffect"), new byte[] { 1, 0, 0, 0 })));
+      }
+    }
+    /// On the thread of the sign's windows.
+    public static void Begin(Dictionary<string, object> r, Overlay board, bool visible) {
+      if (Interlocked.Exchange(ref busy, 1) != 0) { Send(D("evt", "shot", "ok", false, "code", "busy", "error", "a film is still being taken")); return; }
+      Cut = false; if (!visible) Native.SetWindowDisplayAffinity(board.Handle, 0);
+      Thread t = new Thread(delegate () {
+        Dictionary<string, object> res; try { Dpi(); res = Make(r); } catch (HelperError e) { res = D("ok", false, "code", e.Code, "error", e.Message); } catch (Exception e) { res = D("ok", false, "code", "error", "error", e.GetType().Name + ": " + e.Message); }
+        try { if (!visible) board.Invoke((Action)delegate { Native.SetWindowDisplayAffinity(board.Handle, 0x11); }); } catch (Exception) { } busy = 0; res["evt"] = "shot"; Send(res);
+      });
+      t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start();
+    }
+  }
+
   // ---------------------------------------------------------------- --badge
   static readonly Color TEAL = Color.FromArgb(0x1A, 0xCC, 0xB8), DEEP = Color.FromArgb(0x08, 0x2E, 0x6B);
   /// A picture that floats above everything: clicks go through it, it never takes the focus, and no capture shows it.
   /// Windows 10 does not hide a window with soft edges from captures; there it is painted plainly, one color standing for "nothing here".
   class Overlay : Form {
     static readonly Color NOTHING = Color.FromArgb(9, 17, 35);
-    bool plain; public bool Hidden;
+    bool plain; public bool Hidden; public bool Bare { get { return plain; } }
     public Overlay() { FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; }
     protected override bool ShowWithoutActivation { get { return true; } }
     protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x80000 | 0x20 | 0x8 | 0x08000000 | 0x80; return c; } }
@@ -2777,6 +2899,46 @@ public static class Helper {
       return pic;
     }
   }
+  /// What SwoopDive draws on top of the screen (src/drawing.js makes the strokes): one picture as large as it needs, and where it lies. `bare`: nothing half-clear is possible there.
+  static Bitmap DrawingPicture(object[] shapes, bool bare, out int left, out int top) {
+    RectangleF all = RectangleF.Empty; left = top = 0; List<RectangleF> boxes = new List<RectangleF>(); Rectangle whole = SystemInformation.VirtualScreen;
+    using (Font font = new Font("Segoe UI Semibold", 15 * ui, GraphicsUnit.Pixel)) {
+      using (Bitmap tmp = new Bitmap(1, 1)) using (Graphics g = Smooth(tmp)) foreach (object o in shapes) {
+        Dictionary<string, object> s = o as Dictionary<string, object>; RectangleF b = RectangleF.Empty; object[] words = s == null ? null : Get(s, "t") as object[];
+        if (words != null) {
+          float w = 0; foreach (object l in words) w = Math.Max(w, g.MeasureString(Convert.ToString(l), font).Width); w += 18 * ui; float h = words.Length * 20 * ui + 12 * ui; bool mid = Str(s, "a") == "c";
+          Native.POINT p; p.X = (int)Num(Get(s, "x"), 0); p.Y = (int)Num(Get(s, "y"), 0); Rectangle m = MonitorRect(Native.MonitorFromPoint(p, 2)); float x = p.X - (mid ? w / 2 : 0), y = p.Y - (mid ? h / 2 : 0);
+          b = new RectangleF((float)Math.Round(Math.Max(m.Left + 4, Math.Min(x, m.Right - w - 4))), (float)Math.Round(Math.Max(m.Top + 4, Math.Min(y, m.Bottom - h - 4))), w, h);
+        } else if (s != null) {
+          float edge = (float)Num(Get(s, "w"), 4) / 2 + 4; foreach (object l in (Get(s, "l") as object[]) ?? new object[0]) foreach (object q in (l as object[]) ?? new object[0]) { object[] p = q as object[]; if (p == null || p.Length < 2) continue; RectangleF d = new RectangleF((float)Num(p[0], 0) - edge, (float)Num(p[1], 0) - edge, 2 * edge, 2 * edge); b = b.IsEmpty ? d : RectangleF.Union(b, d); }
+        }
+        boxes.Add(b); if (!b.IsEmpty) all = all.IsEmpty ? b : RectangleF.Union(all, b);
+      }
+      Rectangle r = Rectangle.Intersect(Rectangle.Ceiling(RectangleF.Inflate(all, 2, 2)), whole); if (all.IsEmpty || r.Width < 2 || r.Height < 2) return null; left = r.X; top = r.Y;
+      Bitmap pic = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppPArgb);
+      using (Graphics g = Smooth(pic)) { g.TranslateTransform(-r.X, -r.Y);
+        for (int i = 0; i < shapes.Length; i++) {
+          Dictionary<string, object> s = shapes[i] as Dictionary<string, object>; if (s == null || boxes[i].IsEmpty) continue; object[] c = Get(s, "c") as object[]; Color k = c != null && c.Length > 2 ? Color.FromArgb((int)Num(c[0], 255), (int)Num(c[1], 59), (int)Num(c[2], 48)) : Color.Red; object[] words = Get(s, "t") as object[];
+          if (words != null) {
+            RectangleF b = boxes[i]; float d = 16 * ui; using (GraphicsPath box = new GraphicsPath()) using (Brush back = new SolidBrush(Color.FromArgb(235, 8, 18, 36))) using (Pen edge = new Pen(k, 1.5f * ui)) using (StringFormat f = new StringFormat()) {
+              RectangleF q = RectangleF.Inflate(b, -1, -1); box.AddArc(q.X, q.Y, d, d, 180, 90); box.AddArc(q.Right - d, q.Y, d, d, 270, 90); box.AddArc(q.Right - d, q.Bottom - d, d, d, 0, 90); box.AddArc(q.X, q.Bottom - d, d, d, 90, 90); box.CloseFigure(); g.FillPath(back, box); g.DrawPath(edge, box);
+              bool mid = Str(s, "a") == "c"; f.Alignment = mid ? StringAlignment.Center : StringAlignment.Near; f.LineAlignment = StringAlignment.Center; f.FormatFlags = StringFormatFlags.NoWrap;
+              for (int n = 0; n < words.Length; n++) g.DrawString(Convert.ToString(words[n]), font, Brushes.White, new RectangleF(b.X + (mid ? 0 : 9 * ui), b.Y + 6 * ui + n * 20 * ui, b.Width - (mid ? 0 : 9 * ui), 20 * ui), f);
+            }
+            continue;
+          }
+          float w = (float)Num(Get(s, "w"), 4), full = (float)Num(Get(s, "f"), 0);
+          foreach (object l in (Get(s, "l") as object[]) ?? new object[0]) {
+            List<PointF> p = new List<PointF>(); foreach (object q in (l as object[]) ?? new object[0]) { object[] v = q as object[]; if (v != null && v.Length > 1) p.Add(new PointF((float)Num(v[0], 0), (float)Num(v[1], 0))); } if (p.Count < 2) continue; PointF[] a = p.ToArray();
+            if (full > 0 && !bare) using (Brush b = new SolidBrush(Color.FromArgb((int)(255 * full), k))) g.FillPolygon(b, a);
+            if (full > 0 && bare) using (Pen t = new Pen(k, 3 * ui)) g.DrawPolygon(t, a);
+            if (w > 0) using (Pen under = new Pen(Color.FromArgb(97, 0, 0, 0), w + 3 * ui)) using (Pen t = new Pen(k, w)) { under.StartCap = under.EndCap = t.StartCap = t.EndCap = LineCap.Round; under.LineJoin = t.LineJoin = LineJoin.Round; g.DrawLines(under, a); g.DrawLines(t, a); }
+          }
+        }
+      }
+      return pic;
+    }
+  }
   /// The arrow of deep water with a wave through it, its tip at (cx, cy).
   static void DrawArrow(Graphics g, float cx, float cy, bool shadow) {
     float[][] pts = { new float[] { 0, 0 }, new float[] { 0, 20.5f }, new float[] { 4.8f, 16 }, new float[] { 8, 23.8f }, new float[] { 11.6f, 22.3f }, new float[] { 8.4f, 14.8f }, new float[] { 14.8f, 14.8f } };
@@ -2808,7 +2970,7 @@ public static class Helper {
   static void Badge() {
     Native.SystemParametersInfo(0x57, 0, IntPtr.Zero, 0);
     using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) ui = Math.Max(1, g.DpiX / 96f);
-    Overlay sign = new Overlay(), wave = new Overlay();
+    Overlay board = new Overlay(), sign = new Overlay(), wave = new Overlay();
     bool calm = !SystemInformation.IsMenuAnimationEnabled && !SystemInformation.UIEffectsEnabled;
     string title = "", note = null; Rectangle at = Rectangle.Empty;
     Action<string, string> show = delegate (string t, string n) {
@@ -2864,7 +3026,7 @@ public static class Helper {
       }
       int pace = moving ? 15 : 60; if (tick.Interval != pace) tick.Interval = pace;
     };
-    tick.Tick += delegate { draw(); if (++beat % 5 == 0) { sign.OnTop(); wave.OnTop(); } };
+    tick.Tick += delegate { draw(); if (++beat % 5 == 0) { board.OnTop(); sign.OnTop(); wave.OnTop(); } };
     Action<double[], long> ripples = delegate (double[] at2, long when) { int r = next; next = (next + 1) % rings.Length; ringTo[r] = at2; ringAt[r] = when; told[r] = false; };
     Action<double, double, bool, double> go = delegate (double x, double y, bool click, double over) {
       long now = clock.ElapsedMilliseconds; bool same = placed && Math.Abs(to[0] - x) < 1 && Math.Abs(to[1] - y) < 1; strong = click;
@@ -2872,11 +3034,11 @@ public static class Helper {
       if (click) { clickAt = now; ripples(new double[] { x, y, 1 }, Math.Max(now, glideAt + glide)); } else clickAt = -1; // three numbers: a click, and it is reported
       if (!two) OurArrow(true); tick.Interval = 15; draw();
     };
-    Action rest = delegate { OurArrow(false); placed = false; resting = true; tick.Stop(); title = ""; note = null; clear(sign); clear(wave); drawn = null; for (int r = 0; r < rings.Length; r++) { ringAt[r] = -1; clear(rings[r]); } };
+    Action rest = delegate { OurArrow(false); placed = false; resting = true; tick.Stop(); title = ""; note = null; clear(board); clear(sign); clear(wave); drawn = null; for (int r = 0; r < rings.Length; r++) { ringAt[r] = -1; clear(rings[r]); } };
     Action wake = delegate { if (!resting) return; resting = false; tick.Interval = 15; tick.Start(); };
     bool visible = Environment.GetEnvironmentVariable("SWOOPDIVE_SHOW_IN_CAPTURE") == "1";
-    sign.Show(); wave.Show(); foreach (Overlay o in rings) o.Show(); show("SwoopDive is using this PC", ""); sign.KeepOut(visible); wave.KeepOut(visible); foreach (Overlay o in rings) o.KeepOut(visible);
-    title = ""; show("SwoopDive is using this PC", ""); clear(wave); foreach (Overlay o in rings) clear(o); draw(); tick.Start();
+    board.Show(); sign.Show(); wave.Show(); foreach (Overlay o in rings) o.Show(); clear(board); board.KeepOut(visible); show("SwoopDive is using this PC", ""); sign.KeepOut(visible); wave.KeepOut(visible); foreach (Overlay o in rings) o.KeepOut(visible);
+    title = ""; show("SwoopDive is using this PC", ""); clear(board); clear(wave); foreach (Overlay o in rings) clear(o); draw(); tick.Start();
     IntPtr hwnd = sign.Handle; Action close = delegate { OurArrow(false); };
     Thread reader = new Thread(delegate () {
       StreamReader i = Input(); string l; JavaScriptSerializer j = Json();
@@ -2884,8 +3046,11 @@ public static class Helper {
         while ((l = i.ReadLine()) != null) {
           Dictionary<string, object> o; try { o = j.DeserializeObject(l) as Dictionary<string, object>; } catch (Exception) { continue; } if (o == null) continue;
           sign.BeginInvoke((Action)delegate {
+            if (Yes(o, "cut")) { Shooting.Cut = true; return; } if (Get(o, "shoot") is Dictionary<string, object>) { Shooting.Begin((Dictionary<string, object>)Get(o, "shoot"), board, visible); return; }
             if (Yes(o, "hide")) { rest(); return; } if (!Yes(o, "dim") && !(Get(o, "cursor") is bool && !(bool)Get(o, "cursor"))) wake();
             if (Get(o, "text") is string) show(o.ContainsKey("title") ? Clip(Str(o, "title"), 40) : "SwoopDive is using this PC", Clip(Str(o, "text"), 60));
+            if (Get(o, "sign") is bool && !(bool)Get(o, "sign")) { title = ""; note = null; clear(sign); }
+            object[] pic = Get(o, "draw") as object[]; if (pic != null) { int px = 0, py = 0; Bitmap b = null; try { b = DrawingPicture(pic, board.Bare, out px, out py); } catch (Exception) { } if (b == null) clear(board); else using (b) { board.Paint(b, px, py, 255); board.OnTop(); wave.OnTop(); } }
             object[] c = Get(o, "click") as object[]; if (c != null && c.Length == 2) go(Num(c[0], 0), Num(c[1], 0), true, 0);
             c = Get(o, "move") as object[]; if (c != null && c.Length == 2) go(Num(c[0], 0), Num(c[1], 0), false, Math.Min(1000, Num(o, "ms", 0)));
             if (Yes(o, "pulse") && !calm) { Native.POINT p; Native.GetCursorPos(out p); ripples(placed ? new double[] { to[0], to[1] } : new double[] { p.X, p.Y }, clock.ElapsedMilliseconds); tick.Interval = 15; }
@@ -2899,7 +3064,7 @@ public static class Helper {
       Environment.Exit(0); // the parent closed it, or is gone
     });
     reader.IsBackground = true; reader.Start();
-    Send(D("evt", "ready", "pid", Process.GetCurrentProcess().Id, "hidden", sign.Hidden && wave.Hidden && Array.TrueForAll(rings, delegate (Overlay o) { return o.Hidden; })));
+    Send(D("evt", "ready", "pid", Process.GetCurrentProcess().Id, "ui", ui, "hidden", board.Hidden && sign.Hidden && wave.Hidden && Array.TrueForAll(rings, delegate (Overlay o) { return o.Hidden; })));
     try { Application.Run(); } finally { OurArrow(false); }
   }
 }

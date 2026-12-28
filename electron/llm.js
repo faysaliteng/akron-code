@@ -1461,7 +1461,7 @@ function workerSystemPrompt(full, cwd, role = 'worker') {
   const m = /<project_workspace>[\s\S]*?Your project working directory is: ([^\n]+)/.exec(f);
   const dir = cwd || (m && m[1]) || '';
   const kept = require('./mention-tokens').turnBlocks(f); // @-mention context and this turn's project rules
-  return (role === 'planner' ? PLANNER_SYSTEM : role === 'reasoner' ? REASONER_SYSTEM : WORKER_SYSTEM) + (dir ? `\n\nWorking folder: ${dir}` : '') + (kept.length ? `\n\n${kept.join('\n\n')}` : '');
+  return (role === 'planner' ? PLANNER_SYSTEM : role === 'reasoner' ? REASONER_SYSTEM : WORKER_SYSTEM) + (dir ? `\n\nWorking folder: ${dir}${((l) => l && `\n${l}`)(/<project_workspace>/.test(f) ? (/^Further folders of this project[^\n]*/m.exec(f) || [''])[0] : '')}` : '') + (kept.length ? `\n\n${kept.join('\n\n')}` : '');
 }
 
 function workerMessages(messages, cwd, role = 'worker') {

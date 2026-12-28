@@ -15,6 +15,8 @@ use tauri::{AppHandle, Manager, Url, WebviewWindowBuilder, Wry};
 mod os;
 #[cfg(target_os = "linux")]
 pub use os::popup;
+#[cfg(windows)]
+pub use os::seen;
 #[cfg(target_os = "macos")]
 #[path = "page/mac.rs"]
 mod os;
@@ -114,9 +116,9 @@ pub fn is_visible(w: &tauri::Window<Wry>) -> bool {
     #[cfg(not(target_os = "macos"))]
     w.is_visible().unwrap_or(false)
 }
-/// A test with a microphone that WebKit makes up; the real one is never opened by a test.
-#[cfg(all(feature = "drive", any(target_os = "macos", target_os = "linux")))]
-fn made_up_microphone() -> bool {
+/// A test with a microphone that the web view makes up; the real one is never opened by a test.
+#[cfg(feature = "drive")]
+pub(super) fn made_up_microphone() -> bool {
     std::env::var_os("AKRON_MOCK_MIC").is_some()
 }
 
@@ -127,7 +129,8 @@ pub fn builder<'a>(wb: WebviewWindowBuilder<'a, Wry, AppHandle>, label: &str) ->
     let all = contents();
     let Some(p) = all.get(label) else { return wb };
     let wb = wb.incognito(p.private).background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
-    if p.js { wb } else { wb.disable_javascript() }
+    // Windows: the page's own scripts are shut in `load`. WebView2's setting would shut ours as well, which draw and measure the page.
+    if p.js || cfg!(windows) { wb } else { wb.disable_javascript() }
 }
 
 /// A file that a page gives (a link with `download`): it is fetched into a folder of its own, then the Node side asks
@@ -159,11 +162,21 @@ fn download(label: &str, e: tauri::webview::DownloadEvent<'_>) -> bool {
 
 /// May the window go to this address? `None`: not such a window, the app's own rule decides.
 pub fn may_open(label: &str, url: &Url) -> Option<bool> {
-    Some(match way(label, url, os::frame())? {
-        Way::Open => true,
+    let way = way(label, url, os::frame())?;
+    crate::ops::trace(|| format!("page {label} wants {}: {}", short(url.as_str()), match way { Way::Open => "open", Way::Shut => "shut", Way::Ask => "ask" }));
+    Some(match way {
+        Way::Open => {
+            #[cfg(windows)]
+            os::starts(label, url);
+            true
+        }
         Way::Shut => false,
-        Way::Ask => contents().get(label).is_some_and(|p| p.free),
+        Way::Ask => os::hold(label, url).unwrap_or_else(|| contents().get(label).is_some_and(|p| p.free)),
     })
+}
+/// The beginning of an address, for a line of a log.
+pub fn short(url: &str) -> String {
+    url.chars().take(60).collect()
 }
 enum Way {
     Open,
@@ -183,6 +196,14 @@ fn way(label: &str, url: &Url, frame: Frame) -> Option<Way> {
     } else {
         Way::Ask
     })
+}
+/// The address of a window's page, as the back end knows it.
+pub fn address(label: &str, url: String) -> String {
+    #[cfg(windows)]
+    let url = if contents().contains_key(label) { os::address(label, url) } else { url };
+    #[cfg(not(windows))]
+    let _ = label;
+    url
 }
 /// Which part of a window a navigation is for.
 #[allow(dead_code)]
@@ -252,7 +273,7 @@ fn heard(app: &AppHandle, label: &str, m: &Value) {
         "menu" => drop(menu(label)),
         "console" => crate::ops::event("page", "console", v),
         "moved" => crate::ops::event("page", "moved", v),
-        "resource" if !os::SEES_REQUESTS => crate::ops::event("page", "resource", v),
+        "resource" if !os::sees_requests(label) => crate::ops::event("page", "resource", v),
         "input" => crate::ops::event("page", "input", json!({ "label": label, "input": m["v"] })),
         "print" if !crate::host::unseen() => {
             let (app, label) = (app.clone(), label.to_string());
@@ -279,8 +300,8 @@ fn texts(v: &Value, k: &str) -> Vec<String> {
 fn on_main<T: Send + 'static>(app: &AppHandle, f: impl FnOnce(&AppHandle) -> T + Send + 'static) -> Result<T, String> {
     let (tx, rx) = mpsc::channel();
     let own = app.clone();
-    app.run_on_main_thread(move || drop(tx.send(f(&own)))).map_err(|e| e.to_string())?;
-    rx.recv().map_err(|_| "the app is ending".into())
+    app.run_on_main_thread(move || drop(tx.send(super::held(|| f(&own))))).map_err(|e| e.to_string())?;
+    rx.recv().map_err(|_| "the app is ending".to_string())?
 }
 
 /// The sheet of a PDF, in points (1/72 inch). The Node side has worked out Electron's options.

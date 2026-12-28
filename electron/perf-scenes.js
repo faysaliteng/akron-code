@@ -49,12 +49,11 @@ const SCENES = {
 };
 
 /** All scenes in turn. A scene that fails says why; the others still run. */
-async function run(evaluate, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), limitMs = 90000 } = {}) {
-  const out = {};
+async function run(evaluate, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), limitMs = 60000, out = {}, failed = async () => {} } = {}) {
   for (const [name, script] of Object.entries(SCENES)) {
     let t = null;
     const late = new Promise((_, no) => { t = setTimeout(() => no(new Error(`no answer in ${limitMs} ms`)), limitMs); });
-    try { out[name] = { ms: await Promise.race([evaluate(script), late]) }; } catch (e) { out[name] = { error: String((e && e.message) || e).split('\n')[0] }; }
+    try { out[name] = { ms: await Promise.race([evaluate(script), late]) }; } catch (e) { out[name] = { error: String((e && e.message) || e).split('\n')[0] }; await Promise.race([failed(name).catch(() => {}), sleep(5000)]); }
     clearTimeout(t);
     await sleep(800);
   }

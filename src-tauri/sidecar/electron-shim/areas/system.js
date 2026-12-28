@@ -2,6 +2,8 @@
 // The system around the app: which WebView draws it, notifications, links from outside, files dropped on a window, the
 // clipboard, the Dock, start at login, idle time. Rust side: src-tauri/src/ops/system.rs for what needs the app itself,
 // src-tauri/native (areas `os` and `clipboard`) for the rest. `parity` overrides ../gaps.js for what this file really does.
+const fs = require('fs');
+const path = require('path');
 const area = require('../../channel').area('system');
 const native = require('../../../../electron/native/os');
 const notifications = require('./system/notifications');
@@ -65,8 +67,25 @@ function outsideLinks(electron, started, refused) {
   };
 }
 
+/** Dropped files with what is in them, for a page that got none (Linux): as many as fit, the rest with their size alone. */
+async function whole(list) {
+  const out = []; let room = 96 * 1024 * 1024;
+  for (const p of list) {
+    try {
+      const s = await fs.promises.stat(p); const dir = s.isDirectory(); const fits = s.isFile() && s.size <= room;
+      const data = fits ? await fs.promises.readFile(p) : null; if (data) room -= data.length;
+      out.push({ path: p, name: path.basename(p), size: dir ? 0 : s.size, at: Math.round(s.mtimeMs), dir, data });
+    } catch (e) { console.warn(`[tauri-bridge] a dropped file could not be read: ${e.code || e.message}`); }
+  }
+  return out;
+}
 function droppedFiles(electron) {
-  electron.ipcMain.handle('akron-shell:drop-paths', (e, m) => area.call('dropPaths', { w: (e.sender && e.sender._win && e.sender._win._label) || '', n: Number(m && m.n) || 0, paste: Boolean(m && m.paste) }));
+  electron.ipcMain.handle('akron-shell:drop-paths', async (e, m) => {
+    if (m && m.why) console.warn(`[tauri-bridge] dropped files: ${m.why}`);
+    const list = await area.call('dropPaths', { w: (e.sender && e.sender._win && e.sender._win._label) || '', n: Number(m && m.n) || 0, paste: Boolean(m && m.paste) }).catch((err) => { console.warn(`[tauri-bridge] dropped files: ${err.message}`); throw err; });
+    if (Array.isArray(list) && !list.filter(Boolean).length) console.warn('[tauri-bridge] dropped files: the system named no place');
+    return m && m.whole ? whole(list) : list;
+  });
   // Windows and Linux tell the paths only to someone who listens to that window from the start.
   if (process.platform !== 'darwin') electron.app.on('browser-window-created', (_e, w) => { w._enqueue(() => area.call('heedDrops', { w: w._label })); });
 }
@@ -84,9 +103,10 @@ function login(app, started, refused) {
   }
   let on = false; // the last thing the system said; Electron answers this one at once
   const said = (v) => { on = Boolean(v && v.on); };
-  if (process.platform === 'darwin') area.call('login').then(said, () => {});
+  const ask = () => { if (process.platform === 'darwin') area.call('login').then(said, () => {}); }; ask();
   app.setLoginItemSettings = (o) => { area.call('setLogin', { on: Boolean(o && o.openAtLogin) }).then(said, warn); };
-  app.getLoginItemSettings = () => ({ ...more, openAtLogin: on, executableWillLaunchAtLogin: on });
+  // macOS may need a moment until it says yes, and the person can change it in the System Settings: it is asked anew each time.
+  app.getLoginItemSettings = () => { ask(); return { ...more, openAtLogin: on, executableWillLaunchAtLogin: on }; };
 }
 
 function dock(d) {
@@ -120,7 +140,7 @@ module.exports = {
       'App.setAppUserModelId': { state: { win32: 'worse' }, note: `toasts carry the app's own id: ${untried}` },
       'App.setAsDefaultProtocolClient': { state: { darwin: 'worse', win32: 'worse', linux: 'worse' }, note: `${untried}; the schemes must also stand in the packages` },
       'Dock.bounce': null,
-      'PowerMonitor.getSystemIdleTime': { state: { linux: 'worse' }, loss: true, note: 'X11 and GNOME: written, not tried; other Wayland desktops do not say it ("in use")' },
+      'PowerMonitor.getSystemIdleTime': { state: {}, note: 'Linux: X11, GNOME and KDE; other Wayland desktops do not say it ("in use"), as with Electron' },
     },
     channels: {},
     window: {},

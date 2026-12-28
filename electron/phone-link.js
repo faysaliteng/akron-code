@@ -530,6 +530,7 @@ function createPhoneLink({ siteUrl = 'https://akroncode.dev', requestRenderer = 
           if (!permGate || typeof permGate.answer !== 'function') return reply(false, null, 'permissions unavailable');
           // Hunt 46: an id the gate no longer holds (answered, timed out, its run ended, an old card) is refused as gone.
           if (typeof permGate.listPending === 'function' && !permGate.listPending().some((p) => p && p.id === String(msg.permId || ''))) return reply(false, null, 'Permission request not found or already closed.');
+          if (msg.allow && !approves()) return reply(false, null, 'Allowing from the phone is switched off on the computer. You can still say no here.');
           if (!phoneMayAllow(Boolean(msg.allow), phoneSawAll.get(String(msg.permId || '')))) return reply(false, null, 'This request is too long to review on the phone. Open Akron on the computer to allow it.');
           const r = permGate.answer(String(msg.permId || ''), { allow: Boolean(msg.allow), scope: 'once' });
           return reply(Boolean(r && r.ok), r, r && r.error);
@@ -827,11 +828,14 @@ function createPhoneLink({ siteUrl = 'https://akroncode.dev', requestRenderer = 
   }
   function status() {
     const s = ensureState();
-    return { enabled: Boolean(s.enabled), connected, phones, pairingUrl: pairingUrl(siteUrl, s), error: lastError };
+    return { enabled: Boolean(s.enabled), approve: s.approve !== false, connected, phones, pairingUrl: pairingUrl(siteUrl, s), error: lastError };
   }
+  /** Whether a phone may allow what the agent asks for (yes unless switched off in the panel). It may always say no. */
+  const approves = () => { const s = readState(); return !s || s.approve !== false; };
+  function setApprove(on) { writeState({ ...ensureState(), approve: on === true }); }
   function autostart() { const s = readState(); if (s && s.enabled) start(); }
 
-  return { start, stop, reset, status, forward, autostart, halt, _handle: handleRequest };
+  return { start, stop, reset, status, setApprove, forward, autostart, halt, _handle: handleRequest };
 }
 
 module.exports = { PHONE_TEXT_MAX, PHONE_VALUE_MAX, cleanPhoneCwd, shownValue, createPhoneLink, createReplayGuard, flushReplay: () => replayStore.flush(), replayStore, deriveRoom, seal, open, pairingUrl, relayUrl, relayProtocols, RELAY_PROTOCOL, fitForPhone, sealedSize, PHONE_FRAME_MAX, readState, newPairing, migrateSecret, phoneQuestions, phoneReviewComplete, phoneMayAllow };

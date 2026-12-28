@@ -560,7 +560,21 @@ async function showAction({ displayIndex = 0, x = null, y = null, label = 'Compu
   registerEscapeShortcut(el);
   resetIdleTimer();
   for (const fn of activityListeners) { try { fn(lastLabel); } catch (_) {} }
+  stayOver();
   return true;
+}
+
+let overTimer = null;
+/**
+ * Windows and Linux know one level "on top", where the last one that came up lies highest. While SwoopDive works, the app's
+ * own window is small and on top as well (window-modes.js), so the sign and its Stop come up again after it.
+ */
+function stayOver() {
+  if (process.platform === 'darwin') return;
+  const up = () => { for (const w of [overlayWin, pillWin]) { try { if (w && !w.isDestroyed() && w.isVisible()) w.moveTop(); } catch (_) {} } };
+  up();
+  if (overTimer) clearTimeout(overTimer);
+  overTimer = setTimeout(up, 300); if (overTimer.unref) overTimer.unref();
 }
 
 function hideHud() {

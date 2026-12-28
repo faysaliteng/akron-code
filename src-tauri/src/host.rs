@@ -34,9 +34,53 @@ fn has_left(label: &str) {
     LEAVING.0.lock().unwrap().retain(|l| l != label);
     LEAVING.1.notify_all();
 }
-/// Not on the main thread: that is the one which brings the word. A window that never says it holds nobody up for good.
+/// macOS: and the object itself stays in memory until its goodbye is long done, so that no new window can get its place.
+/// The waiting alone was not enough on a slow Mac, where a goodbye takes longer than anybody should wait.
+#[cfg(target_os = "macos")]
+mod kept {
+    use super::*;
+    use objc2::{rc::Retained, runtime::AnyObject};
+    static KEPT: Mutex<std::collections::BTreeMap<String, usize>> = Mutex::new(std::collections::BTreeMap::new());
+    pub fn keep(w: &WebviewWindow<Wry>) {
+        let Ok(p) = w.ns_window() else { return };
+        // SAFETY: the live NSWindow of `w`; it is counted once more here, and once less in `let_go`.
+        if let Some(o) = unsafe { Retained::retain(p.cast::<AnyObject>()) } {
+            KEPT.lock().unwrap().insert(w.label().to_string(), Retained::into_raw(o) as usize);
+        }
+    }
+    pub fn let_go(app: &AppHandle, label: &str) {
+        let Some(p) = KEPT.lock().unwrap().remove(label) else { return };
+        let app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(500)); // the library is still busy with the goodbye when it tells us
+            // SAFETY: the count that `keep` took; AppKit's objects end on the main thread.
+            let _ = app.run_on_main_thread(move || drop(unsafe { Retained::from_raw(p as *mut AnyObject) }));
+        });
+    }
+}
+
+/// macOS: a page that is still drawing can have one more picture on its way when its window goes, and WebKit then reaches for
+/// what it has already put away (a crash in didCommitLayerTree, seen on 28 Dec 2026 with a window that closed after a save).
+/// So the window is hidden first, which ends the drawing, and the page is asked for a word: its answer comes behind every
+/// picture that was sent before it. A page that hangs holds nobody up. Not on the main thread, which brings the answer.
+#[cfg(target_os = "macos")]
+fn last_picture(w: &WebviewWindow<Wry>) {
+    if !w.is_fullscreen().unwrap_or(false) {
+        let _ = w.hide(); // hidden out of full screen, a window would leave its black space behind
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let said = w.eval_with_callback("1", move |_| {
+        let _ = tx.send(());
+    });
+    if said.is_ok() {
+        let _ = rx.recv_timeout(std::time::Duration::from_millis(300));
+    }
+}
+
+/// Not on the main thread: that is the one which brings the word. A window that never says it holds nobody up for good; two seconds
+/// were too few on a slow Mac (one of 80 windows was taken away).
 fn all_have_left() {
-    let (l, _) = LEAVING.1.wait_timeout_while(LEAVING.0.lock().unwrap(), std::time::Duration::from_secs(2), |l| !l.is_empty()).unwrap();
+    let (l, _) = LEAVING.1.wait_timeout_while(LEAVING.0.lock().unwrap(), std::time::Duration::from_secs(12), |l| !l.is_empty()).unwrap();
     if !l.is_empty() {
         eprintln!("[host] still not gone: {}", l.join(", "));
     }
@@ -201,12 +245,14 @@ fn page_process() -> Value {
 }
 
 /// `seed`: what the Electron version kept in the page's storage, once, at the first start (sidecar/electron-shim/seed.js).
-fn init_script(kind: &str, seed: Option<&Value>) -> String {
+/// `last`: what the pages kept in their last minutes before the app ended (sidecar/electron-shim/leaving.js).
+fn init_script(kind: &str, seed: Option<&Value>, last: Option<&Value>) -> String {
     if kind != "main" {
         return IN_PAGE_JS.to_string();
     }
     let seed = seed.filter(|v| v.is_array()).map(|v| format!("window.__AKRON_SEED={v};\n")).unwrap_or_default();
-    format!("window.__AKRON_PROCESS={};\n{}{}\n{}", page_process(), seed, IN_PAGE_JS, PRELOAD_JS)
+    let last = last.filter(|v| v.is_object()).map(|v| format!("window.__AKRON_LAST={v};\n")).unwrap_or_default();
+    format!("window.__AKRON_PROCESS={};\n{}{}{}\n{}", page_process(), seed, last, IN_PAGE_JS, PRELOAD_JS)
 }
 
 /// Maps the URL the back end gave (`app:index.html`, `akronfile:<rel>`, http(s)://…) to a WebView URL.
@@ -320,7 +366,7 @@ fn build_window(app: &AppHandle, a: &Value, features: Option<tauri::webview::New
         // which keeps the app out of the Mac App Store; it is shipped outside the store, as the Electron build is.
         .transparent(b(&o, "transparent").unwrap_or(false))
         .shadow(b(&o, "hasShadow").unwrap_or(true))
-        .initialization_script(&init_script(&preload, a.get("seed")))
+        .initialization_script(&init_script(&preload, a.get("seed"), a.get("last")))
         .on_navigation(move |u| {
             if crate::ops::page::may_open(&nav_label, u).unwrap_or_else(|| is_app_url(u)) {
                 return true;
@@ -445,7 +491,7 @@ fn on_window(w: &WebviewWindow<Wry>, f: impl FnOnce(&objc2::runtime::AnyObject) 
     w.run_on_main_thread(move || {
         if let Ok(p) = win.ns_window() {
             // SAFETY: the pointer is this window's NSWindow, `win` keeps it alive, and this is the main thread.
-            f(unsafe { &*(p as *const objc2::runtime::AnyObject) });
+            let _ = crate::ops::held(|| f(unsafe { &*(p as *const objc2::runtime::AnyObject) }));
         }
     })
     .map_err(|e| e.to_string())
@@ -469,9 +515,14 @@ fn window_call(app: &AppHandle, a: &Value) -> Result<Value, String> {
         _ => m,
     };
     match m {
-        "show" if !unseen() => e(w.show())?,
-        "show" | "showInactive" => show_inactive(&w)?,
-        "hide" => e(w.hide())?,
+        "show" | "showInactive" => {
+            if m == "show" && !unseen() { e(w.show())? } else { show_inactive(&w)? }
+            told_seen(app, w.label())
+        }
+        "hide" => {
+            e(w.hide())?;
+            told_seen(app, w.label())
+        }
         "focus" => {
             e(w.show())?;
             e(w.set_focus())?
@@ -507,6 +558,9 @@ fn window_call(app: &AppHandle, a: &Value) -> Result<Value, String> {
             if unseen() {
                 crate::unseen::through(w.ns_window().map_err(|e| e.to_string())?, on);
             }
+            #[cfg(target_os = "linux")]
+            crate::ops::window::pass_through(&w, on)?;
+            #[cfg(not(target_os = "linux"))]
             e(w.set_ignore_cursor_events(on))?
         }
         "setVisibleOnAllWorkspaces" => e(w.set_visible_on_all_workspaces(x.as_bool().unwrap_or(false)))?,
@@ -571,6 +625,8 @@ fn window_call(app: &AppHandle, a: &Value) -> Result<Value, String> {
         "destroy" | "close" => {
             CLOSING.lock().unwrap().push(w.label().to_string());
             leaves(w.label());
+            #[cfg(target_os = "macos")]
+            last_picture(&w);
             if let Err(x) = w.destroy() {
                 has_left(w.label());
                 return Err(x.to_string());
@@ -802,6 +858,10 @@ fn host_op(app: &AppHandle, op: &str, a: &Value) -> Result<Value, String> {
             all_have_left();
             bridge::mark("a window is asked for");
             let r = create_window(app, a);
+            #[cfg(target_os = "macos")]
+            if let Some(w) = s(a, "label").and_then(|l| app.get_webview_window(l)) {
+                kept::keep(&w);
+            }
             bridge::mark("the window is made");
             r
         }
@@ -931,6 +991,12 @@ pub fn run_host_op(app: AppHandle, msg: Value) {
     });
 }
 
+/// Windows: whether anybody can see the window is told to its page (macOS and Linux do it themselves).
+fn told_seen(_app: &AppHandle, _label: &str) {
+    #[cfg(windows)]
+    crate::ops::page::seen(_app, _label);
+}
+
 pub fn window_event(window: &Window<Wry>, event: &WindowEvent) {
     let br = match bridge::get() {
         Some(b) => b,
@@ -954,12 +1020,20 @@ pub fn window_event(window: &Window<Wry>, event: &WindowEvent) {
         }
         WindowEvent::Destroyed => {
             has_left(&label);
+            #[cfg(target_os = "macos")]
+            kept::let_go(window.app_handle(), &label);
             br.send(json!({ "t": "win", "w": label, "e": "closed" }));
         }
-        WindowEvent::Focused(true) => send("focus", Value::Null),
+        WindowEvent::Focused(true) => {
+            told_seen(window.app_handle(), &label);
+            send("focus", Value::Null)
+        }
         WindowEvent::Focused(false) => send("blur", Value::Null),
         WindowEvent::Moved(_) => send("move", Value::Null),
-        WindowEvent::Resized(_) => send("resize", Value::Null),
+        WindowEvent::Resized(_) => {
+            told_seen(window.app_handle(), &label); // minimising and coming back are changes of the size
+            send("resize", Value::Null)
+        }
         WindowEvent::ThemeChanged(t) => {
             br.send(json!({ "t": "app", "e": "theme", "theme": if *t == Theme::Light { "light" } else { "dark" } }));
         }
@@ -973,8 +1047,17 @@ pub fn page_load(webview: &Webview<Wry>, payload: &tauri::webview::PageLoadPaylo
             tauri::webview::PageLoadEvent::Started => "started",
             tauri::webview::PageLoadEvent::Finished => "finished",
         };
+        crate::ops::trace(|| format!("page {} {e} {}", webview.label(), crate::ops::page::short(payload.url().as_str())));
         bridge::mark(&format!("page {} {e}", webview.label()));
-        br.send(json!({ "t": "page", "w": webview.label(), "e": e, "u": payload.url().to_string() }));
+        br.send(json!({ "t": "page", "w": webview.label(), "e": e, "u": crate::ops::page::address(webview.label(), payload.url().to_string()) }));
+    }
+}
+
+/// A page has ended to load under an address that Tauri does not take for one, so that it says nothing itself.
+#[cfg(windows)]
+pub fn page_ended(label: &str, url: &str) {
+    if let Some(br) = bridge::get() {
+        br.send(json!({ "t": "page", "w": label, "e": "finished", "u": url }));
     }
 }
 

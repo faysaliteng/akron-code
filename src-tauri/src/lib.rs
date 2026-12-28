@@ -61,6 +61,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .register_uri_scheme_protocol("akronfile", host::serve_app_file)
+        .register_asynchronous_uri_scheme_protocol("akronask", ops::window::question)
         .invoke_handler(tauri::generate_handler![bridge::ipc_invoke, bridge::ipc_send, bridge::window_drag])
         .setup(|app| {
             #[cfg(target_os = "macos")]

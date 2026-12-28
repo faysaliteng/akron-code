@@ -18,11 +18,11 @@ const MIN = Object.freeze({
   recommendedRamGiB: 16,
   freeDiskGiB: 2,
   cpus: 4,
-  macOS: 12, // the app bundle's LSMinimumSystemVersion (Electron 43)
-  windowsBuild: 10240, // Windows 10, the oldest Windows Electron 43 runs on
+  macOS: 13, // 13.3 to be exact: src-tauri/src/older.rs stops the start on anything older and says so
+  windowsBuild: 10240, // Windows 10, the oldest Windows that WebView2 is there for
 });
 
-// Darwin kernel major -> macOS major, for when Electron's process.getSystemVersion() is missing.
+// Darwin kernel major -> macOS major, for when process.getSystemVersion() is missing.
 function macVersionFromDarwin(release) {
   const d = parseInt(String(release || '').split('.')[0], 10);
   if (!Number.isFinite(d) || d <= 0) return null;

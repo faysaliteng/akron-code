@@ -5120,4 +5120,11 @@
 "There may have been more.":"ربما كانت هناك حزم أخرى.",
 "Packages you added with pip or npm to the Python or Node.js of the old version are not in this one. Install the ones you need again.":"الحزم التي أضفتها عبر pip أو npm إلى Python أو Node.js في الإصدار القديم غير موجودة في هذا الإصدار. ثبّت ما تحتاجه منها من جديد.",
 "Could not be installed: {names}.":"تعذر تثبيت: {names}.",
-"Install them again":"تثبيتها مرة أخرى"}
+"Install them again":"تثبيتها مرة أخرى",
+"Add a folder":"إضافة مجلد",
+"Approve from phone":"الموافقة من الهاتف",
+"None yet":"لا يوجد بعد",
+"Off: the phone and the browser can still say no, but not yes":"متوقف: يمكن للهاتف والمتصفح الرفض، لكن لا يمكنهما الموافقة",
+"Stop all":"إيقاف الكل",
+"The agent can read and change files in this folder too":"يمكن للوكيل قراءة الملفات وتغييرها في هذا المجلد أيضًا",
+"not found":"غير موجود"}

@@ -2,22 +2,33 @@
 
 All notable changes to **Akron Code** are documented here.
 
-## [1.9.0] - 2026-12-26
+## [1.9.0] - 2026-12-28
 
 **Akron Code is a Rust app now**
 
-- **No Electron any more.** The window is drawn by the web view your computer already has, and everything that belongs to the system is written in Rust. The app no longer brings a browser of its own.
+- **No Electron any more.** The windows, menus, dialogs, notifications and the browser pane are written in Rust, and the pages are drawn by the web view your computer already has. The app no longer brings a browser of its own. The chat, the agents and the tools do their work with the same code as before.
 - **Your chats, settings and keys stay.** The update puts the new app in the place of the old one and goes on with what is there.
+- **A notebook cell that never ends no longer stops the app.** JavaScript cells run in a process of their own, and Stop ends them.
+- **Windows: the server of a project is found** also when it starts with a plain `node dev.js`, and the JavaScript debugger installs whichever `tar` your computer has.
 - **Files are found and searched in Rust,** also in very large projects.
-- Git, Python, Node.js, the language servers and the video tools are no longer in the download. Akron uses the ones on your computer; what is missing is fetched the first time it is needed.
+- **A smaller download for Macs with an Apple chip.** Git, Python, Node.js, the language servers and the video tools are fetched the first time something needs them. On Windows, Linux and Macs with an Intel chip they are still in the package.
+- **What it needs has changed.** Mac: macOS 13.3 or later. On an older Mac the app says so, and 1.8.70 goes on working. Windows 10 and 11: WebView2, which is there on almost every computer. Linux: WebKitGTK 4.1, for example Ubuntu 22.04 or later.
+- **On a small screen the window fits.** On a laptop at 150 %, for example, it opens no taller than the screen has room, so the message field is not below the edge.
+- **A file you changed is not lost by accident.** Akron asks before a window with unsaved files closes, loads again or the app quits.
+
+**Beside the chat**
+
+- **Further folders.** A chat can work in more than one folder. Claude Code, Codex, Grok, OpenCode and the AIs with an API key all get them, also when you add one in the middle of a chat.
+- **Instructions and memory** of the project can be opened from the panel.
+- **Stop all** ends everything that runs in the background for this chat.
 
 **Voice**
 
 - **Live typing.** Press the microphone or Command+Shift+M (Ctrl+Shift+M on Windows) and your words appear in the message box while you speak. Esc or a second press stops it and keeps the text.
 - **Read aloud.** Every answer has a small speaker. A switch reads each new answer while it is still being written. It falls silent when you speak or press stop.
 - **Talk.** Say "Hey Akron", or start a voice conversation: it listens, sends, reads the answer and listens again. You can cut in. You can give it another name.
-- **On your computer.** The speech models run on your own computer: 327 MB for the quick one, 560 MB for the precise one, fetched once when you choose it. Everything about voice is off until you switch it on, and the microphone opens only then. English and German are good with the quick model; Hindi and Bengali need the precise one, and Bengali still has wrong words.
-- We tested voice on a Mac with an Apple chip and recorded speech. On Windows, Linux and Macs with an Intel chip it is new and untried.
+- **On your computer.** The speech models run on your own computer: 328 MB for the quick one, 560 MB for the precise one, fetched once when you choose it. Everything about voice is off until you switch it on, and the microphone opens only then.
+- We tested voice with recorded and computer-made speech, not yet with many people in a noisy room.
 
 **You decide**
 
@@ -27,13 +38,22 @@ All notable changes to **Akron Code** are documented here.
 
 - **"Publish it", "send it" or "wipe it, please" always reach the AI with its tools.** A small helper model could take such a short order for small talk, above all in other languages, and then the AI could only answer in words. Now only greetings, thanks and praise are answered without tools.
 
-**SwoopDive 0.12.4**
+**SwoopDive 0.14.0**
 
+- **It draws on your screen:** "Explain this chart to me", "Show me where I have to press". Arrows, circles, boxes and short notes on top of what is there; "Clear the drawing" takes them away.
+- **A screenshot or a short film for a mail or a document:** only the part you mean, in the clipboard and in Pictures/SwoopDive.
+- **Chess against the computer,** to the end of the game. Where people play each other it refuses.
+- **"Done" is not believed when nothing was done.**
+- It no longer waits a guessed time between two acts when the page is there already, and after a new address it looks at the new page, not at the one it is leaving.
+- Buttons whose name also holds their keys, and a field with the same name as its heading, are found at once.
+- **It keeps up with things that move.** The AI writes a short program, and SwoopDive's hands run it on every new picture while the AI thinks on.
 - **What the computer itself asks, SwoopDive answers:** whether an app may use something, or the password for an installation, if you gave it one. A tick in the settings, on from the start, turns that off.
 - **Three seconds instead of a refusal** for Force Quit, the browser's tools for programmers and lines in a terminal that wipe a lot, when you did not order them.
-- **The end of a list is told every time,** so an AI no longer goes on scrolling, and a closed list no longer sends the click elsewhere.
-- **Windows of small helper programs on a Mac can be clicked,** also when their program is never in front.
-- **In a job that listens, SwoopDive also asks what has to be done by sight.**
+- **Letters stay in the window they began in,** when another window comes to the front while SwoopDive types.
+- **"Don't send it"** counts, also when you say it while a job runs. After "wait" and "go on" nothing of the open steps is forgotten.
+- **A result that it could not see on the screen** is no longer reported as done: it says that it did not see it.
+- **Every AI program on your computer is found,** also where the makers' newer installers put them.
+- **Linux: SwoopDive's own helper is in the package.** It needs X11; on Wayland it does not work yet.
 
 ## [1.8.70] - 2026-12-26
 

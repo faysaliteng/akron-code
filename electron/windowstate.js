@@ -36,14 +36,27 @@ function read() {
 }
 
 /**
+ * No larger than the room on the first display, where a window without a place of its own opens: a laptop at 150 % has
+ * about 680 points of height, and the message field of a window of 820 would lie below its edge.
+ */
+function fitting(size, displays) {
+  const d = Array.isArray(displays) ? displays[0] : null; const room = d && (d.workArea || d.bounds);
+  if (room && room.width > 0 && room.height > 0) {
+    size.width = Math.min(size.width, Math.max(360, room.width));
+    size.height = Math.min(size.height, Math.max(DEFAULTS.minHeight, room.height));
+  }
+  return size;
+}
+
+/**
  * Bounds to hand to `new BrowserWindow(...)`.
  * @param {Array<{bounds:{x:number,y:number,width:number,height:number}}>} displays
  */
 function restore(displays) {
   const saved = read();
-  if (!saved) return { ...DEFAULTS };
+  if (!saved) return fitting({ ...DEFAULTS }, displays);
   const out = { width: saved.width, height: saved.height };
-  if (saved.x === null || saved.y === null) return out;
+  if (saved.x === null || saved.y === null) return fitting(out, displays);
   // A window restored entirely off-screen is unreachable: macOS will not let a
   // user drag it back, and the app looks broken. Require a slice of the title
   // bar to intersect some display before trusting the saved position.
@@ -59,7 +72,7 @@ function restore(displays) {
   if (visible) {
     out.x = saved.x;
     out.y = saved.y;
-  }
+  } else fitting(out, displays);
   if (saved.maximized) out.__maximized = true;
   return out;
 }
