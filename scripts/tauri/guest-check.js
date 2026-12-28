@@ -191,7 +191,7 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
       await toggle(); await app.until(`!${key}`, { ms: 4000 }); await sleep(500);
       const p = await shoot('closed'); let n = 0; for (let i = 0; i < 60; i++) for (let j = 0; j < 40; j++) if (near(p.css(((i + 0.5) * p.W) / 60, ((j + 0.5) * p.H) / 40), BLUE, 12)) n++;
       want(n === 0, `the page still shows at ${n} points (${p.file})`); want((await guest('return w.length')) === 0, 'its guest is still there');
-      await toggle(); await title('Page one'); const e = await stands('again', BLUE); want(e.inside >= 74, `${e.inside} of 81`);
+      await toggle(); await title('Page one'); let e; for (let i = 0; i < 12; i++) { e = await stands('again', BLUE); if (e.inside >= 74) break; await sleep(500); } want(e.inside >= 74, `${e.inside} of 81, 6 seconds after its title`); // the title comes before the page is painted
     });
     await step('nav', 'address, link, back, forward, reload, title', async () => {
       await go('/two'); await title('Page two'); await button('Back'); await title('Page one'); await button('Forward'); await title('Page two');

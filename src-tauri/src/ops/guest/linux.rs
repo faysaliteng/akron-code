@@ -56,7 +56,7 @@ struct Guest {
 
 /// Under which number something ended. The page before may tell its end only after the next one was asked for: that end is
 /// the old one's, or an address nobody answers would count as loaded (seen on GitHub's Linux machine, 28 Dec 2026).
-fn number(g: &Guest, url: &str) -> u64 {
+fn load_number(g: &Guest, url: &str) -> u64 {
     if !url.is_empty() && *g.asked.borrow() == url {
         g.no.get()
     } else {
@@ -480,7 +480,7 @@ fn listen(g: &Rc<Guest>) {
                     if g.own_page.replace(false) {
                         tell(id, "shown", Value::Null);
                     } else if !g.failed.replace(false) {
-                        let no = number(g, "");
+                        let no = load_number(g, "");
                         let mine = no == g.no.get() && g.mine.replace(false);
                         tell(id, "finish", json!({ "url": address(v), "mine": mine, "no": no }));
                     }
@@ -494,7 +494,7 @@ fn listen(g: &Rc<Guest>) {
             g.failed.set(true);
             g.going.set(false);
             if !g.own_page.get() {
-                let no = number(g, url);
+                let no = load_number(g, url);
                 let mine = no == g.no.get() && g.mine.replace(false);
                 tell(id, "fail", json!({ "url": url, "code": code, "domain": domain, "text": text, "early": e != LoadEvent::Committed, "mine": mine, "no": no }));
             }
