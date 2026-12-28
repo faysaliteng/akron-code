@@ -2866,8 +2866,8 @@
     ]
    },
    {
-    "commit": "461b9fe48f004f95a566c5a3a41774bfdaf5d885",
-    "where": "GitHub, ubuntu-22.04, run 52256341867",
+    "commit": "83b2d3f9af0b9809ef2f3c0cf5f11c8b59ae3e8a",
+    "where": "GitHub, Ubuntu, run 52313306758",
     "proofs": [
      "calls-proof",
      "extension-proof",
@@ -2973,7 +2973,7 @@
    "guest-check/start: a link in the chat opens in the pane": true,
    "guest-check/start: quits by itself": true,
    "guest-check/start: the app is there": true,
-   "install/the self-test ended with 0 after 4118 ms": true,
+   "install/the self-test ended with 0 after 3877 ms": true,
    "over-old/AkronCode-1.9.0-linux-x86_64.AppImage over 1.8.70": true,
    "over-old/the self-test ended with 0 after 5393 ms": true,
    "page-proof/answers: an answer that comes when the page does not wait for it any more harms nobody": true,

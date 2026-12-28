@@ -17,7 +17,7 @@ The Rust version replaces the old one on a system when none of its features is o
 | Windows | c75427f | GitHub, Windows Server 2025 | over-old |
 | Windows | 0ed2753e6ef6a528de6d26bbbd0c8c9f3a3ce22b | GitHub, windows-2025, run 52263694307 | calls-proof, extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, self-update, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
 | Linux | 836cbcf | GitHub, Ubuntu 24.04 | over-old |
-| Linux | 461b9fe48f004f95a566c5a3a41774bfdaf5d885 | GitHub, ubuntu-22.04, run 52256341867 | calls-proof, extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, self-update, smoke, tour-atoms, tour-settings, tour, window-proof |
+| Linux | 83b2d3f9af0b9809ef2f3c0cf5f11c8b59ae3e8a | GitHub, Ubuntu, run 52313306758 | calls-proof, extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, self-update, smoke, tour-atoms, tour-settings, tour, window-proof |
 
 ## Summary
 
