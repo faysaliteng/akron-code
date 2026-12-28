@@ -43,10 +43,10 @@ function calls(electron, keys) {
       const d = h && h !== Object.prototype && Object.getOwnPropertyDescriptor(h, m); if (!d || !d.configurable || (d.value && d.value.akronRan)) continue;
       done.add(k);
       if (d.get || d.set) { Object.defineProperty(h, m, { ...d, get: d.get && function () { const v = d.get.call(this); note(`api ${k}`); return v; }, set: d.set && function (v) { d.set.call(this, v); note(`api ${k}`); } }); continue; }
-      if (typeof d.value !== 'function') { let v = d.value; Object.defineProperty(h, m, { configurable: true, enumerable: d.enumerable, get() { note(`api ${k}`); return v; }, set(x) { v = x; } }); continue; }
+      if (typeof d.value !== 'function') { let v = d.value; Object.defineProperty(h, m, { configurable: true, enumerable: d.enumerable, get() { note(`api ${k}`); if (m === 'webRequest') wrap(v, 'WebRequest'); return v; }, set(x) { v = x; } }); continue; }
       if (/^class\b/.test(Function.prototype.toString.call(d.value))) continue;
       const mine = function (...a) {
-        const v = Reflect.apply(d.value, this, a);
+        const v = Reflect.apply(d.value, this, a); if (m === 'fromPartition') wrap(v, 'Session');
         if (v && typeof v.then === 'function') v.then(() => note(`api ${k}`), () => {}); else note(`api ${k}`);
         return v;
       };
