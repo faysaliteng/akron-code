@@ -281,7 +281,7 @@ module.exports = (x) => {
   }]);
 
   F('Git, pull requests, git accounts', ['/add-dir and /diff typed into the chat show the change of the project', async () => { // late: the chat keeps this folder
-    put('hello.js', 'const a = 2;\n'); await send(`/add-dir ${P}`); await sleep(1200); await send('/diff'); await app.until("document.body.innerText.includes('+const a = 2;')", { ms: 15000, what: 'the change in the chat' }); git(['checkout', '--', 'hello.js']);
+    put('hello.js', 'const a = 2;\n'); await send(`/add-dir ${P}`); await sleep(1200); await send('/diff'); await app.until("document.body.innerText.includes('+const a = 2;')", { ms: 15000, what: 'the change in the chat' }).catch(async (e) => { throw new Error(`${e.message}; the chat says: ${J(await app.page("(() => { const m = [...document.querySelectorAll('[data-msg-id], .msg')].slice(-4).map((x) => x.innerText.slice(0, 300)); return m.length ? m : document.body.innerText.slice(-700); })()"))}; git says: ${J(git(['status', '--short']).slice(0, 200))}`); }); git(['checkout', '--', 'hello.js']);
   }]);
 
   // The panel beside the chat (EnvPanelRows.jsx).

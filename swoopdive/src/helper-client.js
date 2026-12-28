@@ -112,6 +112,7 @@ function createHelperClient(o = {}) {
   function noteFailure(msg, late = false) {
     slow = late;
     lastError = String(msg || 'helper failed');
+    if (process.env.SWOOPDIVE_APP_TEST) console.log(`## helper: ${lastError}`);
     const now = Date.now();
     failures = failures.filter((t) => now - t < 60000).concat(now);
     if (failures.length >= 3) { disabled = true; disabledAt = now; }

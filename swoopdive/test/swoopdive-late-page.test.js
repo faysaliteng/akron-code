@@ -8,10 +8,10 @@ const box = { x: field.x - 150, y: field.y - 30, w: 300, h: 60 }; const onButton
 const inField = { inView: true, id: 'e2', role: 'AXTextField', kind: 'text field', label: 'The job', frame: box, secure: false, page: true }; const onPage = { inView: true, id: 'e0', role: 'AXTextArea', kind: 'text area', label: 'SwoopDive', frame: PAGE, secure: false };
 const STEPS = [{ action: 'click', name: 'Job' }, { action: 'click', name: 'The job' }, { action: 'key', combo: 'cmd+a' }, { action: 'type', text: 'open Calculator' }];
 /** The window: `late` ms after the click on "Job" its page is there; the field takes the keyboard after `takes` ms, or never. */
-const run = async ({ late = 0, takes = 0, first, steps = STEPS, told = true }) => {
+const run = async ({ late = 0, takes = 0, first, steps = STEPS, told = true, hook }) => {
   const nav = button('Job', 50, 100, { id: 'e1' }); let opens = 0; let gets = 0; let pc = null; const look = (t) => { if (opens && t >= opens && !pc.controls.includes(field)) pc.controls = [nav, field]; if (gets && t >= gets) { pc.focus = inField; gets = 0; } };
   pc = computer({ controls: [nav], focus: told ? onButton(button('History', 50, 150)) : first, onSleep: (_, t) => look(t) });
-  pc.after = (name, o) => { if (name !== 'click') return; if (o.x === 50) { if (told) pc.focus = onButton(nav); opens = opens || pc.now() + late; } else if (pc.controls.includes(field)) { pc.focus = takes === 0 ? inField : onPage; gets = takes > 0 ? pc.now() + takes : 0; } look(pc.now()); };
+  pc.after = (name, o) => { if (name !== 'click') return; if (o.x === 50) { if (told) pc.focus = onButton(nav); opens = opens || pc.now() + late; } else if (pc.controls.includes(field)) { pc.focus = takes === 0 ? inField : onPage; gets = takes > 0 ? pc.now() + takes : 0; } look(pc.now()); }; if (hook) hook(pc);
   await pc.begin('give SwoopDive a job'); const r = await pc.do('do', { steps }); await pc.end(); return { r, at: pc.calls.filter((c) => c[0] === 'click').map((c) => c[1].x), typed: pc.calls.filter((c) => c[0] === 'type').length, keys: pc.calls.filter((c) => c[0] === 'key').length };
 };
 
@@ -43,4 +43,17 @@ test('live: a box of several lines answers to its name as a field of one line do
   assert.strictEqual(await at('Inbox', [button('Inbox', 50, 100), area('Inbox', 400)]), 50, 'a document called like a button: the button');
   assert.strictEqual(await at('Job field', [button('Job', 50, 100), area('The job', 400)]), 400, 'a field was asked for');
   assert.match(await at('Message', [area('Message', 400), area('Message', 720)]), /2|two|several|more than one/i);
+});
+
+test('live: a page that draws itself anew when a field is left takes the keyboard from the next one: it is clicked once more, and the text goes in', async () => {
+  let n = 0; let pc = null; const x = await run({ takes: -1, steps: STEPS, hook: (p) => { pc = p; const was = pc.after; pc.after = (name, o) => { was(name, o); if (name === 'click' && o.x !== 50 && ++n === 2) pc.focus = inField; }; } });
+  assert.ok(x.r.ok, x.r.reason); assert.deepStrictEqual([x.at, x.typed > 0], [[50, 400, 400], true]);
+  const never = await run({ takes: -1 }); assert.strictEqual(never.r.ok, false); assert.deepStrictEqual([never.at.length, never.typed], [3, 0], 'once more, and not again and again');
+});
+
+test('live: a list that has only just opened does not take a click yet: the hand waits that moment, also when the entry lies right under it', async () => {
+  const pop = button('Background', 100, 100, { id: 'p1', kind: 'pop up button', role: 'AXPopUpButton', value: 'White' }); const entry = { ...button('Dark blue', 100, 122, { id: 'p2' }), kind: 'menu item', role: 'AXMenuItem' };
+  let opened = 0; let took = null; const pc = computer({ controls: [pop], deps: { listReadyMs: 900 }, native: { menus: async () => ({ items: opened && took === null ? [{ title: 'Dark blue', x: 60, y: 112, w: 80, h: 20 }] : [] }) } }); /* the Mac tells the entries of an open list at once */ await pc.begin('make the background dark blue');
+  pc.after = (name, o) => { if (name !== 'click') return; pc.still = 5000; if (!opened) { opened = pc.now(); pc.controls = [pop, entry]; } else { took = pc.now() - opened; pc.controls = [pop]; } };
+  const r = await pc.do('do', { steps: [{ action: 'click', name: 'Background' }, { action: 'click', name: 'Dark blue' }] }); await pc.end(); assert.ok(r.ok, r.reason); assert.ok(took >= 890 && took < 1500, `after ${took} ms`);
 });

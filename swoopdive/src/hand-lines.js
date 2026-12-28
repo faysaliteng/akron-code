@@ -276,6 +276,7 @@ function readLine(line) {
     case 'mark': { const k = readMark(t); return k ? { steps: [], mark: k } : null; }
     case 'remember': case 'forget': case 'learn': case 'lesson': { const k = readKeep(verb, t); return k ? { steps: [], keep: k } : null; }
     case 'skill': case 'findskill': case 'newskill': case 'lastskill': case 'editskill': case 'dropskill': case 'offskill': case 'onskill': { const k = readSkill(verb, t); return k ? { steps: [], skill: k } : null; }
+    case 'talk': { const q = /^"?(.{1,80}?)"?\s*\|\s*(\S[\s\S]*)$/.exec(t); return q ? { steps: [], skill: { op: 'talk', name: q[1].trim(), about: q[2].trim().slice(0, 4000) } } : null; } // it speaks itself in the call that was started: the host does it, and what was said comes with the next screen
     case 'camera': case 'webcam': return !t || /^(?:look|on|picture|once(?: more)?|again|now|please)\b.{0,40}$/i.test(t) ? { steps: [], skill: { op: 'camera' } } : null; // what the user shows: the host opens it, and the picture comes with the next screen
     case 'setting': case 'settings': return { steps: [], skill: { op: 'setting' } }; // something about SwoopDive itself: the host reads it out of the user's words
     case 'plan': { const k = /^(?:add|change|yes|pause|go|now|skip|delete|back|list)\b/i.test(t) ? readPlan(t) : null; return k ? { steps: [], plan: k } : null; }

@@ -298,6 +298,7 @@ module.exports = {
   people: require('./src/people'), // who a chat, a mail or a call is with
   corrections: require('./src/corrections'), // what a correction of the user says for later jobs too: judged by a short question about their own words, looked at in code before it is kept
   drawing: require('./src/drawing'), // drawing on top of the screen: its lines, its strokes, and the words that take it away
+  callWords: require('./src/call-words'), // calls in which SwoopDive speaks: what the AI of the job is told, and what the one that talks is told
   camera: require('./src/camera-words'), // looking through the camera of the computer: what the AI is told, and the words of an order that mean it
   guides: require('./src/guides'), // how one program is used quickly and by hand: told only when a job needs that program
   createFinder: require('./src/skill-finder').createFinder, // looks for a missing skill in the public directory skills.sh; only on `findskill`, only words

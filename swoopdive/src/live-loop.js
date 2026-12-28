@@ -121,7 +121,7 @@ const PACES = { calm: 2.6, normal: 1, quick: 0.35 };
 const STANDS = 20000; // so much longer than its seconds a pause lasts at most, however long somebody speaks
 const PAUSE_WORDS = { send: 'send this', pay: 'pay', delete: 'delete this', quit: 'quit', shell: 'run this command' };
 const HARD_SHELL = /\b(remove-item|del|erase|rd|format|diskpart|reg|sc|bcdedit|taskkill|(stop|restart)-(process|computer|service)|net\s+(user|localgroup|stop)|sudo|rm|rmdir|kill|killall|pkill|shutdown|reboot|dd|chmod|chown|git\s+(push|reset|clean)|npm\s+publish)\b/i;
-const PAY_WORDS = /\b(pay|buy|purchase|check ?out|subscribe|donate|place (an?|the|my|this) order|order (an?|some|me|one|two|\d+)|transfer (money|funds|\d|[$€£])|book (an?|the|me))\b/i;
+const PAY_WORDS = /\b(pay|buy|purchase|check ?out|subscribe|donate|place (an?|the|my|this) order|(?<!\bin )order (an?|some|me|them|it|these|those|the following|one|two|three|four|five|six|\d+)|transfer (money|funds|\d|[$€£])|book (an?|the|me))\b/i;
 /** `before`: what the user said in this talk before the job, the newest last: "buy me some tea" counts for the answers that follow it. `yes`: they were asked whether to buy it, and said yes. */
 function needs(v, cmd, task, { el = null, before = [], after = [], yes = false, app = null } = {}) {
   if (v.category === 'pay' && el && sending.toCheckout(el.label, app)) return 'allow';
@@ -172,7 +172,7 @@ const NO_AFTER = /^\S*\s*(?:\S+\s+){0,3}(?:nicht|nichts|niet|niets|rien|pas)\s*$
 const NO_MORE = /any ?more$|^no longer/i; const NOTHING = /(?<!\p{L})(?:nichts|niets|rien|nada|niente|nothing|niks)(?!\p{L})/iu;
 function bans(x, cat) {
   const t = String(x); if (/\b(?:don['’]?t|do not|never)\s+forget\b|vergiss nicht|nicht vergessen|n['’]oublie|no (?:te )?olvid/i.test(t)) return false;
-  for (const re of [...words(cat), WANTS[cat], cat === 'quit' && ENDS].filter(Boolean)) { const m = re.exec(t); if (m) return NO_BEFORE.test(t.slice(0, m.index)) || NO_AFTER.test(t.slice(m.index + m[0].length)) || (/\s/.test(m[0]) && !NO_MORE.test(m[0]) && (NOT.test(m[0]) || NOTHING.test(m[0]))); } // "wirf nichts weg"
+  for (const re of [...words(cat), WANTS[cat], cat === 'quit' && ENDS, cat === 'pay' && PAY_WORDS].filter(Boolean)) { const m = re.exec(t); if (m) return NO_BEFORE.test(t.slice(0, m.index)) || NO_AFTER.test(t.slice(m.index + m[0].length)) || (/\s/.test(m[0]) && !NO_MORE.test(m[0]) && (NOT.test(m[0]) || NOTHING.test(m[0]))); } // "wirf nichts weg"
   return false;
 }
 const says = (x, cat) => mentions(x, cat) || !!(WANTS[cat] && WANTS[cat].test(x));
@@ -213,7 +213,7 @@ function createLiveLoop(deps = {}) {
   const {
     native, watcher, gate, grants, confirm, requestGrant, engine = null, judge = null, monitor = null, hud = {}, audit = () => {}, journal = null,
     emit = () => {}, speak = null, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), openApp = null, openTerminal = null, apps = null, files = null, openFile = null, usualApp = null, oneWindow = null, shotsTo = {},
-    pointerPace = 'normal', fps = 2, scale = 0.5, captureSide = 2048, shortSide = 768, grid = 100, resumeAfterMs = 1500, excludeBundle = '', ownPid = 0, asksFirst = null, cards = null, saidBefore = null, strange = null, fence = null, leaveAsks = () => false, keyDelayMs = 20, swift = true, longTextDelayMs = 5, keysMs = 15000, switchSettleMs = 300, listMs = 250, saveMs = 600, askMs = 15000, tabMs = 900, followMs = 400, idleNudgeMs = 4000, maxNudges = 6, graceMs = 1500, cardMs = 120000, tellMs = 15000, lockedMs = 30 * 60000, brokenMs = 60000, managers = null, approvals = 'task', humanChecks = false, pauseMs = 3000, stopFor = null, handoverMs = 0, trustGiven = false, vault = null, wallet = null, walletShut = null, saidNow = null, onDid = null, ownPointer = true, ownName = 'SwoopDive', platform = process.platform, fileState = fileThere, mail = null, guides = ours(),
+    pointerPace = 'normal', fps = 2, scale = 0.5, captureSide = 2048, shortSide = 768, grid = 100, resumeAfterMs = 1500, excludeBundle = '', ownPid = 0, asksFirst = null, cards = null, saidBefore = null, strange = null, fence = null, leaveAsks = () => false, keyDelayMs = 20, swift = true, longTextDelayMs = 5, keysMs = 15000, switchSettleMs = 300, startMs = 20000, listMs = 250, listReadyMs = LIST_READY, saveMs = 600, askMs = 15000, tabMs = 900, followMs = 400, idleNudgeMs = 4000, maxNudges = 6, graceMs = 1500, cardMs = 120000, tellMs = 15000, lockedMs = 30 * 60000, brokenMs = 60000, managers = null, approvals = 'task', humanChecks = false, pauseMs = 3000, stopFor = null, handoverMs = 0, trustGiven = false, vault = null, wallet = null, walletShut = null, saidNow = null, onDid = null, ownPointer = true, ownName = 'SwoopDive', platform = process.platform, fileState = fileThere, mail = null, guides = ours(),
   } = deps;
   for (const k of ['native', 'watcher', 'gate', 'grants', 'confirm']) if (!deps[k]) throw new Error(`createLiveLoop needs ${k}`);
   /** How long a step that nobody has to say yes to can be stopped before it is done: 0 where the user has switched that off. Read before every step. */
@@ -393,13 +393,13 @@ function createLiveLoop(deps = {}) {
      * An app that had to start first is not there at once. Wait until it is known (and, briefly, has a window): without
      * its name there is no grant, no Terminal rule and no window to limit the picture to. False when it never came.
      */
-    const awaitApp = async () => {
+    const awaitApp = async (late = false) => { // `late`: it was only just started, so its window has to come and to be filled before anything is done in it
       if (!engine || !r.app) return true;
-      let snap = null;
+      let snap = null; let was = -1;
       for (let k = 0; k < 40 && stillGood(); k++) {
-        snap = await appSnapshot();
-        if (snap && snap.app && (snap.windowFrame || k >= 10)) break;
-        await sleep(200);
+        snap = await appSnapshot(); const has = snap && snap.elements ? snap.elements.length : 0;
+        if (snap && snap.app && (late ? (snap.windowFrame && has >= 5 && has === was) || k >= 39 : snap.windowFrame || k >= 10)) break;
+        was = has; await sleep(late ? 350 : 200);
       }
       if (snap && snap.app) { noteApp(snap); r.justRead = { snap, at: now() }; return true; }
       r.appInfo = null; r.pid = 0; // never the app before it: that one's grant does not count here
@@ -647,7 +647,8 @@ function createLiveLoop(deps = {}) {
       const term = TERMINALS.test(n);
       const windowOf = async () => { try { const v = await engine.see({ app: n }); return (v.snapshot && v.snapshot.windowFrame) || null; } catch (_) { return null; } };
       const before = term && openTerminal && !r.ownWindow && engine ? await windowOf() : null;
-      const isIt = (f) => !!(f && f.app && String(f.app.name || '').toLowerCase() === n.toLowerCase());
+      const flat = (t) => String(t || '').replace(/\p{Cf}/gu, '').trim().toLowerCase().replace(/\.app$/, ''); let same = 0;
+      const isIt = (f) => !!(f && f.app && (flat(f.app.name) === flat(n) || (f.app.file && flat(f.app.file) === flat(n)) || (f.app.bundleId && flat(f.app.bundleId) === flat(n)) || (same && f.app.pid === same)));
       const was = term ? false : isIt(await frontNow()); let opened = null;
       if (term && openTerminal && !r.ownWindow) await openTerminal(n);
       else if (opener) opened = await (async () => opener(n))().catch((e) => { throw /Unable to find application|Command failed/i.test(String(e && e.message)) ? Object.assign(new Error(`Unable to find application named '${n}'. It is not on this computer. Do not get it from the internet unless the user asked for that: use another program if the task allows one, or end the job and say what is missing.`), { code: 'no_app' }) : e; });
@@ -658,6 +659,12 @@ function createLiveLoop(deps = {}) {
       for (const t1 = now(); !known && now() - t1 < switchSettleMs && stillGood();) {
         if (!term && isIt(await frontNow())) break;
         await sleep(Math.min(30, switchSettleMs));
+      }
+      // Still another app in front: this one is only starting, or it did not come by itself. Nothing is typed into the other one: it is waited for and called again, and when it never comes, that is said.
+      let late = false;
+      if (!term && !known && !was && native.platform === 'darwin' && native.activate && typeof native.front === 'function') {
+        let at = await frontNow(); for (const t1 = now(); at && !isIt(at) && now() - t1 < startMs && stillGood();) { late = true; try { const v = await native.activate(n, { waitMs: 700 }); const p = v && v.front && v.front.pid; if (p) { same = p; at = await frontNow(); continue; } } catch (_) { /* not there yet */ } await sleep(250); at = await frontNow(); }
+        if (at && at.app && !isIt(at) && stillGood()) throw Object.assign(new Error(`${n} did not come to the front, ${at.app.name || 'another app'} is there`), { code: 'not_front' }); r.frontChangedAt = now();
       }
       const named = !!r.app;
       if (named || wide) r.app = n; // a named target follows the app SwoopDive moved to; so does a capture of one app
@@ -672,7 +679,7 @@ function createLiveLoop(deps = {}) {
         r.ownWindow = own || last || {};
         r.frontChangedAt = now();
       }
-      const there = await awaitApp();
+      const there = await awaitApp(late);
       // The whole screen: from here on whatever is in front counts, so the next click may be in any app (each with its own grant).
       if (wide && (there || !named)) r.app = ''; // also when it did not come, or goes by another name: only a job that began with it has nothing else to look at
       return there;
@@ -1245,10 +1252,13 @@ function createLiveLoop(deps = {}) {
           // The last line of an answer, right after something was done: whoever writes that wants to see what came of it. If it has come already, it is shown now.
           const was = r.markWas; r.markWas = null; const idOf = (x) => (x ? (x.changeId != null ? x.changeId : x.frameId) : null);
           // A page was called for, with a click or an address: its coming is what is waited for, not the clock. Another title, words on it, and at rest: it is there. A page that stays the same says nothing (it may still be sending), and the time is kept.
-          let spent = 0; if (a.full && ms >= 800 && ['look', 'end', 'key', 'type', 'name', 'scroll'].includes(a.next) && !BY_CLOCK.test(a.nextName || '') && r.pageWas && r.actedAt && now() - r.actedAt < 3000 && gate.isBrowser(r.appInfo)) {
+          // Most pages, and every app, keep their title: there it is the words. Others stand there than before the own click, none of them says that it is still at it, and all is at rest: a person goes on now.
+          const words1 = a.full && ms >= 300 && ms <= 3000 && ['look', 'end', 'name', 'scroll'].includes(a.next) && r.wordsPrior && !SECONDS.test(r.task || '') && !BY_CLOCK.test((r.did || {}).name || '') && !(gate.isTerminal && gate.isTerminal(r.appInfo)) ? r.wordsPrior : null;
+          let spent = 0; if (a.full && !BY_CLOCK.test(a.nextName || '') && r.actedAt && now() - r.actedAt < 3000 && (words1 || (ms >= 800 && ['look', 'end', 'key', 'type', 'name', 'scroll'].includes(a.next) && r.pageWas && gate.isBrowser(r.appInfo)))) {
             const t1 = now(); let read = null; while (stillGood() && !r.paused && !(r.cutAt >= t1) && now() - t1 < ms) {
               await sleep(Math.max(1, Math.min(50, ms - (now() - t1)))); const st = await watcher.status(); if (!st || !(st.stillMs >= 200) || idOf(st) === read) continue; read = idOf(st); const v = await appSnapshot(); const title = pageTitle(v && v.focusedWindow);
-              if (!title || title === pageTitle(r.pageWas) || emptyPage({ snapshot: v }, r.appInfo)) continue; if (await topMoves(watcher, v, r.appInfo, sleep)) { read = null; continue; } return finish({ ok: true, waitedMs: now() - t1 }); }
+              if (words1 && v && brought(v, words1, r.appInfo, (r.did || {}).name)) return finish({ ok: true, waitedMs: now() - t1 });
+              if (!gate.isBrowser(r.appInfo) || !title || title === pageTitle(r.pageWas) || emptyPage({ snapshot: v }, r.appInfo)) continue; if (await topMoves(watcher, v, r.appInfo, sleep)) { read = null; continue; } return finish({ ok: true, waitedMs: now() - t1 }); }
             spent = now() - t1; ms = Math.max(1, ms - spent);
           }
           if (a.tail && was) { const st = await watcher.status(); if (st && idOf(st) != null && idOf(st) !== idOf(was)) { if (goesOn) { try { await watcher.settle({ quietMs: 150, budgetMs: 700, intervalMs: 30, sleep }); } catch (_) {} } return finish({ ok: true, waitedMs: spent }); } }
@@ -1388,7 +1398,7 @@ function createLiveLoop(deps = {}) {
       // Input: the point, the element under it (evidence), judge, grant, audit, act.
       const aims = ['click', 'drag', 'scroll'].includes(call.name) || (call.name === 'react' && a.x != null);
       if (call.name === 'react') { const why = reactWrong(a, platform); if (why) return finish({ ok: false, reason: why }); if (a.when === 'program' ? !(native.eyes && native.hand) : !native.react && (a.when !== 'armed' || a.does)) return finish({ ok: false, reason: 'this computer has no reflexes; use wait and click' }); }
-      if (call.name === 'key' && Array.isArray(a.row) && a.row.some(([k]) => /^(return|enter|delete|backspace|forwarddelete)$|\+/i.test(String(k).trim()))) return finish({ ok: false, reason: 'play takes only plain keys, like letters, space or an arrow' });
+      if (call.name === 'key' && Array.isArray(a.row) && !(a.row.length <= 40 && a.row.every(([k]) => String(k).trim().toLowerCase() === 'backspace')) /* taking back what was just written is nothing but that key */ && a.row.some(([k]) => /^(return|enter|delete|backspace|forwarddelete)$|\+/i.test(String(k).trim()))) return finish({ ok: false, reason: 'play takes only plain keys, like letters, space or an arrow' });
       if (call.name === 'turn' && !native.turn) return finish({ ok: false, reason: 'the mouse cannot be turned here' });
       if (call.name === 'key' && CLOSES.test(String(a.combo || '').replace(/\s+/g, '')) && !CLOSING.test(`${r.task} ${r.words}`) && !(r.made > 0 && r.made--)) return finish({ ok: false, reason: 'closing a window or an app was not asked for, and what is open may be the user\'s own; go on without closing anything' });
       if (call.name === 'key' && /^(cmd|ctrl|command|control|meta)\+(shift\+)?[nt]$/i.test(String(a.combo || '').replace(/\s+/g, ''))) r.made = (r.made || 0) + 1; // what the job opened it may close
@@ -1522,7 +1532,12 @@ function createLiveLoop(deps = {}) {
       // The page itself has it, in an app that told a single control a moment before: that is not the field either, and the text would go nowhere.
       const stays = () => !!(focused && focused.frame && r.keysWere && spot(focused.frame) === r.keysWere); const onPage = () => !!(home && r.keysTold && focused && /area/i.test(String(focused.role || '')) && around(focused.frame, home));
       const keysIn = () => !!(focused && focused.frame && home.x + home.w / 2 >= focused.frame.x && home.x + home.w / 2 <= focused.frame.x + focused.frame.w && home.y + home.h / 2 >= focused.frame.y && home.y + home.h / 2 <= focused.frame.y + focused.frame.h) && !onPage();
-      if (home && engine && (a.fill || stays() || onPage())) for (const t1 = now(); stillGood() && !r.paused && now() - t1 < (stays() || onPage() ? 1500 : 300) && !keysIn();) { await sleep(10); try { view = await appSnapshot(); focused = view && view.focus ? view.focus : null; } catch (_) { break; } }
+      if (home && engine && (a.fill || stays() || onPage())) for (let t1 = now(), again = false; stillGood() && !r.paused && now() - t1 < (stays() || onPage() ? 1500 : 300) && !keysIn();) {
+        await sleep(10); try { view = await appSnapshot(); focused = view && view.focus ? view.focus : null; } catch (_) { break; }
+        // A page that draws itself anew as soon as a field is left takes the keyboard from the next one, which was clicked in the same moment: a person sees that and clicks into it once more.
+        if (again || now() - t1 < 200 || !onPage() || keysIn()) continue; again = true; const c = { x: Math.round(home.x + home.w / 2), y: Math.round(home.y + home.h / 2) }; const e = elFromHit(await elementAt(c)); if (!e || !/field|text area|combo/.test(String(e.kind || '')) || e.enabled === false || !stillGood() || r.paused) continue;
+        await native.clickAt({ x: c.x, y: c.y, button: 'left', clicks: 1, pid: r.mode === 'background' && appInfo && appInfo.pid > 0 ? appInfo.pid : undefined }); log({ kind: 'clicked_again', label: String(e.label || '').slice(0, 60) }); t1 = now();
+      }
       if (home && (stays() || onPage()) && !keysIn()) return finish({ ok: false, reason: onPage() ? 'the page itself has the keyboard, not the field that was clicked; nothing was typed. Look, and click into the field again' : `the keyboard is still in ${focused.kind || 'the field'} "${focused.label || ''}" and did not go to the field that was clicked; nothing was typed` });
       // A password with a Return behind it, while a button has the keyboard: the Return would press that button. A password belongs into a field.
       if (call.name === 'type' && r.mode !== 'background' && focused && /button/.test(`${focused.kind || ''} ${focused.role || ''}`.toLowerCase()) && (a.given === true || a.password || (speaks(r.given) && holds(r.given, String(a.text || ''))))) return finish({ ok: false, typed: 0, reason: `not typed: a button${focused.label ? ` ("${String(focused.label).slice(0, 40)}")` : ''} has the keyboard, not a field. Look, and click into the password field first` });
@@ -1724,6 +1739,7 @@ function createLiveLoop(deps = {}) {
       try { audit({ actor: 'swoopdive', runId: r.runId, action: safe, decision: 'allowed', detail: { rule: verdict.rule, category: verdict.category, app: appInfo && appInfo.name, under, mode: 'live', approved: verdict.verdict === 'confirm', paused: verdict.verdict === 'pause' || undefined } }); }
       catch (_) { r.endWith = { status: 'failed', message: 'The audit ledger could not be written, so SwoopDive stopped before acting.' }; return finish({ ok: false, reason: 'audit' }); }
       r.pageWas = String(((engine && engine.last && engine.last()) || {}).focusedWindow || ''); if (cmd.combo !== r.bareKey) r.bareKey = ''; if (gate.isTerminal(appInfo)) r.shell = call.name === 'type' ? `${r.shell || ''}${cmd.text || ''}`.split(/[\r\n]/).pop().slice(-2000) : call.name === 'key' && /^(?:return|enter|ctrl\+[cu])$/i.test(cmd.combo) ? '' : r.shell; r.did = { kind: call.name, scene: r.scene || null, name: String(a.name || a.target || ''), path: call.name === 'type' && /^(?:[/~]|[a-z]:[\\/]|\\\\)\S/i.test(String(a.text || '')) && !/[\r\n]/.test(String(a.text || '')) };
+      r.wordsPrior = r.lastView && r.lastView.actions === r.actions && r.lastView.v ? wordsThere(r.lastView.v.snapshot, r.appInfo) : null; // only what was read after the step before this one
       try { r.mark = r.markWas = await watcher.status({ maxAge: 60 }); } catch (_) { r.mark = r.markWas = null; } // what the screen was like just before: its effect is measured from here
       if (r.endWith) return finish({ ok: false, reason: 'the screen can no longer be seen' }); if (r.dark || r.losses !== losses) return finish({ ok: false, stale: true, hand: true, reason: r.dark ? handOff() : `${(DARK[r.wasDark] || DARK.broken)[1].replace(/^T/, 't')} for a moment; look at the new picture` }); // seen before then, so not acted on
       const pid = r.mode === 'background' && appInfo && appInfo.pid > 0 ? appInfo.pid : undefined;
@@ -1755,6 +1771,8 @@ function createLiveLoop(deps = {}) {
         if (call.name === 'click') {
           cursor(pt.x, pt.y, safe.slice(0, 40), true); r.clicked = el && /field|text area|combo/.test(String(el.kind || '')) ? el.frame : null; r.fresh = !!r.clicked; { const f = r.clicked && (engine && engine.last && engine.last() || {}).focus; r.keysWere = f && f.frame && spot(f.frame) !== spot(r.clicked) ? spot(f.frame) : ''; r.keysTold = !!r.keysWere && !/combo/.test(String(el.kind || '')) && !around(f.frame, r.clicked); }
           if (!(el && /menu/.test(el.kind))) { const v = engine && engine.last && engine.last(); const m = v && !(named && named.menu) ? rows.place(rows.ofSnapshot({ elements: (v.elements || []).filter((e) => !/menu/.test(e.kind) && (!e.windowIndex || !frontWindow(v) || e.windowIndex === frontWindow(v))) }), pt.y, el && el.frame && el.frame.h) : null; r.row = m && el && m.words.includes(rows.plain(el.label)) ? { ...m, pid: v.app && v.app.pid } : null; } // a key or a menu that comes next belongs to this row
+          // A list that has opened in this moment does not take a click yet: it closes and nothing is chosen. Where the entry lies right under the pointer, the hand is there too early.
+          if (r.listAt && el && /menu item/.test(String(el.kind || '')) && !(named && named.menu)) { const left = listReadyMs - (now() - r.listAt); if (left > 0) await sleep(left); if (!stillGood() || r.paused) return finish({ ok: false, under, reason: r.paused ? 'the user took over' : 'stopped' }); }
           r.clickedAt = r.actedAt = now(); const did = await holding(Number(a.press) > 0, () => native.clickAt({ x: pt.x, y: pt.y, button: cmd.cmd === 'right' ? 'right' : 'left', clicks: cmd.cmd === 'double' ? 2 : 1, pid, ...asKeys(), ...(hold ? { hold } : {}), ...(Number(a.press) > 0 ? { pressMs: Math.min(10000, Number(a.press)) } : {}), ...(named && named.menu ? { menu: true } : {}) }));
           r.listAt = el && (/^(?:pop.?up(?: button)?|menu button|combo ?box)$/i.test(String(el.kind || '')) || (r.listAt && /menu item/.test(String(el.kind || '')))) ? now() : null;
           r.pressed = byName && el && el.frame && !(named && named.menu) ? { at: now(), name: byName, label: el.label, frame: spot(el.frame) } : null;
@@ -2405,6 +2423,8 @@ const screenText = (t) => String(t || '').replace(/^\s*\[e\d+\]/gm, ' ').replace
 /** The windows a name is looked for in: the one in front, and the open menu or list that hangs over it (on Windows a window of its own). 0 is an element without a window. */
 const frontWindows = (snap) => { const f = frontWindow(snap); const up = ((snap && snap.windows) || []).filter((w) => w.popup).map((w) => w.n); return { over: (e) => up.includes(e.windowIndex), has: (e) => !f || e.windowIndex === f || up.includes(e.windowIndex) }; };
 /** What names a thing that is timed: such a wait is kept to the ms. */
+/** So long after its button was clicked a list takes a click on one of its entries (measured: after 0.1 s never, after 0.35 s always). */
+const LIST_READY = 340;
 const BY_CLOCK = /\b(?:rec(?:ord\w*)?|start|stop|play|pause|timer|resume|lap|aufnahme|enregistre\w*|grabar)\b/i;
 /** Which windows and which field with the keyboard there are: when that is another, something has opened. */
 const sceneOf = (snap) => { if (!snap) return null; const box = (f) => (f ? [f.x, f.y, f.w, f.h].map((n) => Math.round(n)).join(',') : ''); const windows = (snap.windows || []).map((w) => box(w.frame)); const f = snap.focus; const x = { app: (snap.app || {}).pid || 0, windows, sheet: !!snap.sheet, focus: f ? `${f.kind || f.role || ''} ${box(f.frame)}` : '' }; return { ...x, all: JSON.stringify(x) }; };
@@ -2428,6 +2448,18 @@ function abovePage(snap, app) {
 function inFront(text, snap) {
   const f = frontWindow(snap); if (!f) return text; const has = frontWindows(snap).has;
   return String(text).split('\n').filter((l) => { const m = /\) w(\d+)(?= |$)/.exec(l); return !m || has({ windowIndex: Number(m[1]) }); }).join('\n');
+}
+/** The words on the page, or in the window in front, without what is typed into fields and without the entries of an open list. */
+function wordsThere(snap, app) { const up = abovePage(snap, app); return new Set(((snap && snap.elements) || []).filter((e) => !up(e) && !up.behind(e) && !/field|area|menu item|window|document|web area/.test(e.kind) && (e.label || e.value)).map((e) => `${e.kind}|${e.label || ''}|${e.value || ''}`)); }
+const AT_IT = /(?:…|\.\.\.)\s*$|(?<!\p{L})(?:loading|saving|sending|uploading|processing|submitting|searching|please wait|one moment|lädt|wird (?:geladen|gespeichert|gesendet|hochgeladen|gesucht)|speichert|bitte warten|chargement|enregistrement|envoi en cours|veuillez patienter|cargando|guardando|enviando|espere|carregando|salvando|aguarde|caricamento|salvataggio|attendere)(?!\p{L})|হচ্ছে|हो रहा/iu;
+/** The user speaks of seconds themselves: then a wait is kept to the clock. */
+const SECONDS = /(?:\d|\b(?:one|two|three|four|five|ten|a few|eine?|zwei|drei|fünf|zehn|une|deux|trois|un|dos|tres|due|tre))[ -]?(?:s|secs?|seconds?|sekunden?|secondes?|segundos?|second[oi])\b|সেকেন্ড|सेकंड|सेकेंड/iu;
+/** Did the last step bring its result? Other words than before stand there, none of the new ones says that something is still going on, no bar runs, and the button that was clicked is not greyed out. */
+function brought(snap, before, app, name = '') {
+  const now1 = wordsThere(snap, app); const fresh = [...now1].filter((x) => !before.has(x)); if (!fresh.length && ![...before].some((x) => !now1.has(x))) return false;
+  if (fresh.some((x) => { const [kind, label, value] = x.split('|'); return /progress|busy|spinner|indicator/.test(kind) || (`${label}${value}`.length < 60 && AT_IT.test(`${label} ${value}`.trim())); })) return false;
+  const up = abovePage(snap, app); if ((snap.elements || []).some((e) => (e.kind === 'button' && e.label && up(e) && STOPS_LOADING.has(String(e.label).normalize('NFC').trim().toLowerCase())) || /progress|busy/.test(e.kind) && !up(e) && !up.behind(e) && !(Number(e.value) >= 100 || Number(e.value) === 1))) return false;
+  return !(name && (snap.elements || []).some((e) => e.kind === 'button' && e.enabled === false && String(e.label || '').toLowerCase() === String(name).toLowerCase()));
 }
 /** A browser whose page has no thing with words on it: white, while the page is on its way. */
 function emptyPage(v, app) {

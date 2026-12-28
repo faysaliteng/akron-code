@@ -17,7 +17,7 @@ const PICTURES = `(async () => { let d = document.getElementById('frame-cost-spo
   const next = () => new Promise((r) => requestAnimationFrame(r)); await next(); await next(); await next(); const all = []; let last = performance.now(); for (let i = 0; i < 24; i++) { d.style.background = i % 2 ? '#111' : '#eee'; await next(); const t = performance.now(); all.push(t - last); last = t; } return all.sort((a, b) => a - b)[12]; })()`;
 
 async function main(argv = process.argv.slice(2)) {
-  const app = await launch({ bin: argv[0], unseen: argv.includes('--unseen') }); const say = (n, ms) => console.log(`${n.padEnd(58)} ${ms.toFixed(1)} ms`);
+  const app = await launch({ bin: require('path').resolve(argv[0]), unseen: argv.includes('--unseen') }); const say = (n, ms) => console.log(`${n.padEnd(58)} ${ms.toFixed(1)} ms`);
   try {
     await app.until("document.querySelector('#root').children.length > 0", { ms: 60000 }); await app.page("localStorage.setItem('autobot:firstRun', '{\"version\":1,\"done\":true}'); setTimeout(() => location.reload(), 50); true"); await sleep(6000);
     console.log(await app.page("navigator.userAgent + ' ' + innerWidth + 'x' + innerHeight + ' x' + devicePixelRatio + ', ' + document.querySelectorAll('*').length + ' elements'"));

@@ -9,6 +9,9 @@
  */
 function compact(o) { const out = {}; for (const k of Object.keys(o || {})) if (o[k] !== undefined && o[k] !== null && o[k] !== '') out[k] = o[k]; return out; }
 
+/** The voice of a call has a process of its own: the one that looks and clicks is ended and started anew when a look takes too long, and in the middle of a call nobody would hear SwoopDive any more. */
+const lines = new Map(); function lineOf(dir) { const hc = require('./helper-client'); if (!lines.has(dir)) lines.set(dir, hc.createHelperClient({ platform: 'darwin', binPath: hc.locateHelper(dir ? { helperDir: dir } : undefined) })); return lines.get(dir); }
+
 function createMacNative({ helper, helperDir = '', side = null, leaveAsks = null, always = null } = {}) {
   const hc = require('./helper-client');
   const plain = hc.withAsks(helper || (helperDir ? hc.createHelperClient({ platform: 'darwin', binPath: hc.locateHelper({ helperDir }) }) : hc.getHelper()), leaveAsks);
@@ -27,6 +30,8 @@ function createMacNative({ helper, helperDir = '', side = null, leaveAsks = null
     available: () => h.available(),
     status: () => h.status(),
     ping: () => h.ping(),
+    /** SwoopDive's voice as the microphone of a call (Line.swift): { do: state | open | say | hush | close }. */
+    line: (a) => (helper ? h : lineOf(helperDir)).call('line', compact(a), a && a.do === 'fresh' ? { timeoutMs: 70000 } : {}), // a program may take twenty seconds to end
     tree: (args) => h.call('ax_tree', compact(args)),
     node: (args) => h.call('ax_node', compact(args)),
     clickAt: ({ x, y, button = 'left', clicks = 1, pid, menu, pressMs, hold, real }) => h.call('click', compact({ real: real || undefined, x, y, button, clicks, pid, pressMs, hold: hold || undefined, menu: menu || undefined, noGlide: pid ? true : undefined })),

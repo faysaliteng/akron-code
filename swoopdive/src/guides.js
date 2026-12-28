@@ -97,6 +97,6 @@ const NO_SKILLS = { text: '', known: '', given: [], skill: null, named: false, h
 function withGuides(skills, guides) {
   const base = skills || NO_SKILLS;
   const mine = (k) => (k.op === 'use' && k.file ? guides.find(k.name) : null);
-  return { ...base, hears: (t) => base.hears(t), promised: (a, b) => base.promised(a, b), waits: (k) => k.op === 'find' || (k.op === 'setting' || k.op === 'camera') && base.waits(k) || k.op === 'use' && (mine(k) ? true : base.waits(k)), async take(k) { const g = mine(k); if (g) return { say: `${guides.textOf(g, { part: k.file })}\nNow go on with the job.` }; return base.take(k); } };
+  return { ...base, hears: (t) => base.hears(t), promised: (a, b) => base.promised(a, b), waits: (k) => k.op === 'find' || (k.op === 'setting' || k.op === 'camera' || k.op === 'talk') && base.waits(k) || k.op === 'use' && (mine(k) ? true : base.waits(k)), async take(k) { const g = mine(k); if (g) return { say: `${guides.textOf(g, { part: k.file })}\nNow go on with the job.` }; return base.take(k); } };
 }
 module.exports = { NO_SKILLS, createGuides, withGuides, parse, placeIn, begins, ours, BY_TOOL };

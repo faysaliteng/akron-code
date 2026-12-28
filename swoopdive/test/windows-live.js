@@ -267,6 +267,14 @@ const person = (name) => ps(`Add-Type -AssemblyName System.Windows.Forms,System.
         return () => ps(`Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*edge-shots*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`);
       } });
     } finally { helper.stop(); } });
+  await check('it scrolls by itself, writes what is said, and knows own commands', async () => {
+    const profile = path.join(OUT, 'edge-itself'); const helper = createWinNative(); /* only for bringing the page to the front */
+    try {
+      return await require('./helpers/by-itself')({ must, front: () => until(async () => { if (/The long story/.test(JSON.stringify((await helper.front()).front))) return true; await helper.open('The long story').catch(() => null); await sleep(300); return false; }, 25000, 'the page did not come to the front'), browse: async (url) => {
+        await ps(`Start-Process msedge -ArgumentList '--user-data-dir="${profile}"','--no-first-run','--no-default-browser-check','--disable-extensions','--new-window','--window-position=60,40','--window-size=900,720','${url}'`);
+        return () => ps(`Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*edge-itself*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`);
+      } });
+    } finally { helper.stop(); } });
   await tools.close();
   native.stop();
   const bad = results.filter((r) => !r[0]); console.log(`\n${results.length - bad.length} of ${results.length} checks passed${bad.length ? `; failed: ${bad.map((r) => r[1]).join('; ')}` : ''}`);
