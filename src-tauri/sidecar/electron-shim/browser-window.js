@@ -345,7 +345,7 @@ class BrowserWindow extends EventEmitter {
   isFocusable() { return !!this._state.focusable; }
   isModal() { return false; } isKiosk() { return false; } isMenuBarVisible() { return false; } isMenuBarAutoHide() { return true; }
   isMovable() { return true; } isMinimizable() { return true; } isMaximizable() { return true; } isClosable() { return true; } isFullScreenable() { return true; }
-  isEnabled() { return true; } isDocumentEdited() { return false; } isVisibleOnAllWorkspaces() { return false; } isTabletMode() { return false; }
+  isEnabled() { return this._state.enabled !== false; } isDocumentEdited() { return false; } isVisibleOnAllWorkspaces() { return false; } isTabletMode() { return false; }
   getParentWindow() { return null; } getChildWindows() { return []; }
   getNativeWindowHandle() { return Buffer.alloc(8); }
   getMediaSourceId() { return ''; }
@@ -383,7 +383,7 @@ class BrowserWindow extends EventEmitter {
   setClosable(v) { this._call('setClosable', !!v); }
   setMinimizable(v) { this._call('setMinimizable', !!v); }
   setMaximizable(v) { this._call('setMaximizable', !!v); }
-  setEnabled(v) { this._call('setEnabled', !!v); }
+  setEnabled(v) { this._state.enabled = !!v; this._call('setEnabled', !!v); }
   setHasShadow(v) { this._call('setShadow', !!v); }
   setBackgroundColor(c) { this._call('setBackgroundColor', String(c)); }
   flashFrame(v) { this._call('flashFrame', !!v); }

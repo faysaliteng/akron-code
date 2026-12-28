@@ -103,9 +103,10 @@ function login(app, started, refused) {
   }
   let on = false; // the last thing the system said; Electron answers this one at once
   const said = (v) => { on = Boolean(v && v.on); };
-  if (process.platform === 'darwin') area.call('login').then(said, () => {});
+  const ask = () => { if (process.platform === 'darwin') area.call('login').then(said, () => {}); }; ask();
   app.setLoginItemSettings = (o) => { area.call('setLogin', { on: Boolean(o && o.openAtLogin) }).then(said, warn); };
-  app.getLoginItemSettings = () => ({ ...more, openAtLogin: on, executableWillLaunchAtLogin: on });
+  // macOS may need a moment until it says yes, and the person can change it in the System Settings: it is asked anew each time.
+  app.getLoginItemSettings = () => { ask(); return { ...more, openAtLogin: on, executableWillLaunchAtLogin: on }; };
 }
 
 function dock(d) {

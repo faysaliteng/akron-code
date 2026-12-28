@@ -15,17 +15,17 @@ The Rust version replaces the old one on a system when none of its features is o
 | macOS | c75427f | GitHub, macOS 26 | over-old |
 | macOS | 8384db5 | GitHub's Mac, run 52218822876 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, self-update, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
 | Windows | c75427f | GitHub, Windows Server 2025 | over-old |
-| Windows | 3f13a2e | GitHub's Windows machine, run 52219720343 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
+| Windows | e88f1628 | GitHub, Windows Server 2025 x64, run 52228701201 | calls-proof, extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, self-update, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
 | Linux | 836cbcf | GitHub, Ubuntu 24.04 | over-old |
-| Linux | 8384db5 | GitHub's Ubuntu machine, run 52218816132 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, self-update, smoke, tour-atoms, tour-settings, tour, window-proof |
+| Linux | e32b7dff | GitHub, Ubuntu 24.04 x64, run 52228708471 | calls-proof, extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, self-update, smoke, tour-atoms, tour-settings, tour, window-proof |
 
 ## Summary
 
 |  | lines | macOS: works / open / worse / missing | Windows: works / open / worse / missing | Linux: works / open / worse / missing |
 |---|---|---|---|---|
-| Features | 50 | 50 / 0 / 0 / 0 | 49 / 1 / 0 / 0 | 50 / 0 / 0 / 0 |
-| Channels | 715 | 656 / 59 / 0 / 0 | 653 / 62 / 0 / 0 | 657 / 58 / 0 / 0 |
-| Electron calls and events in use | 199 | 152 / 47 / 0 / 0 | 146 / 53 / 0 / 0 | 140 / 59 / 0 / 0 |
+| Features | 50 | 50 / 0 / 0 / 0 | 50 / 0 / 0 / 0 | 50 / 0 / 0 / 0 |
+| Channels | 715 | 656 / 59 / 0 / 0 | 654 / 61 / 0 / 0 | 657 / 58 / 0 / 0 |
+| Electron calls and events in use | 199 | 153 / 46 / 0 / 0 | 167 / 32 / 0 / 0 | 158 / 41 / 0 / 0 |
 
 | From the code alone | lines | macOS: works / worse / missing | Windows: works / worse / missing | Linux: works / worse / missing |
 |---|---|---|---|---|
@@ -77,7 +77,7 @@ The Rust version replaces the old one on a system when none of its features is o
 | Tray, menus, dock | works | works | works | works | 1 / 1 / 1 of 1 | the walk through the app (tour.js): 1 | - |
 | Links akron:// and helio:// | works | works | works | works | - | the walk through the app (tour.js): 1; macOS, Windows: entered in the system, opened by another program (system-proof.js): 1 | - |
 | Start at login, keep awake | works | works | works | works | 1 / 1 / 1 of 1 | the walk through the app (tour.js): 1; macOS, Windows: entered in the system and taken out (system-proof.js): 1 | - |
-| Updates of the app | works | open | works | works | 3 / 3 / 3 of 10 | the walk through the app (tour.js): 1; macOS: the version people have today becomes this one, with all that it kept (over-old.js): 3; macOS, Linux: the running app puts a new version in its own place and is there again (self-update.js): 3; Windows: the version people have today becomes this one, with all that it kept (over-old.js): 5; Linux: the version people have today becomes this one, with all that it kept (over-old.js): 2 | Windows: the running app puts a new version in its own place and is there again (self-update.js) |
+| Updates of the app | works | works | works | works | 3 / 3 / 3 of 10 | the walk through the app (tour.js): 1; macOS: the version people have today becomes this one, with all that it kept (over-old.js): 3; the running app puts a new version in its own place and is there again (self-update.js): 3; Windows: the version people have today becomes this one, with all that it kept (over-old.js): 5; Linux: the version people have today becomes this one, with all that it kept (over-old.js): 2 | - |
 | Languages of the window | works | works | works | works | - | the walk through the app (tour.js): 1 | - |
 | Right-click menus | works | works | works | works | - | macOS, Windows: links, words, pictures, fields, spelling (page-proof.js): 11; Linux: links, words, pictures, fields, spelling (page-proof.js): 12 | - |
 | Questions of a page wait for their answer | works | works | works | works | - | yes, no, a long wait, a message (page-proof.js): 5 | - |
@@ -108,17 +108,17 @@ Nothing.
 | `App.setAppUserModelId` | open | open | open | main.js | toasts carry the app's own id: written, not tried in the app yet |
 | `App.setAsDefaultProtocolClient` | open | open | open | main.js | written, not tried in the app yet; the schemes must also stand in the packages |
 | `App.setLoginItemSettings` | open | open | open | app-system.js | macOS 13 and newer, and Windows: written, not tried (a test build must not enter itself) |
-| `BrowserWindow#query-session-end` | open | open | open | last-window-guard.js |  |
-| `BrowserWindow#session-end` | open | open | open | last-window-guard.js, quit-guard.js |  |
+| `BrowserWindow#query-session-end` | open | works | open | last-window-guard.js |  |
+| `BrowserWindow#session-end` | open | works | open | last-window-guard.js, quit-guard.js |  |
 | `BrowserWindow.flashFrame` | open | works | open | notifications.js |  |
-| `BrowserWindow.getOpacity` | open | open | open | swoopdive-underneath.js |  |
+| `BrowserWindow.getOpacity` | open | works | open | swoopdive-underneath.js |  |
 | `BrowserWindow.isContentProtected` | works | open | open | swoopdive-underneath.js |  |
 | `BrowserWindow.isFocusable` | works | open | open | ipc/ipc-swoopdive.js |  |
 | `BrowserWindow.maximize` | works | open | open | window-modes.js, windowstate.js |  |
 | `BrowserWindow.moveTop` | open | works | works | computer-hud.js |  |
-| `BrowserWindow.setEnabled` | open | open | open | bridge-approval.js, ipc/ipc-bugbot.js, ipc/ipc-features.js, ipc/ipc-windows-extensions.js +1 |  |
-| `BrowserWindow.setFullScreen` | open | open | open | window-modes.js |  |
-| `BrowserWindow.setShape` | open | open | open | swoopdive-underneath.js | SwoopDive, the hole in the window beneath: Windows written, not yet seen; macOS and Linux never ask for it (swoopdive-underneath.js) |
+| `BrowserWindow.setEnabled` | open | works | works | bridge-approval.js, ipc/ipc-bugbot.js, ipc/ipc-features.js, ipc/ipc-windows-extensions.js +1 |  |
+| `BrowserWindow.setFullScreen` | open | works | works | window-modes.js |  |
+| `BrowserWindow.setShape` | open | works | works | swoopdive-underneath.js | SwoopDive, the hole in the window beneath: Windows written, not yet seen; macOS and Linux never ask for it (swoopdive-underneath.js) |
 | `BrowserWindow.setTitleBarOverlay` | open | works | open | ipc/ipc-features.js, main.js | the window's own strip with its buttons |
 | `BrowserWindow.unmaximize` | works | open | open | window-modes.js |  |
 | `Clipboard.readImage` | open | open | open | native-clipboard.js |  |
@@ -126,36 +126,35 @@ Nothing.
 | `Clipboard.write` | open | open | open | swoopdive/src/own/hands.js |  |
 | `Clipboard.writeImage` | open | open | open | ctx-image-items.js, ipc/ipc-features-2.js, window-modes.js |  |
 | `Clipboard.writeText` | open | open | open | ctx-image-items.js, native-clipboard.js |  |
-| `CommandLine.getSwitchValue` | open | open | open | app-system.js | as above |
-| `CommandLine.removeSwitch` | open | open | open | debug-port-guard.js | as above |
-| `DesktopCapturer.getSources` | open | open | open | computer.js, computeruse.js, ipc/ipc-swoopdive.js | macOS asks for the permission with it and makes the picture with its own tool; Windows and Linux never need it, computer.js has its own way there |
-| `Dialog.showErrorBox` | open | open | open | main.js |  |
+| `CommandLine.getSwitchValue` | open | works | works | app-system.js | as above |
+| `CommandLine.removeSwitch` | open | works | works | debug-port-guard.js | as above |
+| `DesktopCapturer.getSources` | open | works | works | computer.js, computeruse.js, ipc/ipc-swoopdive.js | the screens; macOS asks for the permission with it and makes the picture with its own tool, Windows and Linux in the shell (none on Wayland, where the desktop keeps it). Single windows are not in the list: computer.js takes those with the system's tools |
+| `Dialog.showErrorBox` | open | works | works | main.js |  |
 | `Dialog.showMessageBox` | open | open | open | ipc/ipc-phone.js, ipc/ipc-windows-extensions.js, ipc-confirm.js, last-window-guard.js +3 |  |
 | `Dialog.showOpenDialog` | open | open | open | ipc/ipc-features-2.js, ipc/ipc-features.js, ipc/ipc-runtimes.js, keybindings.js |  |
 | `Dialog.showSaveDialog` | open | open | open | ipc/ipc-features-2.js, ipc/ipc-runtimes.js, ipc/ipc-windows-extensions.js |  |
 | `Dock.bounce` | open | open | open | ipc/ipc-phone.js, notifications.js |  |
 | `Dock.setBadge` | works | open | open | notifications.js |  |
 | `Menu.setApplicationMenu` | open | open | open | ipc/ipc-windows-extensions.js |  |
-| `NativeTheme#updated` | open | open | open | main.js |  |
+| `NativeTheme#updated` | open | works | works | main.js |  |
 | `PowerMonitor.getSystemIdleTime` | open | open | open | swoopdive-underneath.js | Linux: X11, GNOME and KDE; other Wayland desktops do not say it ("in use"), as with Electron |
-| `Protocol.handle` | open | open | open | main.js, window-security.js |  |
-| `Protocol.isProtocolHandled` | open | open | open | ipc/ipc-windows-extensions.js |  |
+| `Protocol.handle` | open | works | works | main.js, window-security.js |  |
+| `Protocol.isProtocolHandled` | open | works | works | ipc/ipc-windows-extensions.js |  |
 | `SafeStorage.decryptString` | works | works | open | secretstore.js, swoopdive-host.js | with the key above |
 | `SafeStorage.encryptString` | works | works | open | secretstore.js, swoopdive-host.js | with the key above |
 | `Screen.dipToScreenRect` | open | open | open | swoopdive-underneath.js |  |
 | `Screen.screenToDipPoint` | open | open | open | ipc/ipc-swoopdive.js |  |
-| `Session.loadExtension` | open | open | open | ipc/ipc-windows-extensions.js | the app shows an extension's pages itself and runs its background script in a page nobody sees; chrome.extension.getBackgroundPage answers nothing |
-| `Shell.beep` | open | open | open | desktop-recorder.js |  |
+| `Shell.beep` | open | works | works | desktop-recorder.js |  |
 | `SystemPreferences.getMediaAccessStatus` | works | open | open | computeruse.js, ipc/ipc-self-heal.js |  |
 | `SystemPreferences.isTrustedAccessibilityClient` | works | open | open | computer.js, computeruse.js, ipc/ipc-self-heal.js, ipc/ipc-swoopdive.js |  |
 | `Tray#click` | open | open | open | main.js |  |
 | `WebContents#did-navigate-in-page` | works | works | open | computer-hud.js |  |
-| `WebContents#input-event` | open | open | open | ipc/ipc-windows-extensions.js |  |
-| `WebContents.closeDevTools` | open | open | open | browser.js |  |
-| `WebContents.copyImageAt` | open | open | open | ctx-image-items.js |  |
-| `WebContents.getOSProcessId` | open | open | open | perf-probe.js |  |
-| `WebContents.postMessage` | open | open | open | ide/codebase-index.js, ide/pty-worker.js, ide/pty.js, ipc/ipc-voice.js +4 |  |
-| `WebContents.toggleDevTools` | open | open | open | main.js |  |
+| `WebContents#input-event` | open | works | works | ipc/ipc-windows-extensions.js |  |
+| `WebContents.closeDevTools` | open | works | works | browser.js |  |
+| `WebContents.copyImageAt` | open | works | works | ctx-image-items.js |  |
+| `WebContents.getOSProcessId` | open | works | works | perf-probe.js |  |
+| `WebContents.postMessage` | open | works | works | ide/codebase-index.js, ide/pty-worker.js, ide/pty.js, ipc/ipc-voice.js +4 |  |
+| `WebContents.toggleDevTools` | open | works | works | main.js |  |
 | `WebRequest.onBeforeRequest` | open | open | open | verify-ui.js |  |
 | `WebRequest.onCompleted` | open | open | open | verify-ui.js |  |
 | `WebRequest.onErrorOccurred` | open | open | open | verify-ui.js |  |
@@ -167,7 +166,7 @@ Their handler is there. One that only refused in the trial (no account, no key) 
 | System | channels |
 |---|---|
 | macOS | 59: autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:configurePlugin, autobot:cu, autobot:depsInstallLsp, autobot:devcontainerStop, autobot:devcontainerUp, autobot:expandMcpPrompt, autobot:extBridgeInstallBrowser, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevAddMcp, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:replyRecap, autobot:repoPackAddWorkflow, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:runtimesUpdate, autobot:slidesUpload, autobot:testPlugin, autobot:tinySample, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ide:dapInstallAdapter, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
-| Windows | 62: autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:configurePlugin, autobot:cu, autobot:depsInstallLsp, autobot:devcontainerStop, autobot:devcontainerUp, autobot:envTestSsh, autobot:expandMcpPrompt, autobot:extBridgeInstallBrowser, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevAddMcp, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:relaunchApp, autobot:replyRecap, autobot:repoPackAddWorkflow, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:slidesUpload, autobot:speak, autobot:sshListDir, autobot:sshTrustHostKey, autobot:testPlugin, autobot:tinySample, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
+| Windows | 61: autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:configurePlugin, autobot:cu, autobot:depsInstallLsp, autobot:devcontainerStop, autobot:devcontainerUp, autobot:envTestSsh, autobot:expandMcpPrompt, autobot:extBridgeInstallBrowser, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevAddMcp, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:replyRecap, autobot:repoPackAddWorkflow, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:slidesUpload, autobot:speak, autobot:sshListDir, autobot:sshTrustHostKey, autobot:testPlugin, autobot:tinySample, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
 | Linux | 58: autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:configurePlugin, autobot:cu, autobot:depsInstallLsp, autobot:devcontainerStop, autobot:devcontainerUp, autobot:expandMcpPrompt, autobot:extBridgeInstallBrowser, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevAddMcp, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:replyRecap, autobot:repoPackAddWorkflow, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:slidesUpload, autobot:speak, autobot:testPlugin, autobot:tinySample, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
 
 ## Pages and views
@@ -193,7 +192,7 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | components/ProactiveDashboard.jsx | 5 / 5 / 5 | 5 |
 | components/ProjectTrustCard.jsx | 1 / 1 / 1 | 1 |
 | components/QuestionDock.jsx | 13 / 12 / 12 | 14 |
-| components/StatusBar.jsx | 27 / 26 / 27 | 29 |
+| components/StatusBar.jsx | 27 / 27 / 27 | 29 |
 | components/browser/BrowserPaneView.jsx (has guest pages) | 28 / 27 / 27 | 29 |
 | components/chat/AddDocsDialog.jsx | 1 / 1 / 1 | 1 |
 | components/chat/AgentTerminal.jsx | 31 / 31 / 31 | 35 |
@@ -246,7 +245,7 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | components/statusbar/Popover.jsx | 13 / 12 / 12 | 14 |
 | components/statusbar/RightSegments.jsx | 13 / 12 / 12 | 14 |
 | components/statusbar/SegmentMenu.jsx | 13 / 12 / 12 | 14 |
-| components/statusbar/SidebarFoot.jsx | 15 / 13 / 14 | 16 |
+| components/statusbar/SidebarFoot.jsx | 15 / 14 / 14 | 16 |
 | components/statusbar/UsageSegment.jsx | 13 / 12 / 12 | 14 |
 | components/swarm/TeamRoutingBoard.jsx | 13 / 12 / 12 | 14 |
 | components/swoopdive/SwoopDivePanel.jsx | 5 / 5 / 5 | 6 |

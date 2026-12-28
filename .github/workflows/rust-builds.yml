@@ -254,6 +254,11 @@ jobs:
           echo "BIN=$bin" >> "$GITHUB_ENV"
           # What really runs in these apps is written down there (src-tauri/sidecar/ran.js), for docs/RUST-PARITY.md.
           echo "AKRON_RAN=$(node -p "require('path').resolve('test-output/ran.txt')")" >> "$GITHUB_ENV"
+      - name: The clipboard, dialogs with real keys, full screen, colors, requests (calls-proof.js)
+        id: calls_proof
+        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        timeout-minutes: 12
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/calls-proof.js "$BIN" --show --keep test-output/calls-proof 2>&1 | tee test-output/calls-proof.txt
       - name: The main things on the running test build (smoke.js)
         id: smoke
         if: ${{ !cancelled() && steps.where.outcome == 'success' }}

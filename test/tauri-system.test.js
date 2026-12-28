@@ -259,9 +259,10 @@ test('which clipboard a run gets: the one in memory, one of its own, or the real
   const memory = () => ({ readText: () => 'memory' });
   try {
     for (const platform of ['win32', 'linux']) assert.equal(install(memory(), null, { platform, test: true, github: false }).readText(), 'memory', `${platform} on a person's computer`);
-    install(memory(), null, { platform: 'darwin', test: true, github: true }).readText();
+    install(memory(), null, { platform: 'darwin', test: true, github: false }).readText(); // never the person's
+    install(memory(), null, { platform: 'darwin', test: true, github: true }).readText(); // nobody's: the real one can be tried there (calls-proof.js)
     install(memory(), null, { platform: 'darwin', test: false }).readText();
-    assert.deepEqual(asked, [['get', `akron-test-${process.pid}`], ['get', undefined]]);
+    assert.deepEqual(asked, [['get', `akron-test-${process.pid}`], ['get', undefined], ['get', undefined]]);
     index.area = () => null;
     assert.equal(install(memory(), null, { platform: 'darwin', test: true }).readText(), 'memory', 'no library: nothing else is tried');
   } finally { index.area = real; }
