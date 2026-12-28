@@ -175,10 +175,10 @@ function isBelow(pid, roots, parents) {
   return false;
 }
 let parentsCache = { at: 0, promise: null };
-function parentsWindows() {
+function parentsWindows(exec) {
   const now = Date.now();
   if (parentsCache.promise && now - parentsCache.at < OWNER_CACHE_MS) return parentsCache.promise;
-  parentsCache = { at: now, promise: deps.execText('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', PARENTS_PS], 8000).then(parentsOf).catch(() => new Map()) };
+  parentsCache = { at: now, promise: exec('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', PARENTS_PS], 8000).then(parentsOf).catch(() => new Map()) };
   return parentsCache.promise;
 }
 
@@ -196,7 +196,14 @@ async function windowsListeners(exec) {
   const listen = parseNetstatListen(out);
   const ask = unseenPids(listen);
   if (ask.length) rememberWinProcs(await exec('powershell.exe', psArgs(ask), 8000), ask);
-  return winRows(listen);
+  return withStarted(winRows(listen), exec);
+}
+/** Rows below an `npm run` that this app started get the folder of that project, for everybody who asks for the ports. */
+async function withStarted(rows, exec) {
+  const roots = [...started].filter(([, pid]) => pid > 0).map(([key, pid]) => ({ pid, cwd: key.slice(0, key.lastIndexOf('::')) }));
+  if (!roots.length || !rows.length) return rows;
+  const parents = await parentsWindows(exec);
+  return rows.map((r) => { const root = !r.cwd && roots.find((o) => isBelow(r.pid, [o.pid], parents)); return root ? { ...r, cwd: root.cwd } : r; });
 }
 
 function listenersByOwnerWindows({ exec = execFileSync } = {}) {
@@ -339,11 +346,7 @@ async function detect(cwd) {
   let port = null;
   if (owners) {
     // 1. A server started from this project, on whatever port it chose.
-    let mine = owners.filter((r) => (insideProject(r.cwd, cwd) || cmdlineInProject(r.cmdline, cwd)) && !NOT_A_DEV_SERVER.test(r.command)).map((r) => r.port);
-    if (!mine.length && owners.length && deps.platform() === 'win32') {
-      const roots = [...started].filter(([key, pid]) => pid > 0 && key.startsWith(cwd + '::')).map(([, pid]) => pid);
-      if (roots.length) { const parents = await parentsWindows(); mine = owners.filter((r) => isBelow(r.pid, roots, parents) && !NOT_A_DEV_SERVER.test(r.command)).map((r) => r.port); }
-    }
+    const mine = owners.filter((r) => (insideProject(r.cwd, cwd) || cmdlineInProject(r.cmdline, cwd)) && !NOT_A_DEV_SERVER.test(r.command)).map((r) => r.port);
     const known = CANDIDATES.map((c) => c.port).filter((p) => mine.includes(p));
     if (known.length) {
       port = known[0];

@@ -42,7 +42,9 @@ function mac(bin, dir) {
 function windows(setup) {
   const run = (args) => { const r = cp.spawnSync(setup, args, { stdio: 'inherit', timeout: 600000 }); assert.equal(r.status, 0, `${path.basename(setup)} ${args.join(' ')}`); };
   const homes = [path.join(process.env.LOCALAPPDATA, 'Akron Code'), path.join(process.env.LOCALAPPDATA, 'Programs', 'Akron Code')]; for (const h of homes) assert.ok(!fs.existsSync(path.join(h, 'app')), `${h} is there already`);
-  run(['/P']); const at = homes.find((h) => fs.existsSync(path.join(h, 'app'))); assert.ok(at, 'installed'); const exe = fs.readdirSync(at).find((f) => /^akron.code\.exe$/i.test(f)); assert.ok(exe, fs.readdirSync(at).join(', '));
+  run(['/P']); const reg = String(cp.spawnSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall', '/s', '/v', 'InstallLocation'], { encoding: 'utf8' }).stdout || '');
+  const told = [...reg.matchAll(/InstallLocation\s+REG_SZ\s+"?([^"\r\n]*akron[^"\r\n]*)/gi)].map((m) => m[1].trim()); // where Windows itself says that it is
+  const at = [...told, ...homes].find((h) => fs.existsSync(path.join(h, 'app'))); assert.ok(at, `installed: ${told.join(', ') || 'Windows knows of none'}; ${[process.env.LOCALAPPDATA, path.join(process.env.LOCALAPPDATA, 'Programs'), ...told].map((d) => { try { return `${d}: ${fs.readdirSync(d).slice(0, 30).join(' ')}`; } catch (_) { return `${d}: not there`; } }).join(' | ')}`); const exe = fs.readdirSync(at).find((f) => /^akron.code\.exe$/i.test(f)); assert.ok(exe, fs.readdirSync(at).join(', '));
   const mark = path.join(at, 'app', 'of-the-old-version'); fs.writeFileSync(mark, 'old');
   return { program: path.join(at, exe), update: setup, more: '', which: `return require('fs').existsSync(${JSON.stringify(mark)}) ? 'old' : 'new';`,
     hand(env) { // what the desktop gives to programs it opens
