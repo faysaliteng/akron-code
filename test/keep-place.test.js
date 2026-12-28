@@ -7,10 +7,11 @@ const { pathToFileURL } = require('url');
 async function load() {
   const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'keep-place-')), 'k.mjs');
   const r = require('esbuild').transformSync(fs.readFileSync(path.join(__dirname, '..', 'src/components/chat/KeepPlace.jsx'), 'utf8'), { loader: 'jsx', format: 'esm' });
-  fs.writeFileSync(out, r.code.replace(/from "react"/, `from ${JSON.stringify(pathToFileURL(require.resolve('react')).href)}`));
+  const near = pathToFileURL(path.join(__dirname, '..', 'src/utils/farPacks.js')).href;
+  fs.writeFileSync(out, r.code.replace(/from "[^"]*farPacks\.js"/, `from ${JSON.stringify(near)}`).replace(/from "react"/, `from ${JSON.stringify(pathToFileURL(require.resolve('react')).href)}`));
   return (await import(pathToFileURL(out).href)).KeepPlace;
 }
-const run = (K, el, prev, next, grow) => { const k = new K(next); k.props = next; const s = k.getSnapshotBeforeUpdate(prev); grow(); k.componentDidUpdate(prev, null, s); k.componentWillUnmount(); return s; };
+const run = (K, el, prev, next, grow) => { const k = new K(next); k.props = next; const s = k.getSnapshotBeforeUpdate(prev); grow(); k.componentDidUpdate(prev, null, s); return s; };
 
 test('at the end it stays at the end, and in the middle the same line stays in view', async () => {
   const K = await load();

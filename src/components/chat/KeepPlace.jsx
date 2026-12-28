@@ -1,4 +1,5 @@
 import React from 'react';
+import { holdPlace } from '../../utils/farPacks.js';
 
 /**
  * A long chat opens with its last messages, and the earlier ones come in above them (hooks/useChatTail.js). The line somebody
@@ -15,11 +16,9 @@ export class KeepPlace extends React.Component {
   componentDidUpdate(_prev, _state, below) {
     if (below === null) return;
     const el = this.props.box.current; if (!el) return;
-    el.style.overflowAnchor = 'none'; clearTimeout(this.t); this.t = setTimeout(() => { el.style.overflowAnchor = ''; }, 500);
+    holdPlace(el);
     const top = el.scrollHeight - below; if (Math.abs(el.scrollTop - top) > 1) el.scrollTop = top;
   }
-
-  componentWillUnmount() { clearTimeout(this.t); }
 
   render() { return null; }
 }
