@@ -1440,8 +1440,8 @@
     ]
    },
    {
-    "commit": "0ed2753e6ef6a528de6d26bbbd0c8c9f3a3ce22b",
-    "where": "GitHub, windows-2025, run 52263694307",
+    "commit": "3e9d5755cad9254ec7fc7cd851f1c162392f1ee3",
+    "where": "GitHub, Windows Server 2025, run 52313298911",
     "proofs": [
      "calls-proof",
      "extension-proof",
@@ -1551,8 +1551,8 @@
    "guest-check/start: a link in the chat opens in the pane": true,
    "guest-check/start: quits by itself": true,
    "guest-check/start: the app is there": true,
-   "install/the self-test ended with 0 after 5948 ms": true,
-   "install/with one byte changed in the licence gate it ended with 1 after 761 ms": true,
+   "install/the self-test ended with 0 after 4534 ms": true,
+   "install/with one byte changed in the licence gate it ended with 1 after 769 ms": true,
    "over-old/AkronCode-1.9.0-win-setup-x64.exe over 1.8.70": true,
    "over-old/the self-test ended with 0 after 4343 ms": true,
    "over-old/the self-test ended with 0 after 9740 ms": true,

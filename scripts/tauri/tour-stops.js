@@ -65,11 +65,24 @@ module.exports = (x) => {
 
   F('Voice: typing, reading aloud, talking',
     ['its models are listed, and sound goes to the back end as sound', async () => { const i = await fine("A.voice('info')"); const r = await call("A.voice('once', { samples: new Float32Array(16000), lang: 'en' })"); assert.ok(r.ok || r.none, `the samples did not arrive: ${J(r)}`); return J(i.models || i).slice(0, 160); }],
-    ...(show ? [['a spoken sentence becomes text', async () => {
+    ...(show || process.env.AKRON_HEAR ? [['a spoken sentence becomes text', async () => {
       const wav = path.join(P, 'said.wav'); const words = 'My garden needs six hours of sun.';
       if (mac) execFileSync('say', ['-o', wav, '--data-format=LEI16@16000', '-v', 'Samantha', words]); else if (!win) execFileSync('flite', ['-voice', 'slt', '-t', words, '-o', wav]); else execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono); $s.SetOutputToWaveFile('${wav}', $f); $s.Speak('${words}'); $s.Dispose()`]);
       const g = await call("A.voice('get', { id: 'quick' })", { ms: 600000 }); assert.ok(g && g.ok !== false, J(g).slice(0, 300)); const b = fs.readFileSync(wav); const d = b.indexOf('data') + 8; const n = []; for (let i = d; i + 1 < b.length; i += 2) n.push(Math.round(b.readInt16LE(i) / 3.2768) / 10000);
       const r = await call(`A.voice('once', { samples: Float32Array.from(${J(n)}), lang: 'en' })`, { ms: 120000 }); assert.match(String(r.text), /garden needs six hours of sun/i, J(r)); return r.text;
+    }], ['Bengali is read by a natural voice, and written in its own letters', async () => {
+      const words = 'আমার বাগানে ছয় ঘণ্টা রোদ লাগে। কাজ শেষ হলে আমাকে জানাও।'; for (const id of ['india', 'precise']) { const g = await call(`A.voice('get', { id: ${J(id)} })`, { ms: 900000 }); assert.ok(g && g.ok !== false, `${id}: ${J(g).slice(0, 300)}`); }
+      const r = await call(`(async () => {
+        const S = AudioBufferSourceNode.prototype; const start = S.start; const got = []; S.start = function (...a) { got.push(this.buffer); if (${show}) return start.apply(this, a); setTimeout(() => this.onended && this.onended(), 50); };
+        try {
+          await A.voice('use', { lang: 'bn', model: 'precise' }); const said = await A.voice('say', { text: ${J(words)}, lang: '', who: 'bengali' }); await A.voice('over', { who: 'bengali' });
+          for (let i = 0; i < 240 && got.length < 2; i++) await new Promise((f) => setTimeout(f, 250)); if (!got.length) return { said, text: '', why: 'no natural voice was heard' };
+          const all = []; for (const b of got) { const x = b.getChannelData(0); for (let i = 0; i < Math.floor(x.length * 16000 / b.sampleRate); i++) all.push(x[Math.floor(i * b.sampleRate / 16000)]); for (let i = 0; i < 8000; i++) all.push(0); }
+          await A.voice('hush'); const w = await A.voice('once', { samples: Float32Array.from(all), lang: 'bn' }); return { pieces: got.length, seconds: all.length / 16000, text: w.text };
+        } finally { S.start = start; await A.voice('use', { lang: '', model: '' }); }
+      })()`, { ms: 240000 });
+      const flat = (s) => [...String(s || '').normalize('NFC').replace(/[^\p{L}\p{M}]/gu, '')]; const [x, y] = [flat(r.text), flat(words)]; let row = y.map((_, i) => i + 1); row.unshift(0); for (let i = 1; i <= x.length; i++) { const q = [i]; for (let j = 1; j <= y.length; j++) q[j] = Math.min(row[j] + 1, q[j - 1] + 1, row[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1)); row = q; }
+      assert.ok(row[y.length] <= y.length * 0.2, `${row[y.length]} of ${y.length} letters wrong: ${J(r)}`); return `${r.pieces} pieces, ${r.seconds.toFixed(1)} s, ${row[y.length]} of ${y.length} letters wrong: ${r.text}`;
     }]] : []));
 
   F('Browser extension in the user\'s Chrome',
