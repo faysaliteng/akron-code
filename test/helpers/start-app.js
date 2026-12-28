@@ -99,6 +99,6 @@ boot().then((all) => {
     // The other half of the test: the same process, and now something does need a part.
     const r = await require(path.join(REPO, 'electron', 'parts.js')).need('node').catch((e) => ({ ok: false, error: String(e) }));
     said('needed', Boolean(r.ok), r.error || '');
-    later(() => process.exit(0), 4000);
+    later(() => process.exit(0), 12000);
   }, seconds * 1000);
 }).catch((e) => { console.error(e.stack); process.exit(1); });

@@ -77,7 +77,7 @@ test('settings: buttons keep their words, plans are read whole, cards stand apar
 });
 
 test('a short notice does not lie over the way out of the settings', () => {
-  assert.match(read('src/styles/settings-tidy.css'), /\.app:has\(\.settings-fullscreen\) \.notif-toast-pop \{ top: auto; bottom: \d+px; \}/);
+  assert.match(read('src/styles/settings-tidy.css'), /:root:not\(\.akron-compact\) \.app:has\(> \.settings-fullscreen\) \.notif-toast-pop \{ top: auto; bottom: \d+px; \}/);
   assert.match(read('src/main.jsx'), /narrow-window\.css'[\s\S]*settings-tidy\.css'[\s\S]*carbon-everywhere\.css'/);
 });
 
