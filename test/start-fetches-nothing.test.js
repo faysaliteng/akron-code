@@ -61,12 +61,16 @@ for (const version of ['Electron', 'Rust']) test(`the start of the app fetches n
 
   const started = said.find((m) => m.what === 'started');
   assert.ok(started && started.more[0] > 300, `the start-up ran: ${err.slice(-2000)}`);
-  assert.deepEqual(started.more[1], ['git', 'python', 'node'], 'this computer has none of them');
+  // A Mac's /usr/bin/git and python3 only offer to install the real ones; on Linux they are the real ones.
+  const there = (c) => process.platform === 'linux' && ['/usr/bin', '/bin', '/usr/sbin', '/sbin'].some((d) => fs.existsSync(path.join(d, c)));
+  assert.deepEqual(started.more[1], [['git', 'git'], ['python', 'python3'], ['node', 'node']].filter(([, c]) => !there(c)).map(([id]) => id), 'what this computer has not');
   assert.ok(atStart, `the start-up went on to its end: ${err.slice(-2000)}`);
   const looked = [...new Set(said.filter((m) => m.what === 'cli').map((m) => m.more[0]))];
   assert.deepEqual(atStart, [], `asked for at the start, with nobody at work; CLIs started: ${looked.join(', ')}`);
   assert.deepEqual(rows.filter((a) => a.needsSignIn).map((a) => a.id), [], 'a CLI that cannot answer without Node is not taken for signed out');
   assert.deepEqual(asked, ['/node.tar.zst'], 'the same process asks once something needs Node, and only for that');
   assert.deepEqual(said.find((m) => m.what === 'needed').more, [true, '']);
-  assert.match(fs.readFileSync(path.join(root, 'ran'), 'utf8'), /codex login status/, 'with Node here, who is signed in is looked up');
+  // Told by what the app starts, not by the made-up Node: a Node that this computer has in another folder may be found first.
+  const after = said.slice(said.findIndex((m) => m.what === 'needed')).filter((m) => m.what === 'cli').map((m) => [m.more[0], ...m.more[1]].join(' '));
+  assert.ok(after.includes('codex login status'), `with Node here, who is signed in is looked up; started: ${after.join(', ')}`);
 });
