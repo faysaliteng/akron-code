@@ -86,3 +86,13 @@ test('drawing: a picture that changes without a word is told as that, with the p
   };
   const a = await run(true); assert.deepStrictEqual([a.r.status, a.n], ['done', 12]); assert.match(a.asked[1], /the words and controls are the same as on screen 1, but the picture has changed\./); assert.match(a.asked[1], /\[PICTURE\]/); assert.ok(!a.asked.some((x) => /changes nothing/.test(x))); assert.ok(a.waits.every((x) => x[0] <= 300), JSON.stringify(a.waits));
 });
+
+test('a long order that says "tell me" and "how" somewhere far apart is a job, not a wish to be shown something', () => {
+  const plan = `Please carry out this plan from the first part to the last. ${'The club meets on Saturday, and there is much to prepare for it. '.repeat(12)}Should it cost more, do not order and tell me.\n\n9. How to finish\nTell me what was done.`;
+  assert.ok(!TEACH.test(plan)); assert.ok(TEACH.test(`Show me how to make a table. ${'It is for my school report about birds. '.repeat(20)}`));
+});
+
+test('"order them" is an order to buy, and "in order" is not', () => {
+  const { pays } = require('../src/live-loop'); const said = (t) => pays(t) === 'pause';
+  assert.ok(said('We need three packs of tea and two of biscuits. Order them in the shop, cash on delivery.')); assert.ok(said('Order the following in the shop: tea.')); assert.ok(!said('Put the files in order the way they were')); assert.ok(!said('Do not order them'));
+});

@@ -158,6 +158,7 @@ function createLinuxNative({ helper, spawnFn, bin, scriptPath: sp, leaveAsks = n
   return { ...withScreen(h, { platform: 'linux', mapRole: atspiRole, backgroundPosting: false, always }),
     /** Open a file of the person's: in the app of this name, or in the usual one; `usualApp` says which that is ('' for none). */
     openFile: ({ file, app = '' }) => h.call('open', compact({ file, app: app || undefined })), usualApp: async (file) => (await h.call('usual_app', { file })).name,
+    ...require('./linux-line').createLinuxLine(), // its voice as a microphone, for calls
     monitorBin: () => program, monitorSpawn: start };
 }
 
