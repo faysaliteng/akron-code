@@ -10,7 +10,7 @@ const real = { on: ['darwin', 'win32'] };
 const NEED = {
   'Chat with every AI (API keys, sign-ins, own servers, free router)': [line('a message and its answer (smoke.js)', /^smoke\/a message gets the answer/)],
   'SwoopDive with its button, bar and pointer': [line('it sees a real screen (tour.js --show)', /^tour\/SwoopDive[^:]*: it sees the screen/), line('its windows, its sign, Stop (window-proof.js)', /^window-proof\/swoopdive: /)],
-  'Voice: typing, reading aloud, talking': [line('a spoken sentence becomes text (tour.js --show)', /^tour\/Voice: typing, reading aloud, talking: a spoken sentence/), line('the microphone, also while the window is hidden (page-proof.js)', /^page-proof\/voice: /)],
+  'Voice: typing, reading aloud, talking': [line('a spoken sentence becomes text (tour.js --show)', /^tour\/Voice: typing, reading aloud, talking: a spoken sentence/), line('Bengali is read by a natural voice and written in its own letters (tour.js --show)', /^tour\/Voice: typing, reading aloud, talking: Bengali is read/), line('the microphone, also while the window is hidden (page-proof.js)', /^page-proof\/voice: /)],
   'Browser pane with the agent\'s own tools': [line('pages, tabs, the agent\'s hands, what a page may not (guest-check.js)', /^guest-check\/(pane|nav|agent|safe|more): /), line('pictures of a page (page-proof.js)', /^page-proof\/capture: /)],
   'Live preview of the user\'s own app': [line('a dev server in its frame, what goes wrong there, an element picked (guest-check.js)', /^guest-check\/live: /)],
   'VS Code extensions (views, icons, themes)': [line('windows of extensions with their background (extension-proof.js)', /^extension-proof\//)],

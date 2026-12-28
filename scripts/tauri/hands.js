@@ -34,7 +34,7 @@ function shownNames() {
   return powershell(`Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; $all = [Windows.Automation.Condition]::TrueCondition; foreach ($w in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $all)) { $c = $w.Current; $k = 0; $s = @(); if ($c.ClassName -notmatch '^(Chrome_WidgetWin|Progman|WorkerW|Tauri|ConsoleWindow|CASCADIA)') { try { foreach ($e in $w.FindAll('Descendants', $all)) { if ($e.Current.Name -and $k -lt 40) { $s += $e.Current.Name; $k += 1 } } } catch {} } '{0} "{1}": {2}' -f $c.ClassName, $c.Name, ($s -join ' | ') }`).slice(0, 3000);
 }
 
-/** macOS: what the banners of the system say, and with `press` the first of `press`'s actions of the banner with `words`. */
+/** macOS: what the banners of the system say, and with `press` the first of `press`'s actions of the banner with `words`. A banner that went away while it was pressed was not pressed: the next one is tried. */
 function banner(words, press = [], mouse = false) {
   alone();
   return JSON.parse(jxa(`const se = Application('System Events'); const seen = []; let did = null; let p = null;
@@ -44,7 +44,7 @@ function banner(words, press = [], mouse = false) {
     let at = null; const walk = (e) => { const all = words(e, true).join(' | '); const acts = safe(() => e.actions(), []); const names = acts.map((a) => safe(() => a.name(), '') + ' ' + safe(() => a.description(), ''));
       if (names.length) seen.push({ says: all.slice(0, 300), can: names });
       for (const x of safe(() => e.uiElements(), [])) { walk(x); if (did) return; }
-      if (!did && all.includes(${JSON.stringify(words)})) for (const w of ${JSON.stringify(press)}) { const i = names.findIndex((n) => n.includes(w) && !/Don|Nicht/.test(n)); if (i >= 0) { const p0 = safe(() => e.position(), null); const s0 = safe(() => e.size(), null); if (p0 && s0) at = { x: p0[0] + s0[0] / 2, y: p0[1] + s0[1] / 2 }; if (${mouse}) { if (!at) continue; } else acts[i].perform(); did = names[i]; return; } } };
+      if (!did && all.includes(${JSON.stringify(words)})) for (const w of ${JSON.stringify(press)}) { const i = names.findIndex((n) => n.includes(w) && !/Don|Nicht/.test(n)); if (i >= 0) { const p0 = safe(() => e.position(), null); const s0 = safe(() => e.size(), null); if (p0 && s0) at = { x: p0[0] + s0[0] / 2, y: p0[1] + s0[1] / 2 }; if (${mouse}) { if (!at) continue; } else { try { acts[i].perform(); } catch (e) { continue; } } did = names[i]; return; } } };
     for (const w of p ? safe(() => p.windows(), []) : []) walk(w); JSON.stringify({ seen, did, at, there: Boolean(p) });`));
 }
 

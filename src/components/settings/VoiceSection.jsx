@@ -58,6 +58,7 @@ export function VoiceSection({ settings, setSettings }) {
     </span>
   ) : null);
   const natural = (info && info.natural) || {};
+  const india = (info && info.india) || {};
 
   return (
     <>
@@ -118,10 +119,14 @@ export function VoiceSection({ settings, setSettings }) {
               <span><b>Natural voices</b>{natural.has && <em className="voice-tag on">Ready</em>}<br /><small className="muted">Ten voices in 31 languages, made on this computer. Until they are here, and for other languages, the voice of your computer reads.</small>{!natural.has && natural.licence && <><br /><small><a href={natural.licence} onClick={(e) => { e.preventDefault(); window.autobot.openExternal(natural.licence); }}>Licence with rules for their use</a></small></>}</span>
               {load('talk') || (!natural.has ? <button type="button" className="btn-mini" disabled={!!getting} onClick={() => get('talk')}>{tf('Download {size}', { size: mb(natural.bytes) })}</button> : natural.mine ? <button type="button" className="btn-mini" onClick={() => drop('talk')}>Remove</button> : null)}
             </div>
+            <div className="ct-row voice-model" data-testid="voice-india">
+              <span><b>Natural voices for Bengali and other languages of South Asia</b>{india.has && <em className="voice-tag on">Ready</em>}<br /><small className="muted">Bengali, Assamese, Kannada, Malayalam, Marathi, Nepali, Punjabi, Tamil, Telugu and more, made on this computer. Recorded in India by AI4Bharat, IIT Madras.</small>{!india.has && india.licence && <><br /><small><a href={india.licence} onClick={(e) => { e.preventDefault(); window.autobot.openExternal(india.licence); }}>Licence CC BY 4.0</a></small></>}</span>
+              {load('india') || (!india.has ? <button type="button" className="btn-mini" disabled={!!getting} onClick={() => get('india')}>{tf('Download {size}', { size: mb(india.bytes) })}</button> : india.mine ? <button type="button" className="btn-mini" onClick={() => drop('india')}>Remove</button> : null)}
+            </div>
           </div>
         )}
         <div className="row" style={{ marginTop: 8 }}>
-          {natural.has && (
+          {(natural.has || india.has) && (
             <label>Voice
               <select value={settings.voiceSpeaker || 'F5'} onChange={(e) => patch({ voiceSpeaker: e.target.value })}>
                 {VOICES.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}

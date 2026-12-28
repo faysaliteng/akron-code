@@ -16,7 +16,7 @@ const quietly = { tail: 1, watchMs: 1e6, idleMs: 1e6, waits: [5, 5, 5], next: 1e
 function stage(config = {}, more = {}) {
   const { createVoiceService } = require(`${V}service`);
   const s = { events: [], mics: [], engines: [], said: [], hushed: 0, has: new Set(['quick', 'spot', 'talk']) };
-  s.shelf = { pick: (chosen) => (s.has.has(chosen) ? chosen : s.has.has('quick') ? 'quick' : ''), has: (id) => s.has.has(id), config: () => ({}), vadFor: () => 'vad', home: () => 'home', list: () => [], talk: () => ({}), busy: () => null, stop() {}, drop() {}, get: async () => {} };
+  s.shelf = { pick: (chosen) => (s.has.has(chosen) ? chosen : s.has.has('quick') ? 'quick' : ''), has: (id) => s.has.has(id), config: () => ({}), vadFor: () => 'vad', home: () => 'home', list: () => [], talk: () => ({}), india: () => ({}), busy: () => null, stop() {}, drop() {}, get: async () => {} };
   const spawn = () => { const e = new EventEmitter(); e.got = []; e.postMessage = (m) => { e.got.push(m); }; e.kill = () => { e.dead = true; }; e.tell = (m) => e.emit('message', m); e.ops = () => e.got.filter((m) => m && m.op).map((m) => m.op); e.last = (op) => e.got.filter((m) => m && m.op === op).pop(); s.engines.push(e); return e; };
   s.v = createVoiceService({ shelf: s.shelf, engine: () => (more.none ? '' : '/engine'), spawn, emit: (e, to) => s.events.push({ ...e, to }), mic: (on, to) => { s.mics.push([on, to]); }, config, mouth: ({ emit }) => { s.sound = (last = true) => emit({ kind: 'sound', samples: new Float32Array(10), rate: 44100, last }); return { say: (x) => { s.said.push(x.text); return more.voiceless !== true; }, hush: () => { s.hushed++; }, warm() {}, quit() {}, close() {} }; }, ...quietly, ...more });
   s.e = () => s.engines[s.engines.length - 1]; s.kinds = () => s.events.filter((e) => e.kind !== 'state').map((e) => e.kind); s.of = (k) => s.events.filter((e) => e.kind === k).pop(); s.micOn = () => (s.mics.length ? s.mics[s.mics.length - 1][0] : false);
@@ -159,6 +159,18 @@ test('models of the SwoopDive app are read from there and never deleted', () => 
   s.drop('talk'); assert.equal(s.has('talk'), true); assert.equal(fs.existsSync(own), false); assert.equal(s.pick(''), '');
   assert.equal(modelFor(['de', 'en']), 'quick'); assert.equal(modelFor(['bn']), 'precise'); assert.equal(modelFor(['sw']), 'world');
   for (const m of [...Object.values(MODELS), TALK]) { assert.match(m.sha256, /^[0-9a-f]{64}$/); assert.match(`${m.host || 'https://github.com/'}`, /^https:\/\/github\.com\//); } fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('Bengali and its neighbours are read by a natural voice, the woman or the man that was chosen', async () => {
+  const { createMouth, SPEAKS, needsIndia } = require(`${V}lib/mouth`); const { INDIA } = require(`${V}lib/models`); const { EventEmitter } = require('events');
+  const made = []; const said = []; const has = new Set(['talk', 'india']); const settings = { talkVoice: 'F5', talkSpeed: 1, talkTone: 'natural', talks: 'always' };
+  const spawn = () => { const e = new EventEmitter(); e.got = []; e.postMessage = (m) => { e.got.push(m); if (m.op === 'say') m.pieces.forEach((_, i) => e.emit('message', { kind: 'sound', id: m.id, samples: new Float32Array(10), rate: 22050, last: i === m.pieces.length - 1 })); }; e.kill = () => {}; made.push(e); return e; };
+  const mouth = createMouth({ store: { settings: () => settings }, models: { has: (id) => has.has(id), config: (id) => ({ id }) }, spawn, emit: (e) => said.push(e) });
+  assert.equal(mouth.say({ text: 'আমি ২৫টা পাতা বানিয়েছি। এখন দেখো।', lang: 'bn' }), true); const [load, first] = made[0].got; assert.equal(load.model.id, 'india'); assert.equal(first.lang, 'bn'); assert.equal(first.sid, 2); assert.ok(first.style && first.style.emotion_id >= 0);
+  assert.doesNotMatch(first.pieces.join(' '), /[0-9০-৯]/, 'numbers are written as words'); assert.equal(said.filter((e) => e.kind === 'sound').length, first.pieces.length);
+  settings.talkVoice = 'M5'; mouth.say({ text: 'কাজ শেষ হয়েছে।', lang: 'bn' }); assert.equal(made[0].got.at(-1).sid, 3); mouth.say({ text: 'The work is finished now.', lang: 'en' }); assert.equal(made[1].got[0].model.id, 'talk'); assert.equal(made[1].got[1].style, undefined);
+  has.delete('india'); assert.equal(mouth.say({ text: 'কাজ শেষ হয়েছে।', lang: 'bn' }), false, 'without the part the voice of the computer reads'); mouth.close();
+  assert.ok(SPEAKS.has('bn') && needsIndia('bn') && !needsIndia('hi') && !needsIndia('en')); assert.match(INDIA.sha256, /^[0-9a-f]{64}$/); assert.match(INDIA.host, /^https:\/\/github\.com\//); assert.match(INDIA.credit, /AI4Bharat.*CC BY 4\.0/);
 });
 
 test('the speech engine: a packaged app takes only the one that came with it', () => {
