@@ -34,7 +34,7 @@ for (const version of ['Electron', 'Rust']) test(`the start of the app fetches n
   write(path.join(plugin, '.git', 'HEAD'), 'ref: refs/heads/main\n');
   write(path.join(data, 'plugins.json'), { gitSources: { mine: { id: 'mine', dir: plugin, branch: 'main', commitSha: '0'.repeat(40) } } });
   write(path.join(data, 'lsp-servers', 'node_modules', '.bin', 'pyright-langserver'), '#!/usr/bin/env node\n', 0o755);
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 }));
 
   // The part for Node: it writes down what it is asked to run.
   write(path.join(root, 'part', 'bin', 'node'), `#!/bin/sh\necho "$*" >> '${root}/ran'\n`, 0o755);
@@ -48,7 +48,7 @@ for (const version of ['Electron', 'Rust']) test(`the start of the app fetches n
   t.after(() => server.close());
 
   const child = spawn(process.execPath, [path.join(__dirname, 'helpers', 'start-app.js'), String(SECONDS), `http://127.0.0.1:${server.address().port}/`], {
-    cwd: project, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: project, stdio: ['ignore', 'pipe', 'pipe'], detached: true, // a group of its own, see below
     env: { ...process.env, AKRON_START_TAURI: version === 'Rust' ? '1' : '', AKRON_PARTS_LIST: path.join(root, 'list.json'), HOME: home, AUTOBOT_HOME: data, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), CODEX_HOME: path.join(home, '.codex'), XDG_CONFIG_HOME: path.join(home, '.config'), AKRON_START_ROOT: root },
   });
   const said = []; let err = ''; let atStart = null; let rows = []; let rest = '';
@@ -58,6 +58,8 @@ for (const version of ['Electron', 'Rust']) test(`the start of the app fetches n
     for (const l of lines) { let m; try { m = JSON.parse(l); } catch (_) { continue; } if (!m || !m.what) continue; said.push(m); if (m.what === 'start over') { atStart = asked.slice(); rows = JSON.parse(fs.readFileSync(path.join(data, 'provider-oauth.json'), 'utf8')).accounts; } }
   });
   await new Promise((r) => child.on('close', r));
+  // The app was cut off, not quit: what it had started, such as a copy of its own parts, would go on writing into the folder that is taken away now.
+  try { process.kill(-child.pid, 'SIGKILL'); } catch (_) {} // nothing left of it
 
   const started = said.find((m) => m.what === 'started');
   assert.ok(started && started.more[0] > 300, `the start-up ran: ${err.slice(-2000)}`);
@@ -71,6 +73,7 @@ for (const version of ['Electron', 'Rust']) test(`the start of the app fetches n
   assert.deepEqual(asked, ['/node.tar.zst'], 'the same process asks once something needs Node, and only for that');
   assert.deepEqual(said.find((m) => m.what === 'needed').more, [true, '']);
   // Told by what the app starts, not by the made-up Node: a Node that this computer has in another folder may be found first.
-  const after = said.slice(said.findIndex((m) => m.what === 'needed')).filter((m) => m.what === 'cli').map((m) => [m.more[0], ...m.more[1]].join(' '));
+  const asks = said.findIndex((m) => m.what === 'asks'); const cli = (l) => l.filter((m) => m.what === 'cli').map((m) => [m.more[0], ...m.more[1]].join(' ')); const after = cli(said.slice(asks));
+  assert.ok(asks > 0 && !cli(said.slice(0, asks)).includes('codex login status'), 'nobody is asked who is signed in while Node is missing');
   assert.ok(after.includes('codex login status'), `with Node here, who is signed in is looked up; started: ${after.join(', ')}`);
 });
