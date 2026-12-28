@@ -86,8 +86,8 @@ function createHelperClient(o = {}) {
    */
   const lanes = o.lanes !== undefined ? !!o.lanes : platform !== 'linux'; // the Linux one does one thing after the other
   const flying = new Map(); // id → { resolve, reject, timer, cmd, kind }
-  const kindOf = (cmd, a) => (!lanes ? 'main' : cmd === 'eyes' ? 'eyes' : cmd === 'ocr' && a && a.aside ? 'aside' : cmd === 'hand' ? 'hand' : LOOKS.has(cmd) ? 'look' : 'main');
-  const NEXT = { eyes: ['eyes'], aside: ['aside'], hand: ['hand', 'main'], look: ['look', 'main'], main: ['hand', 'look', 'main'] }; // none of these before it, sent or waiting
+  const kindOf = (cmd, a) => (cmd === 'shoot_cut' ? 'cut' : cmd === 'shoot' || cmd === 'shoot_end' ? 'shoot' : !lanes ? 'main' : cmd === 'eyes' ? 'eyes' : cmd === 'ocr' && a && a.aside ? 'aside' : cmd === 'hand' ? 'hand' : LOOKS.has(cmd) ? 'look' : 'main');
+  const NEXT = { cut: [], shoot: ['shoot'], eyes: ['eyes'], aside: ['aside'], hand: ['hand', 'main'], look: ['look', 'main'], main: ['hand', 'look', 'main'] }; // none of these before it, sent or waiting
   const queue = [];
   let nextId = 1;
   let failures = [];
@@ -166,7 +166,7 @@ function createHelperClient(o = {}) {
       try { msg = JSON.parse(line); } catch (_) { continue; }
       const id = flying.has(msg.id) ? msg.id : msg.id === undefined || msg.id === null ? flying.keys().next().value : undefined; const f = flying.get(id); if (!f) continue; flying.delete(id);
       clearTimeout(f.timer);
-      if (f.renew && msg.stopped) renew();
+      if (f.renew && msg.stopped && ![...flying.values()].some((x) => x.kind === 'shoot')) renew();
       f.resolve(msg);
       pump();
     }
@@ -204,6 +204,14 @@ function createHelperClient(o = {}) {
     const c = child; child = null; buf = ''; const left = [...flying.values()]; flying.clear(); for (const f of left) { clearTimeout(f.timer); if (f.kind === 'hand') f.reject(new HelperUnavailable('helper renewed', { sent: true })); else f.resolve({ ok: false, code: 'renewed', error: 'the helper was started anew' }); }
     if (c) { try { c.stdin.end(); } catch (_) {} const t = setTimeout(() => { try { c.kill('SIGKILL'); } catch (_) {} }, 1000); if (t.unref) t.unref(); }
     try { start(); } catch (_) {} // ready before it is asked for
+  }
+
+  /**
+   * A picture or a film for the user (shots.js), by the process that watches the screen: a second one that records it breaks that picture. `onGoing`: the film has its first one.
+   */
+  async function shoot(a, { onGoing = () => {} } = {}) {
+    const r = await request('shoot', a, { timeoutMs: 30000 }); if (!r || !r.ok || !r.going) return r; try { onGoing(); } catch (_) {}
+    return request('shoot_end', {}, { timeoutMs: (Number(a.seconds) || 0) * 1000 + 40000 });
   }
 
   /** Is a click, a drag, a key, a text or a turn of the mouse going on just now? Until it is over nothing else is answered. */
@@ -262,7 +270,7 @@ function createHelperClient(o = {}) {
 
   function stop() { teardown('stopped'); }
 
-  return { available, request, call, tryCall, ping, status, stop, letGo, holds, _reset: () => { disabled = false; failures = []; lastError = ''; } };
+  return { available, request, call, tryCall, shoot, ping, status, stop, letGo, holds, _reset: () => { disabled = false; failures = []; lastError = ''; } };
 }
 
 let shared = null;

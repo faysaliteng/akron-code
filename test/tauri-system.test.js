@@ -160,6 +160,28 @@ test('the page sees a drop once, with the paths, and a drag inside the page unto
   assert.ok(!picture.stopped, 'a copied picture has no path and needs no wait');
 });
 
+test('Linux: a file that the web view keeps back comes whole from the back end; a pulled link stays what it is', async () => {
+  class Ev { constructor(type, o = {}) { Object.assign(this, { type, isTrusted: false, stopped: false, defaultPrevented: false }, o); } preventDefault() { this.defaultPrevented = true; } stopImmediatePropagation() { this.stopped = true; } composedPath() { return [this.target]; } }
+  const heard = {}; const page = []; const asked = [];
+  const target = { isConnected: true, dispatchEvent: (e) => { heard[e.type](e); if (!e.stopped) page.push(e); } };
+  const win = { DragEvent: Ev, ClipboardEvent: Ev, File: globalThis.File || require('buffer').File, document: { body: target, elementFromPoint: () => target }, addEventListener: (t, f) => { heard[t] = f; } };
+  let list = [{ path: '/home/alice/a.txt', name: 'a.txt', size: 5, at: 1000, dir: false, data: new Uint8Array(Buffer.from('hello')) }, { path: '/home/alice/film.png', name: 'film.png', size: 3e9, at: 2000, dir: false, data: null }, { path: '/home/alice/Work', name: 'Work', size: 0, at: 3000, dir: true, data: null }];
+  drops.install(win, (m) => { asked.push(m); return Promise.resolve(list); });
+  const from = (uri) => ({ files: [], types: ['text/uri-list', 'text/html'], items: [{ kind: 'string', type: 'text/uri-list' }], getData: (t) => (t === 'text/uri-list' ? uri : '') });
+  const first = new Ev('drop', { isTrusted: true, target, dataTransfer: from('') }); target.dispatchEvent(first);
+  assert.ok(first.stopped && first.defaultPrevented, 'or the page would go to the file'); await tick(); await tick();
+  const { files, items, types } = page.at(-1).dataTransfer; assert.deepEqual(types, ['Files']); assert.equal(asked[0].whole, true);
+  assert.deepEqual(files.map((f) => [f.name, f.size, f.type, f.lastModified, drops.pathOf(f)]), [['a.txt', 5, 'text/plain', 1000, '/home/alice/a.txt'], ['film.png', 3e9, 'image/png', 2000, '/home/alice/film.png'], ['Work', 0, '', 3000, '/home/alice/Work']]);
+  assert.equal(await files[0].text(), 'hello'); await assert.rejects(files[1].arrayBuffer(), /too large/);
+  assert.deepEqual(items.map((i) => [i.kind, i.webkitGetAsEntry().isDirectory]), [['file', false], ['file', false], ['file', true]]); assert.equal(items[0].getAsFile(), files[0]);
+  const link = new Ev('drop', { isTrusted: true, target, dataTransfer: from('https://example.test/') }); target.dispatchEvent(link);
+  assert.ok(!link.stopped && !link.defaultPrevented && page.at(-1) === link && asked.length === 1, 'a link from a browser is not a file');
+  const copied = new Ev('paste', { isTrusted: true, target, clipboardData: from('') }); target.dispatchEvent(copied); await tick(); await tick();
+  assert.ok(copied.stopped); assert.deepEqual([asked[1].paste, asked[1].whole, page.at(-1).clipboardData.files.length], [true, true, 3], 'a file copied in the file manager');
+  list = []; target.dispatchEvent(new Ev('drop', { isTrusted: true, target, dataTransfer: from('') })); await tick(); await tick();
+  assert.deepEqual(page.at(-1).dataTransfer.types, ['text/uri-list', 'text/html'], 'nobody knows a file: the page gets what there was');
+});
+
 test('the back end asks the shell for the paths of the window that got the drop', async () => {
   const { shell, electron } = await theApp();
   const { codec, w } = { codec: require('../src-tauri/bridge/codec'), w: new electron.BrowserWindow({ width: 300, height: 200, webPreferences: { preload: require('path').join(ROOT, 'electron', 'preload.js') } }) }; // the app's own window: no other may ask

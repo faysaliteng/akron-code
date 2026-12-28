@@ -6,6 +6,7 @@
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
+#[cfg_attr(windows, allow(dead_code))] // there everything stands in `xml`
 pub struct Note {
     pub id: i32,
     pub title: String,

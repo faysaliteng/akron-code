@@ -64,6 +64,7 @@ function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hu
   };
 
   const partnerOf = new WeakMap(); // split halves point at each other
+  const secondHalf = new WeakSet(); // the halves that openSplit made
 
   function relaxMinSize(win) {
     if (!minSizeOf.has(win)) minSizeOf.set(win, win.getMinimumSize());
@@ -105,6 +106,7 @@ function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hu
     sendMode(source, { split: 'left' });
     partnerOf.set(source, other);
     partnerOf.set(other, source);
+    secondHalf.add(other); secondHalf.delete(source);
     // Closing either half gives the other its normal size limits and look
     // back; the original window also gets its pre-split size and place.
     other.once('closed', () => {
@@ -151,14 +153,14 @@ function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hu
     return { ok: true };
   });
 
-  // "Close split view" from either half closes the right-hand window; the
-  // left one gets its pre-split size back through the 'closed' handler.
+  // "Close split view" from either half closes the half that was opened for it; the
+  // window that was there before stays and gets its size back through the 'closed' handler.
+  // Not by where they stand: a half that is not in its place yet would close the other one.
   ipcMain.handle('autobot:closeSplit', (e) => {
     const me = BrowserWindow.fromWebContents(e.sender);
     const other = me && partnerOf.get(me);
     if (!me || !other || other.isDestroyed()) return { ok: false };
-    const right = me.getBounds().x > other.getBounds().x ? me : other;
-    right.close();
+    (secondHalf.has(me) ? me : other).close();
     return { ok: true };
   });
 

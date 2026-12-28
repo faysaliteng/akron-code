@@ -163,9 +163,19 @@ test('capturePage and printToPDF of a window', async () => {
   assert.equal(last('page.capture').a.rect, undefined);
   await win.capturePage({ x: 1, y: 2, width: 3, height: 4 });
   assert.deepEqual(last('page.capture').a.rect, { x: 1, y: 2, width: 3, height: 4 });
-  assert.equal(String(await win.webContents.printToPDF({ pageSize: 'A5' })), '%PDF-1.4');
+  if (process.platform !== 'linux') assert.equal(String(await win.webContents.printToPDF({ pageSize: 'A5' })), '%PDF-1.4'); // there the sheet is worked on, see the next test
   answers['page.print'] = new Error('cancelled');
   assert.deepEqual(await new Promise((r) => win.webContents.print({}, (ok, why) => r([ok, why]))), [false, 'Print job canceled']);
+});
+
+test('Linux: a page is printed on a larger sheet, which is brought to the size that was asked for', async () => {
+  const { PDFDocument, rgb } = require('pdf-lib'); const { read } = require('../scripts/tauri/pdf-read'); const asked = [];
+  // WebKitGTK: 1.25 pixels to the point, so 96 pixels are 76.8 points; the paper has the margins that it was given.
+  const print = async (p) => { asked.push(p); const d = await PDFDocument.create(); const s = d.addPage([p.width, p.height]); s.drawRectangle({ x: p.margins[3], y: 100, width: 76.8, height: 76.8, color: rgb(1, 0, 0) }); s.drawText('alice writes to bob', { x: 50, y: 300 }); return Buffer.from(await d.save()); };
+  const [a] = await read(await T.brought(T.paper({ pageSize: 'A4' }), print)); const near = (x, y) => assert.ok(Math.abs(x - y) < 0.1, `${x} is not ${y}`);
+  near(a.w, T.paper({ pageSize: 'A4' }).width); near(a.h, T.paper({ pageSize: 'A4' }).height); near(a.red, 72); near(a.first, 28.8); assert.match(a.text, /alice writes to bob/);
+  near(asked[0].width, a.w / 0.9375); assert.equal(asked[0].scale, 1);
+  const [b] = await read(await T.brought(T.paper({ scale: 0.5 }), print)); near(b.w, 612); near(b.red, 36); near(b.first, 28.8);
 });
 
 test('scripts: an expression can be waited for, statements cannot', () => {
@@ -250,7 +260,8 @@ test('the microphone of the app\'s own windows opens although nobody sees them, 
   for (const f of ['guest/mac.rs', 'guest/linux.rs']) assert.doesNotMatch(src(f), /RequiresFocus|mic-linux/, 'the pages in the browser pane keep the rule');
   assert.match(src('page/linux.rs'), /if super::own\(&label\) \{\s*m\.add_script\(&UserScript::new\(include_str!\("[./]*bridge\/mic-linux\.js"\), UserContentInjectedFrames::TopFrame/);
   // The made-up microphone is for tests only: a published build does not know the word.
-  assert.match(src('page.rs'), /#\[cfg\(all\(feature = "drive"[^\n]*\nfn made_up_microphone/);
+  assert.match(src('page.rs'), /#\[cfg\(feature = "drive"\)\]\npub\(super\) fn made_up_microphone/);
+  assert.match(src('window.rs'), /#\[cfg\(feature = "drive"\)\]\n[^\n]*made_up_microphone\(\)[^\n]*--use-fake-device-for-media-stream/); assert.equal(src('window.rs').split('use-fake-device').length, 2);
 });
 test('Linux: every request for the microphone comes from a frame of its own, which goes when its sound has ended', async () => {
   // WebKitGTK lets a frame's second request wait until the window is seen; a frame's first one it answers at once.

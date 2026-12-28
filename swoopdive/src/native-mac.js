@@ -85,6 +85,7 @@ function createMacNative({ helper, helperDir = '', side = null, leaveAsks = null
     /** A helper that macOS no longer answers is replaced; the next call starts a new one. */
     restart: () => { if (typeof h.stop === 'function') h.stop(); },
     watchStatus: () => h.call('watch_status', {}),
+    ...(plain.shoot ? { shoot: (a, o) => plain.shoot(a, o), shootCut: () => plain.request('shoot_cut').catch(() => null) } : {}),
     frame: (a = {}) => h.call('frame', compact({ quality: a.quality, mask: a.mask && a.mask.length ? a.mask : undefined, keep: a.keep && a.keep.length ? a.keep : undefined, shortSide: a.shortSide, grid: a.grid, gridUnit: a.gridUnit, region: a.region })),
     // The input monitor is a second process of the same binary (`--monitor`): swoopdive/src/monitor.js.
     /** The windows there are to choose from; the chosen one: there, hidden or gone; the displays; a program's window brought to one of them. */

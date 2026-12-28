@@ -10,7 +10,7 @@ const J = JSON.stringify;
 const win = process.platform === 'win32'; const mac = process.platform === 'darwin';
 
 module.exports = (x) => {
-  const { app, ai, P, at, put, git, call, fine, until, yes, send, answers, loaded, box, show, op, home } = x;
+  const { app, ai, P, at, put, git, call, fine, until, yes, send, answers, loaded, box, show, op, home, relay } = x;
   const p = J(P); void home; const { MCP } = require('./tour');
   const has = (v, t) => assert.ok((typeof v === 'string' ? v : J(v)).includes(t), `no ${t} in ${J(v).slice(0, 400)}`);
   const windows = async () => (await app.windows()).filter((w) => w.visible).length;
@@ -54,15 +54,22 @@ module.exports = (x) => {
 
   F('SwoopDive with its button, bar and pointer',
     ['it is there, and says what it may and what it still needs', async () => { const s = await fine("A.swoopdive('status')"); assert.ok(s.supported, 'not for this system'); const c = await fine('A.computerUseStatus()'); assert.ok(c.permissions, J(c).slice(0, 200)); return J({ enabled: s.enabled, helper: s.helper, permissions: c.permissions }).slice(0, 200); }],
-    ...(show ? [['it sees the screen of this computer', async () => { await fine("A.computerUseGrant('full', {})").catch(() => {}); const r = await call("A.swoopdive('see', {})", { ms: 60000 }); assert.ok(r && r.ok === true && r.elements.length, J(r).slice(0, 400)); return `${J(r.app).slice(0, 100)}, ${r.elements.length} things`; }]] : []));
+    ...(show ? [['it sees the screen of this computer', async () => {
+      await fine("A.computerUseGrant('full', {})").catch(() => {});
+      // Linux: WebKitGTK tells nothing of the app's own page. SwoopDive works in other programs, so one stands in front.
+      // macOS: a machine nobody works at has the Finder in front, with no window at all.
+      const there = mac && process.env.GITHUB_ACTIONS; if (there) { execFileSync('/usr/bin/open', ['-a', 'TextEdit', at('README.md')]); await sleep(6000); }
+      const other = !win && !mac ? require('child_process').spawn('zenity', ['--info', '--title', 'Made up window', '--text', 'Made up words', '--width', '420'], { stdio: 'ignore' }) : null;
+      try { if (other) { other.on('error', () => {}); await sleep(3000); } const r = await call("A.swoopdive('see', {})", { ms: 60000 }); assert.ok(r && r.ok === true && r.elements.length, J(r).slice(0, 400)); if (other) has(r, 'Made up'); if (there) { execFileSync('/usr/bin/osascript', ['-e', 'tell application "TextEdit" to quit saving no']); has(r, 'README'); } return `${J(r.app).slice(0, 100)}, ${r.elements.length} things`; } finally { if (other) other.kill(); }
+    }]] : []));
 
   F('Voice: typing, reading aloud, talking',
     ['its models are listed, and sound goes to the back end as sound', async () => { const i = await fine("A.voice('info')"); const r = await call("A.voice('once', { samples: new Float32Array(16000), lang: 'en' })"); assert.ok(r.ok || r.none, `the samples did not arrive: ${J(r)}`); return J(i.models || i).slice(0, 160); }],
-    ...(show && (mac || win) ? [['a spoken sentence becomes text', async () => {
-      const wav = path.join(P, 'said.wav'); const words = 'The tomatoes need six hours of sun.';
-      if (mac) execFileSync('say', ['-o', wav, '--data-format=LEI16@16000', '-v', 'Samantha', words]); else execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono); $s.SetOutputToWaveFile('${wav}', $f); $s.Speak('${words}'); $s.Dispose()`]);
+    ...(show ? [['a spoken sentence becomes text', async () => {
+      const wav = path.join(P, 'said.wav'); const words = 'My garden needs six hours of sun.';
+      if (mac) execFileSync('say', ['-o', wav, '--data-format=LEI16@16000', '-v', 'Samantha', words]); else if (!win) execFileSync('flite', ['-voice', 'slt', '-t', words, '-o', wav]); else execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono); $s.SetOutputToWaveFile('${wav}', $f); $s.Speak('${words}'); $s.Dispose()`]);
       const g = await call("A.voice('get', { id: 'quick' })", { ms: 600000 }); assert.ok(g && g.ok !== false, J(g).slice(0, 300)); const b = fs.readFileSync(wav); const d = b.indexOf('data') + 8; const n = []; for (let i = d; i + 1 < b.length; i += 2) n.push(Math.round(b.readInt16LE(i) / 3.2768) / 10000);
-      const r = await call(`A.voice('once', { samples: Float32Array.from(${J(n)}), lang: 'en' })`, { ms: 120000 }); assert.match(String(r.text), /tomatoes.*sun/i, J(r)); return r.text;
+      const r = await call(`A.voice('once', { samples: Float32Array.from(${J(n)}), lang: 'en' })`, { ms: 120000 }); assert.match(String(r.text), /garden needs six hours of sun/i, J(r)); return r.text;
     }]] : []));
 
   F('Browser extension in the user\'s Chrome',
@@ -180,7 +187,9 @@ module.exports = (x) => {
       await call("A.setSettings({ permissionMode: 'ask', uiState: { permissions: 'ask' } })"); await app.page("localStorage.setItem('autobot:permissions', 'ask'); setTimeout(() => location.reload(), 50); true"); await sleep(1500); await loaded();
       const said = "document.body.innerText.split('The tool said').length"; const order = `DO Bash ${J({ command: `echo ran > "${at('ran.txt').replace(/\\/g, '/')}"`, description: 'writes' })}`; const choices = "__t.all('.perm-dock-options > *').map((e) => e.innerText.replace(/\\s+/g, ' ').trim())";
       const round = async (what) => { const was = await app.page(said); await send(order); const shown = await app.until(`(() => { const c = ${choices}; return c.length > 2 && c; })()`, { ms: 20000, what: 'the question' }); assert.ok(!fs.existsSync(at('ran.txt')), 'it ran before the answer'); await app.page(`__t.click(document.querySelector(${J(what)})); true`); await app.until(`${said} > ${was}`, { ms: 20000 }); return shown; };
-      await round('.perm-dock-skip-btn'); assert.ok(!fs.existsSync(at('ran.txt')), 'it ran after a no'); const shown = await round('.perm-dock-options > button'); assert.ok(fs.existsSync(at('ran.txt')), 'it did not run after a yes'); return shown.join(' / ').slice(0, 160);
+      await round('.perm-dock-skip-btn'); assert.ok(!fs.existsSync(at('ran.txt')), 'it ran after a no'); const shown = await round('.perm-dock-options > button'); assert.ok(fs.existsSync(at('ran.txt')), 'it did not run after a yes');
+      await yes(() => call("A.setSettings({ permissionMode: 'auto', uiState: { permissions: 'auto' } })")); assert.strictEqual((await call('A.getSettings()')).permissionMode, 'auto'); await app.page("localStorage.setItem('autobot:permissions', '\"auto\"'); setTimeout(() => location.reload(), 50); true"); await sleep(1500); await loaded(); // what comes after this is not asked about
+      return shown.join(' / ').slice(0, 160);
     }],
     ['a rule is kept, decides, and is removed', async () => { await yes(() => call(`A.addPermissionRule({ list: 'deny', rule: 'Bash(curl *)', cwd: ${p} })`)); has(await call(`A.getPermissions(${p})`), 'curl'); const d = await call(`A.checkPermission('Bash', { command: 'curl example.invalid' }, ${p}, 'ask')`); assert.match(J(d), /deny/); await yes(() => call(`A.removePermissionRule({ list: 'deny', rule: 'Bash(curl *)', cwd: ${p} })`)); }],
     ['the record of what was allowed is whole', async () => { const v = await call('A.verifyAuditLedger()'); assert.ok(v.ok !== false, J(v)); return J(v).slice(0, 120); }]);
@@ -214,8 +223,16 @@ module.exports = (x) => {
     assert.strictEqual((await call("A.keepAwakeFor('made-up', true)")).active, true); await sleep(400); const on = asks(); if (mac) assert.match(on, /NoIdleSleep|PreventUserIdle/, `pid ${pid}: ${on || 'nothing'}`); assert.strictEqual((await call("A.keepAwakeFor('made-up', false)")).active, false); await sleep(400); if (mac) assert.strictEqual(asks(), before); return on.trim().slice(0, 160);
   }]);
 
-  if (show) F('Phone link', ['the door for the phone opens with its code, answers on this computer, and closes', async () => {
-    const s = await call('A.phoneStart()'); assert.ok(s.qr || s.qrDataUrl || s.url, J(s).slice(0, 300)); const port = s.port || new URL(s.url).port; const r = await app.node(`return fetch('http://127.0.0.1:${port}/').then((r) => r.status)`); const e = await call('A.phoneStop()'); assert.ok(!e.running && !e.enabled, J(e).slice(0, 200)); return `answer ${r}`;
+  F('Phone link', ['the phone joins, sees the chats, sends a message, and is cut off when it is switched off', async () => {
+    const s = await call('A.phoneStart()'); assert.ok(s.enabled, J(s).slice(0, 300)); await until(async () => (await call('A.phoneStatus()')).connected && relay.hosted(), 'the app at the relay', 15000);
+    assert.ok(/^akron-relay\.v1, ?auth\./.test(relay.seen.auth) && !relay.seen.inUrl, 'the key belongs into the header'); const inv = await call('A.phoneInvite()'); assert.ok(inv.ok && /^data:image\//.test(inv.qr), J(inv).slice(0, 200));
+    const phone = await relay.phone(await app.node("const s = require(require('path').join(process.env.AKRON_APP_ROOT, 'electron/phone-link')).readState(); return { roomId: s.roomId, secret: s.secret };"));
+    try {
+      await until(async () => (await call('A.phoneStatus()')).phones === 1, 'one phone', 10000); const hi = await phone.ask('hello'); assert.ok(hi.result && hi.result.version, J(hi).slice(0, 200));
+      const list = await phone.ask('list'); assert.ok(Array.isArray(list.result), J(list).slice(0, 300)); const sent = await phone.ask('send', { newChat: true, text: 'Said on the phone' }); assert.ok(sent.ok || (sent.result && !sent.result.error), J(sent).slice(0, 300));
+      await until(() => app.page("document.body.innerText.includes('Said on the phone')"), 'the message in the window', 20000);
+      const e = await call('A.phoneStop()'); assert.ok(!e.enabled && !e.connected, J(e).slice(0, 200)); await until(() => !relay.hosted(), 'the app to leave the relay', 5000); return `${list.result.length} chats`;
+    } finally { phone.close(); }
   }]);
 
   F('Sign-ins of the browser pane are taken over', ['a page opened from the chat still knows who is signed in', async () => {
@@ -229,24 +246,74 @@ module.exports = (x) => {
     const got = await app.until('window.__dropped', { ms: 5000 }); assert.strictEqual(fs.realpathSync(got), fs.realpathSync(at('README.md'))); await app.until("document.querySelector('.inputbar, body').innerText.includes('README.md')", { ms: 5000 }); return path.basename(got);
   }]);
 
+  // Windows and Linux: the real mouse takes the file out of the window of another program (pull-file.js).
+  if (!mac && show && process.env.GITHUB_ACTIONS) F('Files dropped on the window', ['a file pulled from another program onto the message box comes with its place on the disk', async () => {
+    const was = await app.node("const w = electron.BrowserWindow.getAllWindows()[0]; const b = { ...w.getBounds(), max: w.isMaximized() }; if (b.max) w.unmaximize(); w.setBounds({ x: 330, y: 60, width: 1100, height: 760 }); w.show(); w.focus(); await new Promise((r) => setTimeout(r, 1200)); return b;");
+    try {
+      const inner = await app.node('return electron.BrowserWindow.getAllWindows()[0].getContentBounds();'); const at2 = await app.page(`(() => { const r = ${box}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      await app.page("window.__dropped = null; window.__over = 0; document.addEventListener('dragover', () => { window.__over += 1; }, true); document.addEventListener('drop', async (e) => { const f = e.dataTransfer.files[0]; const place = f ? window.autobot.getPathForFile(f) || 'no place' : 'no file'; window.__text = f ? (await f.text()).length + ' of ' + f.size : ''; window.__dropped = place; }, true); true");
+      // Beside the message box: nothing takes it, and the page must not go to the file as a browser would.
+      const here = await app.page('location.href'); const beside = await require('./pull-file').pull(at('README.md'), { x: Math.round(inner.x + at2.x), y: Math.round(inner.y + 200) }, () => sleep(300)); await sleep(1500); assert.strictEqual(await app.page('location.href'), here); assert.ok(await app.page(`Boolean(${box}) && !document.querySelector('.inputbar').innerText.includes('README.md')`), `beside the box: ${beside}`); await app.page('window.__dropped = null; window.__over = 0; true');
+      const said = await require('./pull-file').pull(at('README.md'), { x: Math.round(inner.x + at2.x), y: Math.round(inner.y + at2.y) }, async () => { await app.until('window.__over > 0', { ms: 5000, what: 'the page to notice the file above it' }); });
+      const got = await app.until('window.__dropped', { ms: 8000, what: `the drop in the page (${said})` }); assert.strictEqual(fs.realpathSync(got), fs.realpathSync(at('README.md'))); const n = fs.readFileSync(at('README.md'), 'utf8').length; assert.strictEqual(await app.page('window.__text'), `${n} of ${fs.statSync(at('README.md')).size}`); await app.until("document.querySelector('.inputbar, body').innerText.includes('README.md')", { ms: 5000 }); return `${path.basename(got)}; ${said}`;
+    } finally { await app.page("for (const b of [...document.querySelectorAll('.inputbar .attach-x')].reverse()) b.click(); true"); await app.node(`const w = electron.BrowserWindow.getAllWindows()[0]; w.setBounds(${J(was)}); if (${J(was)}.max) w.maximize(); return true;`); }
+  }]);
+
+  if (show && process.env.GITHUB_ACTIONS) F('Files dropped on the window', ['a file copied in another program and pasted into the message box comes with its place on the disk', async () => {
+    await app.node("const w = electron.BrowserWindow.getAllWindows()[0]; w.show(); w.focus(); w.webContents.focus(); await new Promise((r) => setTimeout(r, 800)); return true;"); await app.page(`${box}.focus(); window.__pasted = null; document.addEventListener('paste', async (e) => { const f = e.clipboardData.files[0]; const place = f ? window.autobot.getPathForFile(f) || 'no place' : 'no file, but ' + [...e.clipboardData.types].join(', '); window.__text = f ? (await f.text()).length + ' of ' + f.size : ''; window.__pasted = place; }, true); true`);
+    await require('./pull-file').paste(at('hello.js')); const got = await app.until('window.__pasted', { ms: 8000, what: 'the paste in the page' }); assert.ok(path.isAbsolute(got), got); assert.strictEqual(fs.realpathSync(got), fs.realpathSync(at('hello.js'))); const n = fs.readFileSync(at('hello.js'), 'utf8').length; assert.strictEqual(await app.page('window.__text'), `${n} of ${n}`);
+    await app.until("document.querySelector('.inputbar, body').innerText.includes('hello.js')", { ms: 5000 }); await app.page("for (const b of [...document.querySelectorAll('.inputbar .attach-x')].reverse()) b.click(); true"); return path.basename(got);
+  }]);
+
   F('Notifications, with a click that opens the chat', ['a finished answer in the background is told to the system, and the click brings the chat', async () => {
     await app.held(); const id = await app.node("globalThis.__heard = []; const n = globalThis.__n = new electron.Notification({ title: 'six', body: 'made up' }); for (const e of ['show', 'click', 'failed']) n.on(e, () => globalThis.__heard.push(e)); n.show(); await new Promise((r) => setTimeout(r, 300)); return n._id === undefined ? n.id : n._id;");
     const h = (await app.held()).filter((o) => /notif/i.test(o.op)); assert.ok(h.length, 'the system was not asked'); const no = (h[0].a || {}).id === undefined ? id : h[0].a.id; await op('system.tryClick', { id: no, what: 'click' }); return until(async () => { const l = await app.node('return globalThis.__heard'); return l.includes('click') && l.join(' '); }, `the click (${J(h[0]).slice(0, 200)})`, 5000);
   }]);
 
-  if (mac) F('Links akron:// and helio://', ['a link from outside opens the chat that it names', async () => {
+  // macOS tells the app that runs; elsewhere the system starts the program once more with the link, and that one hands it over.
+  if (mac || process.env.GITHUB_ACTIONS) F('Links akron:// and helio://', ['a link from outside opens the chat that it names', async () => {
     const c = { id: 'made-up-link', title: 'Lemons', createdAt: Date.now(), updatedAt: Date.now(), messages: [{ role: 'user', content: 'Where do lemons grow?' }, { role: 'assistant', content: 'Where it stays warm.' }] }; await call(`A.dbUpsertConv(${J(c)})`);
-    await app.page("window.__linked = []; window.autobot.onEvent((e) => { if (e && e.type === 'deeplink') window.__linked.push(e.url); }); true"); await op('system.tryLink', { url: 'akron://chat/made-up-link' }); return app.until("window.__linked.length && document.body.innerText.includes('Where it stays warm.') && window.__linked.join(' ')", { ms: 8000 }).catch(async (e) => { throw new Error(`${e.message}; windows: ${J(await app.node("return electron.BrowserWindow.getAllWindows().map((w) => [w.id, w.webContents.isLoading(), w.isDestroyed(), w.isVisible(), w.webContents.getURL().slice(-60), w.getTitle(), w.webContents.listenerCount('did-start-loading')])"))}`); });
+    await app.page("window.__linked = []; window.autobot.onEvent((e) => { if (e && e.type === 'deeplink') window.__linked.push(e.url); }); true"); let second = null;
+    if (mac) await op('system.tryLink', { url: 'akron://chat/made-up-link' });
+    else { const env = { ...app.env }; delete env.AKRON_DRIVE; second = require('child_process').spawn(app.bin, ['akron://chat/made-up-link'], { env, stdio: 'ignore', windowsHide: true }); const ended = new Promise((r) => { second.on('exit', (c, s) => r(s || c)); second.on('error', (e) => r(e.message)); }); const how = await Promise.race([ended, sleep(20000).then(() => 'it runs on')]); if (how !== 0) { second.kill(); throw new Error(`the second copy did not hand over and end: ${how}`); } }
+    return app.until("window.__linked.length && document.body.innerText.includes('Where it stays warm.') && window.__linked.join(' ')", { ms: 8000 }).catch(async (e) => { throw new Error(`${e.message}; windows: ${J(await app.node("return electron.BrowserWindow.getAllWindows().map((w) => [w.id, w.webContents.isLoading(), w.isDestroyed(), w.isVisible(), w.webContents.getURL().slice(-60), w.getTitle(), w.webContents.listenerCount('did-start-loading')])"))}`); });
   }]);
 
   F('Git, pull requests, git accounts', ['/add-dir and /diff typed into the chat show the change of the project', async () => { // late: the chat keeps this folder
     put('hello.js', 'const a = 2;\n'); await send(`/add-dir ${P}`); await sleep(1200); await send('/diff'); await app.until("document.body.innerText.includes('+const a = 2;')", { ms: 15000, what: 'the change in the chat' }); git(['checkout', '--', 'hello.js']);
   }]);
 
+  // The panel beside the chat (EnvPanelRows.jsx).
+  // The small window closes when the chat it belongs to is made in the same moment: a person clicks once more.
+  const panel = () => app.until(`(() => {
+    if (document.querySelector('[data-testid=env-panel]')) return true;
+    const env = [...document.querySelectorAll('.overview-pop button')].find((b) => b.title === 'Environment'); if (env) { __t.click(env); return false; }
+    const badge = document.querySelector('.conv-overview-badge'); const b = badge ? badge.closest('button') : [...document.querySelectorAll('button')].find((e) => /overview/i.test(e.title || e.getAttribute('aria-label') || ''));
+    if (b && Date.now() - (window.__opened || 0) > 1500) { window.__opened = Date.now(); __t.click(b); } return false; })()`, { what: 'the panel beside the chat' });
+  const press = (sel, words = '') => app.until(`(() => { const e = [...document.querySelectorAll(${J(sel)})].find((b) => !${J(words)} || ${words ? `/${words}/` : '/./'}.test(b.textContent)); if (!e || e.disabled) return false; __t.click(e); return true; })()`, { ms: 8000, what: `something to click: ${sel} ${words}` });
+  F('Memory, notebooks, documents, notepads',
+    ['the panel beside the chat: the instructions open, are written and saved', async () => {
+      await send(`/add-dir ${P}`); await sleep(1200); await panel(); await app.until("document.querySelector('[data-testid=env-instructions]')"); await press('[data-testid=env-instructions]'); await app.until("document.querySelector('.envpanel .pmem-file-head')"); await press('.envpanel .pmem-file-head'); await sleep(300);
+      await press('.envpanel .pmem-row button', 'Start this file|Edit'); await app.until("document.querySelector('.envpanel .pmem-editor')");
+      await app.page("(() => { const b = document.querySelector('.envpanel .pmem-editor'); b.focus(); return __t.type(b, 'Count in sixes.'); })()"); await press('.envpanel .pmem-row button', '^Save$');
+      await until(() => fs.existsSync(at('AGENTS.md')) && fs.readFileSync(at('AGENTS.md'), 'utf8').includes('Count in sixes.'), 'the instructions in the project'); await press('[data-testid=env-instructions]'); await app.until("document.querySelector('[data-testid=env-instructions]').innerText.includes('AGENTS.md')"); fs.rmSync(at('AGENTS.md'));
+    }],
+    ['the panel beside the chat: a further folder is added, told to the AI and taken out', async () => {
+      const more = path.join(app.home, 'more-of-it'); fs.mkdirSync(more, { recursive: true }); await panel(); await app.answer('dialog.open', { canceled: false, filePaths: [more] });
+      try { await press('[data-testid=env-add-folder]'); await app.until("document.querySelector('[data-testid=env-extra-folder]')", { what: 'the folder in the panel' }); } finally { await app.answer('dialog.open', { canceled: true, filePaths: [] }); }
+      const n = ai.asked.length; await answers('What is in the folders?', 'The made-up AI heard'); assert.ok(ai.asked.slice(n).some((q) => J(q.messages[0]).includes('more-of-it')), 'the AI was not told of the folder');
+      await press('[data-testid=env-extra-folder] button'); await app.until("!document.querySelector('[data-testid=env-extra-folder]')"); assert.deepStrictEqual((await fine(`A.extraFolders(${p})`)).folders, []);
+    }]);
+  F('Terminals', ['the panel beside the chat shows what runs in the background, and stops it', async () => {
+    const wait = win ? 'Start-Sleep -Seconds 120' : 'sleep 120'; await panel(); await answers(`Start it: DO Bash {"command":${J(wait)},"run_in_background":true}`, 'The tool said');
+    await app.until(`(document.querySelector('[data-testid=env-background]') || { innerText: '' }).innerText.includes(${J(wait)})`, { what: 'the command in the panel' }); const jobs = () => app.node("return require('app/electron/bg.js').listJobs().filter((j) => j.status === 'running').length;"); assert.ok(await jobs() >= 1);
+    await press('[data-testid=env-background] .env-crow button'); await until(async () => (await jobs()) === 0, 'the end of the command'); await app.until("/stopped/.test(document.querySelector('[data-testid=env-background]').innerText)", { what: '"stopped" in the panel' });
+  }]);
+
   // What the views ask for when they open: each call once, with the made-up project. None of them signs in, installs,
   // opens anything or leaves this computer. Every one has to be answered, and not by an error of the code itself.
   F('Everything else (channels in none of the lines above)', ['every view gets an answer to what it asks', async () => {
-    const f = J(at('hello.js')); const asks = `autoCurateStatus() orgStatus() cyberhuntStatus() pluginCategories() suggestPlugins("tests",{}) pluginStats() registryStatus() pluginAuthStatus("made-up") parts("status") cliTerminalTurns("claude",{}) cliResumeId("made-up","claude")
+    const slow = []; const f = J(at('hello.js')); const asks = `autoCurateStatus() orgStatus() cyberhuntStatus() pluginCategories() suggestPlugins("tests",{}) pluginStats() registryStatus() pluginAuthStatus("made-up") parts("status") cliTerminalTurns("claude",{}) cliResumeId("made-up","claude")
       eventHookInfo() getSandbox() sandboxCheck({kind:"command",value:"ls"}) secretStatus() secretList() searchAll({query:"six",cwd:${p}}) searchFiles({query:"hello",cwd:${p}}) getMindmap(${p}) netPolicyList() claudeImportScan([]) getHooks(${p}) listCommands(${p}) listWorkspaceFiles(${p},"hel")
       mentionGit(${p}) mentionChats("a") mentionRules(${p}) resolveCommand("made-up","",${p}) projectMemoryList(${p}) getProjectMemory(${p}) listAuditLedger(5) listCheckpoints("made-up") turnDiffs("made-up","made-up",${p}) gitDiffFiles(${p}) sessionHealth({}) allSessionsHealth([]) searchSessionIndex({query:"six"}) proactiveState() getCuratedMemory()
       pushGetConfig() poolStatus() sessionLog("made-up") expandPath("~") inferWorkspace([${p}]) studioInspect({}) voiceStatus() projectTrustList(${p}) sideCalls("list") shellList() worktreeCheck(${p}) worktreeSleeping(${p}) specsList(${p}) jumpPorts([${p}]) sessionSearch("six") serverInfo() diff("a\\nb","a\\nc","x") resolveUrl("hello.js",${p})
@@ -256,11 +323,11 @@ module.exports = (x) => {
     const bad = []; let n = 0;
     for (const a of asks) {
       if (!await app.page(`typeof window.autobot[${J(a.slice(0, a.indexOf('(')))}] === 'function'`)) { bad.push(`${a}: no such call`); continue; }
-      const r = await call(`A.${a}.then((v) => ({ v: v === undefined ? null : v }), (e) => ({ no: String(e && e.message || e) }))`, { ms: 40000 }).catch((e) => ({ no: `not answered: ${e.message.slice(0, 80)}` })); n += 1;
+      const began = Date.now(); const r = await call(`A.${a}.then((v) => ({ v: v === undefined ? null : v }), (e) => ({ no: String(e && e.message || e) }))`, { ms: 40000 }).catch((e) => ({ no: `not answered: ${e.message.slice(0, 80)}` })); n += 1; if (Date.now() - began > 1500) slow.push(`${a.slice(0, 40)} ${Date.now() - began} ms`);
       const said = r.no || J(r.v).slice(0, 4000); if (r.no || /is not defined|is not a function|Cannot (read|set) prop|not (yet|available) in the Tauri build|No handler registered/.test(said)) bad.push(`${a.slice(0, 50)}: ${(r.no || said).slice(0, 160)}`);
       if (process.env.AKRON_LOOK) console.log(`     ${a.slice(0, 44)} ${said.slice(0, 150)}`);
     }
-    void f; assert.deepStrictEqual(bad, []); return `${n} calls`;
+    void f; assert.deepStrictEqual(bad, []); return `${n} calls${slow.length ? `; slow: ${slow.join(', ')}` : ''}`;
   }]);
 
   F('Crash reports and stall watch',
@@ -275,7 +342,7 @@ module.exports = (x) => {
   F('Languages of the window', ['another language is taken over, also one that is written from the right', async () => {
     const to = async (l) => { await app.page(`(() => { const s = JSON.parse(localStorage.getItem('autobot:settings') || '{}'); s.locale = ${J(l)}; localStorage.setItem('autobot:settings', JSON.stringify(s)); setTimeout(() => location.reload(), 50); return true; })()`); await sleep(1500); await app.until("document.querySelector('.inputbar textarea, textarea')", { ms: 30000 }); await sleep(500); };
     const look = () => app.page("(() => { const r = document.querySelector('[dir]'); return { dir: r && r.getAttribute('dir'), text: document.body.innerText.slice(0, 400) }; })()"); const en = await look();
-    await to('de'); const de = await look(); assert.notStrictEqual(de.text, en.text, `nothing changed: ${de.text.slice(0, 200)}`); await to('ar'); const ar = await look(); assert.strictEqual(ar.dir, 'rtl'); assert.match(ar.text, /[\u0600-\u06ff]/); return de.text.replace(/\s+/g, ' ').slice(0, 100);
+    await to('de'); const de = await look(); assert.notStrictEqual(de.text, en.text, `nothing changed: ${de.text.slice(0, 200)}`); await to('ar'); await app.until("document.querySelector('[dir]') && document.querySelector('[dir]').getAttribute('dir') === 'rtl'", { ms: 45000, what: 'a page written from the right' }).catch(async (e) => { throw new Error(`${e.message}: ${J(await app.page("({ dir: (document.querySelector('[dir]') || document.body).getAttribute('dir'), locale: JSON.parse(localStorage.getItem('autobot:settings') || '{}').locale, text: document.body.innerText.slice(0, 160) })"))}`); }); const ar = await look(); assert.strictEqual(ar.dir, 'rtl'); assert.match(ar.text, /[\u0600-\u06ff]/); return de.text.replace(/\s+/g, ' ').slice(0, 100);
   }]);
   return stops;
 };

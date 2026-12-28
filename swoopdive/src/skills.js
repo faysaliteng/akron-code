@@ -177,7 +177,7 @@ function newOne(rest) {
 /** What the user wants to have done with their skills, when they say it in these words; other words and other languages the AI understands (the lines newskill, lastskill, …). → { op, … } or null. */
 function asked(text) {
   const t = String(text || '').normalize('NFC').trim(); if (!t || t.length > HOW + 400 || !spoken(t)) return null; let m = NEW.exec(t); if (m) { const s = newOne(m[1]); return s ? { op: 'new', ...s } : null; }
-  if (t.length > 1200) return null; if (SHOW.test(t)) return { op: 'show' }; if (FROM.test(t)) return { op: 'file' }; if (BLANK.test(t)) return { op: 'blank' }; for (const r of LAST) { m = r.exec(t); if (m) return { op: 'last', name: flat((m[1] || '').replace(/^["'“„«]|["'”»]$/g, ''), NAME) }; }
+  if (t.length > 1200) return null; if (SHOW.test(t)) return { op: 'show' }; if (FROM.test(t)) return { op: 'file' }; if (BLANK.test(t)) return { op: 'blank' }; for (const r of LAST) { m = r.exec(t); if (m) return { op: 'last', name: flat((m[1] || '').replace(/[.!。।]+$/u, '').replace(/^["'“„«]|["'”»]$/g, ''), NAME) }; }
   for (const r of CHANGE) { m = r.exec(t); if (m) return { op: 'change', name: flat(m[1] || m[2], NAME), text: m[3].trim() }; } for (const [r, f] of TURN) { m = r.exec(t); if (m) { const [op, name] = f(m); return { op, name: flat(name, NAME) }; } }
   return null;
 }

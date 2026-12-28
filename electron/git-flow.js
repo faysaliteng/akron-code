@@ -20,7 +20,7 @@ async function context(cwd, d) {
   const info = await d.remoteInfo(cwd);
   if (!info || !info.origin) return { error: 'This project has no remote yet.' };
   const acct = d.accountFor(info.origin.host);
-  if (!acct) return { error: `Sign in to ${info.origin.host} (Settings → Git accounts) to see issues and pull requests.` };
+  if (!acct) return { error: `Sign in to ${info.origin.host || 'your git host'} (Settings → Git accounts) to see issues and pull requests.` };
   if (acct.kind !== 'github' && acct.kind !== 'gitlab') return { error: `Issues and pull requests work with GitHub and GitLab; ${info.origin.host} is ${acct.kind}.` };
   const repo = d.repoPathOf(info.origin.url);
   if (!repo) return { error: 'Could not read the repository from the remote URL.' };

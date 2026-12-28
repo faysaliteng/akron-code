@@ -6,6 +6,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::ffi::{c_char, c_void};
 use std::rc::Rc;
 use std::sync::{mpsc, OnceLock};
 use std::time::Duration;
@@ -13,6 +14,7 @@ use std::time::Duration;
 use base64::Engine;
 use gtk::prelude::*;
 use gtk::{cairo, gdk, gio, glib};
+use glib::translate::{FromGlibPtrContainer, FromGlibPtrFull, ToGlibPtr};
 use javascriptcore::ValueExt;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
@@ -46,8 +48,20 @@ struct Guest {
     failed: Cell<bool>,
     own_page: Cell<bool>,
     no: Cell<u64>, // the back end's number of the load
+    running: Cell<u64>, // the number under which the load that is at work now has begun
+    asked: RefCell<String>, // the address of the last load
     at: RefCell<String>,
     inspected: Cell<bool>,
+}
+
+/// Under which number something ended. The page before may tell its end only after the next one was asked for: that end is
+/// the old one's, or an address nobody answers would count as loaded (seen on GitHub's Linux machine, 28 Dec 2026).
+fn load_number(g: &Guest, url: &str) -> u64 {
+    if !url.is_empty() && *g.asked.borrow() == url {
+        g.no.get()
+    } else {
+        g.running.get()
+    }
 }
 
 /// A question that the back end answers; until then WebKit holds the page.
@@ -175,6 +189,7 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
             g.going.set(true);
             g.mine.set(true);
             *g.expect.borrow_mut() = Some(url.to_string());
+            *g.asked.borrow_mut() = url.to_string();
             g.view.load_uri(url);
             Ok(Value::Null)
         }),
@@ -265,6 +280,8 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
             Ok(Value::Null)
         }),
         "cookie" => cookie(app, a),
+        "cookies" => cookies(app, a),
+        "uncookie" => uncookie(app, a),
         "clear" => clear(app, a),
         "state" => with(app, id, move |g| Ok(state_of(&g.view))),
         _ => Err(format!("not available in the Tauri build yet: guest.{name}")),
@@ -397,19 +414,21 @@ fn add(app: &AppHandle, id: u64, main: webkit2gtk::WebView, a: &Value) -> Result
     let g = Rc::new(Guest {
         id, main, frame, view,
         placed: Cell::new(0), size: Cell::new((0, 0)), stretched: Cell::new(false), seen: RefCell::new(None), expect: RefCell::new(None), mine: Cell::new(false),
-        going: Cell::new(false), failed: Cell::new(false), own_page: Cell::new(false), no: Cell::new(0), at: RefCell::new(String::new()), inspected: Cell::new(false),
+        going: Cell::new(false), failed: Cell::new(false), own_page: Cell::new(false), no: Cell::new(0), running: Cell::new(0), asked: RefCell::new(String::new()), at: RefCell::new(String::new()), inspected: Cell::new(false),
     });
     listen(&g);
     let own = Rc::downgrade(&g);
-    g.frame.connect_draw(move |_, cr| {
-        if let Some(r) = own.upgrade().as_ref().and_then(|g| g.seen.borrow().clone()) {
-            for i in 0..r.num_rectangles() {
-                let r = r.rectangle(i);
-                cr.rectangle(r.x().into(), r.y().into(), r.width().into(), r.height().into());
-            }
-            cr.clip();
+    g.frame.connect_draw(move |frame, cr| {
+        let Some(g) = own.upgrade() else { return glib::Propagation::Proceed };
+        let Some(r) = g.seen.borrow().clone() else { return glib::Propagation::Proceed };
+        for i in 0..r.num_rectangles() {
+            let r = r.rectangle(i);
+            cr.rectangle(r.x().into(), r.y().into(), r.width().into(), r.height().into());
         }
-        glib::Propagation::Proceed
+        cr.clip();
+        // GTK takes back what one handler has set before the next one runs. So the page is drawn from here, and nobody draws it again.
+        frame.propagate_draw(&g.view, cr);
+        glib::Propagation::Stop
     });
     GUESTS.with(|l| l.borrow_mut().insert(id, g));
     Ok(())
@@ -443,6 +462,7 @@ fn listen(g: &Rc<Guest>) {
                 LoadEvent::Started => {
                     g.going.set(true);
                     g.failed.set(false);
+                    g.running.set(g.no.get());
                     if !g.own_page.get() {
                         tell(id, "start", url);
                     }
@@ -460,7 +480,9 @@ fn listen(g: &Rc<Guest>) {
                     if g.own_page.replace(false) {
                         tell(id, "shown", Value::Null);
                     } else if !g.failed.replace(false) {
-                        tell(id, "finish", json!({ "url": address(v), "mine": g.mine.replace(false), "no": g.no.get() }));
+                        let no = load_number(g, "");
+                        let mine = no == g.no.get() && g.mine.replace(false);
+                        tell(id, "finish", json!({ "url": address(v), "mine": mine, "no": no }));
                     }
                 }
                 _ => {}
@@ -472,7 +494,9 @@ fn listen(g: &Rc<Guest>) {
             g.failed.set(true);
             g.going.set(false);
             if !g.own_page.get() {
-                tell(id, "fail", json!({ "url": url, "code": code, "domain": domain, "text": text, "early": e != LoadEvent::Committed, "mine": g.mine.replace(false), "no": g.no.get() }));
+                let no = load_number(g, url);
+                let mine = no == g.no.get() && g.mine.replace(false);
+                tell(id, "fail", json!({ "url": url, "code": code, "domain": domain, "text": text, "early": e != LoadEvent::Committed, "mine": mine, "no": no }));
             }
         });
         true // no page of WebKit's own
@@ -764,6 +788,94 @@ fn cookie(app: &AppHandle, a: Value) -> Result<Value, String> {
         jar.add_cookie(&mut c, gio::Cancellable::NONE, move |r| {
             let _ = tx.send(r.map_err(|e| e.message().to_string()));
         });
+        Ok(())
+    })?;
+    rx.recv_timeout(LONG).map_err(|_| "the store did not answer".to_string())??;
+    Ok(Value::Null)
+}
+
+type Listed = Box<dyn FnOnce(Result<Vec<soup::Cookie>, String>)>;
+type Finish = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut *mut glib::ffi::GError) -> *mut glib::ffi::GList;
+struct Asked {
+    finish: Finish,
+    done: Listed,
+}
+
+/// The cookies of an address, or all of them. The question for all came with WebKitGTK 2.42; it is looked for, so that the app also
+/// starts with 2.40, where it then says no.
+fn listed(jar: &CookieManager, url: &str, done: Listed) {
+    if !url.is_empty() {
+        jar.cookies(url, gio::Cancellable::NONE, move |r| done(r.map_err(|e| e.message().to_string())));
+        return;
+    }
+    extern "C" {
+        fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+    unsafe extern "C" fn answer(from: *mut c_void, res: *mut c_void, data: *mut c_void) {
+        // SAFETY: `data` is the box that was given with the question, and GIO calls back once.
+        let asked = unsafe { Box::from_raw(data.cast::<Asked>()) };
+        let mut error = std::ptr::null_mut();
+        // SAFETY: the function that belongs to the question; it gives the list away.
+        let r = unsafe {
+            let all = (asked.finish)(from, res, &mut error);
+            if error.is_null() { Ok(FromGlibPtrContainer::from_glib_full(all)) } else { Err(glib::Error::from_glib_full(error)) }
+        };
+        (asked.done)(r.map_err(|e| e.message().to_string()));
+    }
+    // SAFETY: both names have the signatures of webkit2/WebKitCookieManager.h; a null handle looks in what the program has loaded.
+    unsafe {
+        let start = dlsym(std::ptr::null_mut(), c"webkit_cookie_manager_get_all_cookies".as_ptr());
+        let finish = dlsym(std::ptr::null_mut(), c"webkit_cookie_manager_get_all_cookies_finish".as_ptr());
+        if start.is_null() || finish.is_null() {
+            done(Err("this WebKitGTK lists cookies only for an address".into()));
+            return;
+        }
+        let start: unsafe extern "C" fn(*mut c_void, *mut c_void, unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void), *mut c_void) = std::mem::transmute(start);
+        let asked = Box::new(Asked { finish: std::mem::transmute::<*mut c_void, Finish>(finish), done });
+        let jar: *mut webkit2gtk::ffi::WebKitCookieManager = jar.to_glib_none().0;
+        start(jar.cast(), std::ptr::null_mut(), answer, Box::into_raw(asked).cast());
+    }
+}
+
+fn jar_of(app: &AppHandle, a: &Value) -> Result<CookieManager, String> {
+    store(app, text(a, "partition"))?.website_data_manager().and_then(|d| d.cookie_manager()).ok_or_else(|| "no store for cookies".into())
+}
+
+/// The cookies of a store, also those that no script can read.
+fn cookies(app: &AppHandle, a: Value) -> Result<Value, String> {
+    let (tx, rx) = mpsc::channel();
+    let h = app.clone();
+    on_main(app, move || {
+        listed(&jar_of(&h, &a)?, text(&a, "url"), Box::new(move |r| {
+            let _ = tx.send(r.map(|all| all.into_iter().map(|mut c| json!({
+                "name": c.name().map(|s| s.to_string()), "value": c.value().map(|s| s.to_string()), "domain": c.domain().map(|s| s.to_string()), "path": c.path().map(|s| s.to_string()),
+                "secure": c.is_secure(), "httpOnly": c.is_http_only(), "expirationDate": c.expires().map(|d| d.to_unix()),
+                "sameSite": match c.same_site_policy() { soup::SameSitePolicy::Lax => "lax", soup::SameSitePolicy::Strict => "strict", _ => "none" },
+            })).collect::<Vec<_>>()));
+        }));
+        Ok(())
+    })?;
+    Ok(Value::Array(rx.recv_timeout(LONG).map_err(|_| "the store did not answer".to_string())??))
+}
+
+/// Takes one cookie out: the one with this name, domain and path. `url` is its own address.
+fn uncookie(app: &AppHandle, a: Value) -> Result<Value, String> {
+    let (tx, rx) = mpsc::channel();
+    let h = app.clone();
+    on_main(app, move || {
+        let jar = jar_of(&h, &a)?;
+        let from = jar.clone();
+        let url = text(&a, "url").to_string();
+        listed(&from, &url, Box::new(move |r| {
+            let is = |s: Option<glib::GString>, k: &str| s.is_some_and(|s| s.as_str() == text(&a, k));
+            match r {
+                Err(e) => drop(tx.send(Err(e))),
+                Ok(all) => match all.into_iter().find_map(|mut c| (is(c.name(), "name") && is(c.domain(), "domain") && is(c.path(), "path")).then_some(c)) {
+                    None => drop(tx.send(Ok(()))),
+                    Some(mut c) => jar.delete_cookie(&mut c, gio::Cancellable::NONE, move |r| drop(tx.send(r.map_err(|e| e.message().to_string())))),
+                },
+            }
+        }));
         Ok(())
     })?;
     rx.recv_timeout(LONG).map_err(|_| "the store did not answer".to_string())??;

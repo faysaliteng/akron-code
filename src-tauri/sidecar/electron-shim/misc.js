@@ -181,7 +181,8 @@ const utilityProcess = {
     const shimPort = path.join(__dirname, 'parent-port.js');
     const child = fork(modulePath, args, {
       cwd: o.cwd, env: o.env || process.env, execArgv: ['--require', shimPort, ...(o.execArgv || [])],
-      stdio: o.stdio === 'pipe' ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'inherit', 'inherit', 'ipc'], windowsHide: true,
+      stdio: ['ignore', ...(o.stdio === 'pipe' || o.stdio === 'ignore' ? [o.stdio, o.stdio] : ['inherit', 'inherit']), 'ipc'], windowsHide: true,
+      serialization: 'advanced', // as Electron: numbers of a sound, buffers, maps and dates arrive as what they are, not as JSON
     });
     const up = new EventEmitter();
     up.pid = child.pid; up.stdout = child.stdout; up.stderr = child.stderr;
@@ -204,7 +205,7 @@ const utilityProcess = {
 const desktopCapturer = {
   async getSources(o = {}) {
     if (process.platform !== 'darwin' || !(o.types || []).includes('screen')) return [];
-    const may = native.screen() || (!process.env.AKRON_DRIVE && native.screen(true)); // a test run asks nobody
+    const may = native.screen() || (!process.akronDriven && native.screen(true)); // a test run asks nobody
     const { nativeImage } = require('./native-image'); const size = o.thumbnailSize || { width: 150, height: 150 };
     const shots = screen.getAllDisplays().map(async (d, i) => {
       const file = path.join(os.tmpdir(), `akron-screen-${process.pid}-${i}-${Date.now()}.png`); let thumbnail = nativeImage.createEmpty();

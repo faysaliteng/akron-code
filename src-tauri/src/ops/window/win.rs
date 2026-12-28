@@ -96,13 +96,25 @@ pub fn show_inactive(w: &WebviewWindow) -> Result<(), String> {
         let known = GetWindowPlacement(h, &mut p).is_ok();
         (IsIconic(h).as_bool(), known && p.flags.contains(WPF_RESTORETOMAXIMIZED))
     };
-    if small && !zoomed_before {
-        let _ = unsafe { ShowWindow(h, SW_SHOWNOACTIVATE) };
-    }
+    // SAFETY: as above. Shown like this first, the window has nothing left to take the keyboard for when the library shows it.
+    let front = unsafe {
+        let front = GetForegroundWindow();
+        if !small || !zoomed_before {
+            let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+        }
+        front
+    };
     // Through the window library, which keeps its own account of what is shown and would hide the window again otherwise.
     QUIET.set(true);
     let done = if small { w.unminimize() } else { w.show() };
     QUIET.set(false);
+    // SAFETY: as above. Whoever had the keyboard keeps it, whatever took it on the way.
+    unsafe {
+        if !front.is_invalid() && front != h && GetForegroundWindow() == h {
+            eprintln!("[window] {} came to the front by being shown; the keyboard goes back", w.label());
+            let _ = SetForegroundWindow(front);
+        }
+    }
     done.map_err(|e| e.to_string())
 }
 

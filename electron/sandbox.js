@@ -307,7 +307,7 @@ function isProtectedCredentialPath(p) {
 // user settings.json, which Akron merges into its permission rules) stay a hard refusal: they govern this gate. Credential files stay hard-denied by isProtectedCredentialPath.
 const SHELL_STARTUP_FILES = ['.zshrc', '.zshenv', '.zprofile', '.zlogin', '.zlogout', '.bashrc', '.bash_profile',
   '.bash_login', '.bash_logout', '.profile', '.kshrc', '.cshrc', '.tcshrc', '.inputrc'];
-const AKRON_SAFETY_FILES = ['settings.json', 'permissions.json', 'features.json', 'project-trust.json'];
+const AKRON_SAFETY_FILES = ['settings.json', 'permissions.json', 'features.json', 'project-trust.json', 'extra-folders.json'];
 function configWriteTargets() {
   const home = os.homedir();
   let list = [];

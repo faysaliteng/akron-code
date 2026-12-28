@@ -5,6 +5,7 @@ node_modules/
 dist/
 # the macOS Computer Use helper binary (scripts/build-computer-helper.sh)
 build/computer-helper/
+build/computer-helper-linux/
 /release/
 /release-win/
 

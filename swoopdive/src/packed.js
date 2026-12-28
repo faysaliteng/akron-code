@@ -11,7 +11,7 @@
  */
 const { readLine } = require('./hand-lines');
 
-const VERBS = new Set('click double right press longpress hover drag stroke paint type key keys fill set slide pick scroll open wait gone look react follow steer arrange when if unless until each play listen done stop note mark remember forget learn lesson tell quiet facts yours on off point turn mail'.split(' '));
+const VERBS = new Set('click double right press longpress hover drag stroke paint type key keys fill set slide pick scroll open wait gone look react follow steer arrange chess when if unless until each play listen done stop note mark remember forget learn lesson tell quiet facts yours on off point turn mail'.split(' '));
 /** What other languages of this kind call the same thing. */
 const ALSO = { left_click: 'click', leftclick: 'click', single_click: 'click', tap: 'click', double_click: 'double', doubleclick: 'double', right_click: 'right', rightclick: 'right', mouse_move: 'hover', move_mouse: 'hover', left_click_drag: 'drag', drag_and_drop: 'drag', type_text: 'type', input_text: 'type', press_key: 'key', key_press: 'key', keypress: 'key', hotkey: 'key', open_app: 'open', open_application: 'open', launch_app: 'open', screenshot: 'look', take_screenshot: 'look', sleep: 'wait' };
 const verbOf = (name) => { const s = String(name || '').trim().toLowerCase().replace(/^functions?[.:/]/, '').replace(/:\d+$/, ''); return ALSO[s.replace(/-/g, '_')] || (VERBS.has(s) ? s : ''); };

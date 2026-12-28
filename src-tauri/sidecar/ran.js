@@ -27,6 +27,8 @@ function channels(ipc) {
     let v; try { v = await fn(...a); } catch (e) { note(`refused ${channel} ${e && e.message}`); throw e; }
     const no = refusal(v); note(no === null ? `channel ${channel}` : `refused ${channel} ${no}`); return v;
   };
+  // What a page only tells, and what the back end tells a page: neither has an answer.
+  const { emit } = ipc; ipc.emit = function (channel, ...a) { const heard = emit.call(this, channel, ...a); if (heard && typeof channel === 'string') note(`channel ${channel}`); return heard; };
   const { set } = Map.prototype;
   ipc._handlers.set = function (channel, fn) { return set.call(this, channel, seen(channel, fn)); };
 }
@@ -58,6 +60,7 @@ function calls(electron, keys) {
   try { wrap(electron.nativeImage.createEmpty(), 'NativeImage'); wrap(app.commandLine, 'CommandLine'); wrap(app.dock, 'Dock'); } catch (e) { note(`trouble ${e.message}`); }
   // What only a window has. Its class is known once the first one is made.
   app.on('web-contents-created', (_e, wc) => { try {
+    if (wc.send && !wc.send.akronTold) { const { send } = wc; const told = function (channel, ...a) { note(`channel ${channel}`); return send.call(this, channel, ...a); }; told.akronTold = true; wc.send = told; }
     wrap(wc, 'WebContents'); if (wc._win) wrap(wc._win, 'BrowserWindow'); wrap(wc.debugger, 'Debugger'); wrap(wc.navigationHistory, 'NavigationHistory');
     const s = wc.session; if (s) { wrap(s, 'Session'); wrap(s.cookies, 'Cookies'); wrap(s.webRequest, 'WebRequest'); wrap(s.protocol, 'Protocol'); }
   } catch (e) { note(`trouble ${e.message}`); } });
