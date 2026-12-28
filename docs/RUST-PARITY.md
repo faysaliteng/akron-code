@@ -15,7 +15,7 @@ The Rust version replaces the old one on a system when none of its features is o
 | macOS | c75427f | GitHub, macOS 26 | over-old |
 | macOS | 8384db5 | GitHub's Mac, run 52218822876 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, self-update, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
 | Windows | c75427f | GitHub, Windows Server 2025 | over-old |
-| Windows | 3f13a2e | GitHub's Windows machine, run 52219720343 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
+| Windows | f6debc08 | GitHub, Windows Server 2025 x64, run 52224253303 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, self-update, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
 | Linux | 836cbcf | GitHub, Ubuntu 24.04 | over-old |
 | Linux | 8384db5 | GitHub's Ubuntu machine, run 52218816132 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, self-update, smoke, tour-atoms, tour-settings, tour, window-proof |
 
@@ -23,9 +23,9 @@ The Rust version replaces the old one on a system when none of its features is o
 
 |  | lines | macOS: works / open / worse / missing | Windows: works / open / worse / missing | Linux: works / open / worse / missing |
 |---|---|---|---|---|
-| Features | 50 | 50 / 0 / 0 / 0 | 49 / 1 / 0 / 0 | 50 / 0 / 0 / 0 |
-| Channels | 715 | 656 / 59 / 0 / 0 | 653 / 62 / 0 / 0 | 657 / 58 / 0 / 0 |
-| Electron calls and events in use | 199 | 153 / 46 / 0 / 0 | 147 / 52 / 0 / 0 | 141 / 58 / 0 / 0 |
+| Features | 50 | 50 / 0 / 0 / 0 | 50 / 0 / 0 / 0 | 50 / 0 / 0 / 0 |
+| Channels | 715 | 656 / 59 / 0 / 0 | 654 / 61 / 0 / 0 | 657 / 58 / 0 / 0 |
+| Electron calls and events in use | 199 | 153 / 46 / 0 / 0 | 149 / 50 / 0 / 0 | 141 / 58 / 0 / 0 |
 
 | From the code alone | lines | macOS: works / worse / missing | Windows: works / worse / missing | Linux: works / worse / missing |
 |---|---|---|---|---|
@@ -77,7 +77,7 @@ The Rust version replaces the old one on a system when none of its features is o
 | Tray, menus, dock | works | works | works | works | 1 / 1 / 1 of 1 | the walk through the app (tour.js): 1 | - |
 | Links akron:// and helio:// | works | works | works | works | - | the walk through the app (tour.js): 1; macOS, Windows: entered in the system, opened by another program (system-proof.js): 1 | - |
 | Start at login, keep awake | works | works | works | works | 1 / 1 / 1 of 1 | the walk through the app (tour.js): 1; macOS, Windows: entered in the system and taken out (system-proof.js): 1 | - |
-| Updates of the app | works | open | works | works | 3 / 3 / 3 of 10 | the walk through the app (tour.js): 1; macOS: the version people have today becomes this one, with all that it kept (over-old.js): 3; macOS, Linux: the running app puts a new version in its own place and is there again (self-update.js): 3; Windows: the version people have today becomes this one, with all that it kept (over-old.js): 5; Linux: the version people have today becomes this one, with all that it kept (over-old.js): 2 | Windows: the running app puts a new version in its own place and is there again (self-update.js) |
+| Updates of the app | works | works | works | works | 3 / 3 / 3 of 10 | the walk through the app (tour.js): 1; macOS: the version people have today becomes this one, with all that it kept (over-old.js): 3; the running app puts a new version in its own place and is there again (self-update.js): 3; Windows: the version people have today becomes this one, with all that it kept (over-old.js): 5; Linux: the version people have today becomes this one, with all that it kept (over-old.js): 2 | - |
 | Languages of the window | works | works | works | works | - | the walk through the app (tour.js): 1 | - |
 | Right-click menus | works | works | works | works | - | macOS, Windows: links, words, pictures, fields, spelling (page-proof.js): 11; Linux: links, words, pictures, fields, spelling (page-proof.js): 12 | - |
 | Questions of a page wait for their answer | works | works | works | works | - | yes, no, a long wait, a message (page-proof.js): 5 | - |
@@ -108,8 +108,8 @@ Nothing.
 | `App.setAppUserModelId` | open | open | open | main.js | toasts carry the app's own id: written, not tried in the app yet |
 | `App.setAsDefaultProtocolClient` | open | open | open | main.js | written, not tried in the app yet; the schemes must also stand in the packages |
 | `App.setLoginItemSettings` | open | open | open | app-system.js | macOS 13 and newer, and Windows: written, not tried (a test build must not enter itself) |
-| `BrowserWindow#query-session-end` | open | open | open | last-window-guard.js |  |
-| `BrowserWindow#session-end` | open | open | open | last-window-guard.js, quit-guard.js |  |
+| `BrowserWindow#query-session-end` | open | works | open | last-window-guard.js |  |
+| `BrowserWindow#session-end` | open | works | open | last-window-guard.js, quit-guard.js |  |
 | `BrowserWindow.flashFrame` | open | works | open | notifications.js |  |
 | `BrowserWindow.getOpacity` | open | open | open | swoopdive-underneath.js |  |
 | `BrowserWindow.isContentProtected` | works | open | open | swoopdive-underneath.js |  |
@@ -166,7 +166,7 @@ Their handler is there. One that only refused in the trial (no account, no key) 
 | System | channels |
 |---|---|
 | macOS | 59: autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:configurePlugin, autobot:cu, autobot:depsInstallLsp, autobot:devcontainerStop, autobot:devcontainerUp, autobot:expandMcpPrompt, autobot:extBridgeInstallBrowser, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevAddMcp, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:replyRecap, autobot:repoPackAddWorkflow, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:runtimesUpdate, autobot:slidesUpload, autobot:testPlugin, autobot:tinySample, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ide:dapInstallAdapter, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
-| Windows | 62: autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:configurePlugin, autobot:cu, autobot:depsInstallLsp, autobot:devcontainerStop, autobot:devcontainerUp, autobot:envTestSsh, autobot:expandMcpPrompt, autobot:extBridgeInstallBrowser, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevAddMcp, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:relaunchApp, autobot:replyRecap, autobot:repoPackAddWorkflow, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:slidesUpload, autobot:speak, autobot:sshListDir, autobot:sshTrustHostKey, autobot:testPlugin, autobot:tinySample, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
+| Windows | 61: autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:configurePlugin, autobot:cu, autobot:depsInstallLsp, autobot:devcontainerStop, autobot:devcontainerUp, autobot:envTestSsh, autobot:expandMcpPrompt, autobot:extBridgeInstallBrowser, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevAddMcp, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:replyRecap, autobot:repoPackAddWorkflow, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:slidesUpload, autobot:speak, autobot:sshListDir, autobot:sshTrustHostKey, autobot:testPlugin, autobot:tinySample, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
 | Linux | 58: autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:configurePlugin, autobot:cu, autobot:depsInstallLsp, autobot:devcontainerStop, autobot:devcontainerUp, autobot:expandMcpPrompt, autobot:extBridgeInstallBrowser, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevAddMcp, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:replyRecap, autobot:repoPackAddWorkflow, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:slidesUpload, autobot:speak, autobot:testPlugin, autobot:tinySample, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
 
 ## Pages and views
@@ -192,7 +192,7 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | components/ProactiveDashboard.jsx | 5 / 5 / 5 | 5 |
 | components/ProjectTrustCard.jsx | 1 / 1 / 1 | 1 |
 | components/QuestionDock.jsx | 13 / 12 / 12 | 14 |
-| components/StatusBar.jsx | 27 / 26 / 27 | 29 |
+| components/StatusBar.jsx | 27 / 27 / 27 | 29 |
 | components/browser/BrowserPaneView.jsx (has guest pages) | 28 / 27 / 27 | 29 |
 | components/chat/AddDocsDialog.jsx | 1 / 1 / 1 | 1 |
 | components/chat/AgentTerminal.jsx | 31 / 31 / 31 | 35 |
@@ -245,7 +245,7 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | components/statusbar/Popover.jsx | 13 / 12 / 12 | 14 |
 | components/statusbar/RightSegments.jsx | 13 / 12 / 12 | 14 |
 | components/statusbar/SegmentMenu.jsx | 13 / 12 / 12 | 14 |
-| components/statusbar/SidebarFoot.jsx | 15 / 13 / 14 | 16 |
+| components/statusbar/SidebarFoot.jsx | 15 / 14 / 14 | 16 |
 | components/statusbar/UsageSegment.jsx | 13 / 12 / 12 | 14 |
 | components/swarm/TeamRoutingBoard.jsx | 13 / 12 / 12 | 14 |
 | components/swoopdive/SwoopDivePanel.jsx | 5 / 5 / 5 | 6 |
