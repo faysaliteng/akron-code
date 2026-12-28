@@ -9,8 +9,8 @@
     ]
    },
    {
-    "commit": "498dfe1ff396d7bb303f8d20e0b909bdead2b748",
-    "where": "GitHub, macOS, run 52256351725",
+    "commit": "15aa56b385ae129bf7d0dfd3223484d4be03737a",
+    "where": "GitHub, macOS, run 52313316419",
     "proofs": [
      "calls-proof",
      "extension-proof",
@@ -117,8 +117,8 @@
    "guest-check/start: a link in the chat opens in the pane": true,
    "guest-check/start: quits by itself": true,
    "guest-check/start: the app is there": true,
-   "install/the self-test ended with 0 after 6362 ms": true,
-   "install/with one byte changed in the licence gate it ended with 1 after 972 ms": true,
+   "install/the self-test ended with 0 after 6747 ms": true,
+   "install/with one byte changed in the licence gate it ended with 1 after 964 ms": true,
    "over-old/AkronCode-1.9.0-arm64.zip over 1.8.70": true,
    "over-old/the self-test ended with 0 after 10092 ms": true,
    "over-old/with one byte changed in the licence gate it ended with 1 after 1083 ms": true,
@@ -172,7 +172,7 @@
    "smoke/window.autobot reaches the back end": true,
    "system-proof/link: akron:// is entered in the system, and one that is opened reaches the app that runs": true,
    "system-proof/login: start at login is entered in the system and taken out again": true,
-   "system-proof/notification: the system shows it, and its click reaches the app": true,
+   "system-proof/notification: the system shows it, and its click reaches the app": false,
    "tour-atoms/Artifacts, media, print: a page made by the AI": true,
    "tour-atoms/Artifacts, media, print: a panel in a window of its own": true,
    "tour-atoms/Artifacts, media, print: a picture is looked at": true,
