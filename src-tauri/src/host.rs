@@ -59,6 +59,24 @@ mod kept {
     }
 }
 
+/// macOS: a page that is still drawing can have one more picture on its way when its window goes, and WebKit then reaches for
+/// what it has already put away (a crash in didCommitLayerTree, seen on 28 Dec 2026 with a window that closed after a save).
+/// So the window is hidden first, which ends the drawing, and the page is asked for a word: its answer comes behind every
+/// picture that was sent before it. A page that hangs holds nobody up. Not on the main thread, which brings the answer.
+#[cfg(target_os = "macos")]
+fn last_picture(w: &WebviewWindow<Wry>) {
+    if !w.is_fullscreen().unwrap_or(false) {
+        let _ = w.hide(); // hidden out of full screen, a window would leave its black space behind
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let said = w.eval_with_callback("1", move |_| {
+        let _ = tx.send(());
+    });
+    if said.is_ok() {
+        let _ = rx.recv_timeout(std::time::Duration::from_millis(300));
+    }
+}
+
 /// Not on the main thread: that is the one which brings the word. A window that never says it holds nobody up for good; two seconds
 /// were too few on a slow Mac (one of 80 windows was taken away).
 fn all_have_left() {
@@ -607,6 +625,8 @@ fn window_call(app: &AppHandle, a: &Value) -> Result<Value, String> {
         "destroy" | "close" => {
             CLOSING.lock().unwrap().push(w.label().to_string());
             leaves(w.label());
+            #[cfg(target_os = "macos")]
+            last_picture(&w);
             if let Err(x) = w.destroy() {
                 has_left(w.label());
                 return Err(x.to_string());

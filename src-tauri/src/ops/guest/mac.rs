@@ -37,6 +37,7 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 
 thread_local! {
     static GUESTS: RefCell<HashMap<u64, Rc<Guest>>> = RefCell::new(HashMap::new());
+    static LAST: RefCell<HashMap<u64, Rc<Guest>>> = RefCell::new(HashMap::new()); // put away, but a picture may still be on its way
     static WAITING: RefCell<HashMap<u64, (u64, Waiting)>> = RefCell::new(HashMap::new());
     static NEXT: Cell<u64> = const { Cell::new(1) };
     static STORES: RefCell<HashMap<String, Retained<WKWebsiteDataStore>>> = RefCell::new(HashMap::new());
@@ -654,10 +655,13 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
     let a = a.clone();
     match name {
         "create" => create(app, id, a),
-        "destroy" => on_main(app, move |_| {
-            destroy(id);
-            Ok(Value::Null)
-        }),
+        "destroy" => {
+            let then = app.clone();
+            on_main(app, move |_| {
+                destroy(&then, id);
+                Ok(Value::Null)
+            })
+        }
         "place" => with(app, id, move |g, _| {
             place(g, &a);
             Ok(Value::Null)
@@ -879,7 +883,7 @@ fn add(id: u64, main: Retained<NSView>, a: &Value, mtm: MainThreadMarker) -> Res
     Ok(())
 }
 
-fn destroy(id: u64) {
+fn destroy(app: &AppHandle, id: u64) {
     give_back(id);
     let Some(g) = GUESTS.with(|l| l.borrow_mut().remove(&id)) else { return };
     let open: Vec<Waiting> = WAITING.with(|l| {
@@ -911,7 +915,30 @@ fn destroy(id: u64) {
             }
         }
     }
-    g.frame.removeFromSuperview();
+    last_picture(app, id, g);
+}
+
+/// A page that is still drawing can have one more picture on its way, and WebKit reaches for what it has already put away when
+/// the view is gone by then (host.rs, last_picture). So it is hidden, asked for a word, and let go when that has come; the
+/// answer comes behind every picture. A page that hangs is let go after a second.
+fn last_picture(app: &AppHandle, id: u64, g: Rc<Guest>) {
+    let away = move |app: &AppHandle| {
+        let _ = app.run_on_main_thread(move || {
+            if let Some(g) = LAST.with(|l| l.borrow_mut().remove(&id)) {
+                g.frame.removeFromSuperview();
+            }
+        });
+    };
+    g.frame.setHidden(true);
+    let (said, late) = (app.clone(), app.clone());
+    let done = RcBlock::new(move |_: *mut AnyObject, _: *mut NSError| away(&said));
+    // SAFETY: on the main thread; the block stays alive until WebKit has called it.
+    unsafe { g.view.evaluateJavaScript_completionHandler(ns_string!("1"), Some(&done)) };
+    LAST.with(|l| l.borrow_mut().insert(id, g));
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        away(&late);
+    });
 }
 
 /// Where the tag stands in the app's page, in its CSS pixels: `box` the whole tag, `clip` what of it is to be seen,
