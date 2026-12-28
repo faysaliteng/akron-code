@@ -168,7 +168,7 @@ On Windows, get Akron Code from the [**Microsoft Store**](https://apps.microsoft
 
 #### System requirements
 
-Measured on a real Mac, not guessed: a working window with two agent CLIs used about 1.6 GB of memory and a third of one core, and the installed app is about 1.3 GB, plus 50 to 610 MB for each agent CLI the first time you use it (2.4 GB for all eight). Method and every reading are in [docs/SYSTEM-REQUIREMENTS.md](docs/SYSTEM-REQUIREMENTS.md).
+Measured on a real Mac, not guessed: the installed app takes 239 MB (Apple chip), and its open window about 430 MB of memory; with a chat of 2,000 messages and a project of 50,000 files open it was 1.3 GB. Each agent CLI adds roughly 150 to 250 MB while it works, and 50 to 610 MB on the disk the first time you use it (2.4 GB for all eight). Method and every reading are in [docs/SYSTEM-REQUIREMENTS.md](docs/SYSTEM-REQUIREMENTS.md).
 
 | | Minimum | Recommended |
 |---|---|---|

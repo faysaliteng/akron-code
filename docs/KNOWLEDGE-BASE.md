@@ -17,7 +17,7 @@ Follow these steps in order the first time. Each step says what to press and wha
 
 ### System requirements
 
-We measured these on a Mac with Apple M4 on 5 December 2026. A working Akron window with two agents attached used about 1.6 GB of memory and about a third of one processor core, and the installed app takes about 1.3 GB, plus 50 to 610 MB for each agent CLI the first time you use it (2.4 GB for all eight). Every reading and how it was taken is in `docs/SYSTEM-REQUIREMENTS.md` in the source.
+We measured these on a Mac with Apple M4 on 28 December 2026. The installed app takes 239 MB (Apple chip) and its open window about 430 MB of memory; with a chat of 2,000 messages and a project of 50,000 files open it was 1.3 GB. Each agent CLI adds roughly 150 to 250 MB while it works, and 50 to 610 MB on the disk the first time you use it (2.4 GB for all eight). Every reading and how it was taken is in `docs/SYSTEM-REQUIREMENTS.md` in the source.
 
 | | Minimum | Recommended |
 |---|---|---|
