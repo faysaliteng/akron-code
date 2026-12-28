@@ -9,8 +9,8 @@
     ]
    },
    {
-    "commit": "15aa56b385ae129bf7d0dfd3223484d4be03737a",
-    "where": "GitHub, macOS, run 52313316419",
+    "commit": "b9f8d3cebb5b608bd84ad90270bcea40b37527fd",
+    "where": "GitHub, macOS, run 52321669533",
     "proofs": [
      "calls-proof",
      "extension-proof",
@@ -117,8 +117,8 @@
    "guest-check/start: a link in the chat opens in the pane": true,
    "guest-check/start: quits by itself": true,
    "guest-check/start: the app is there": true,
-   "install/the self-test ended with 0 after 6747 ms": true,
-   "install/with one byte changed in the licence gate it ended with 1 after 964 ms": true,
+   "install/the self-test ended with 0 after 5776 ms": true,
+   "install/with one byte changed in the licence gate it ended with 1 after 802 ms": true,
    "over-old/AkronCode-1.9.0-arm64.zip over 1.8.70": true,
    "over-old/the self-test ended with 0 after 10092 ms": true,
    "over-old/with one byte changed in the licence gate it ended with 1 after 1083 ms": true,
@@ -172,7 +172,7 @@
    "smoke/window.autobot reaches the back end": true,
    "system-proof/link: akron:// is entered in the system, and one that is opened reaches the app that runs": true,
    "system-proof/login: start at login is entered in the system and taken out again": true,
-   "system-proof/notification: the system shows it, and its click reaches the app": false,
+   "system-proof/notification: the system shows it, and its click reaches the app": true,
    "tour-atoms/Artifacts, media, print: a page made by the AI": true,
    "tour-atoms/Artifacts, media, print: a panel in a window of its own": true,
    "tour-atoms/Artifacts, media, print: a picture is looked at": true,
@@ -546,6 +546,7 @@
    "tour/Usage, plans, storage page: what was used is counted, and what lies on the disk": true,
    "tour/VS Code extensions (views, icons, themes): the library that colours the code is given out": true,
    "tour/VS Code extensions (views, icons, themes): themes, languages and colours are asked for": true,
+   "tour/Voice: typing, reading aloud, talking: Bengali is read by a natural voice, and written in its own letters": true,
    "tour/Voice: typing, reading aloud, talking: a spoken sentence becomes text": true,
    "tour/Voice: typing, reading aloud, talking: its models are listed, and sound goes to the back end as sound": true,
    "tour/Worktrees: one is made, listed, its work comes back, and it goes": true,
@@ -1440,8 +1441,8 @@
     ]
    },
    {
-    "commit": "3e9d5755cad9254ec7fc7cd851f1c162392f1ee3",
-    "where": "GitHub, Windows Server 2025, run 52313298911",
+    "commit": "b666b8d5a9e6559152f1d094f5f84c6ed8551606",
+    "where": "GitHub, Windows Server 2025, run 52320448925",
     "proofs": [
      "calls-proof",
      "extension-proof",
@@ -1551,8 +1552,8 @@
    "guest-check/start: a link in the chat opens in the pane": true,
    "guest-check/start: quits by itself": true,
    "guest-check/start: the app is there": true,
-   "install/the self-test ended with 0 after 4534 ms": true,
-   "install/with one byte changed in the licence gate it ended with 1 after 769 ms": true,
+   "install/the self-test ended with 0 after 5586 ms": true,
+   "install/with one byte changed in the licence gate it ended with 1 after 775 ms": true,
    "over-old/AkronCode-1.9.0-win-setup-x64.exe over 1.8.70": true,
    "over-old/the self-test ended with 0 after 4343 ms": true,
    "over-old/the self-test ended with 0 after 9740 ms": true,
@@ -1981,6 +1982,7 @@
    "tour/Usage, plans, storage page: what was used is counted, and what lies on the disk": true,
    "tour/VS Code extensions (views, icons, themes): the library that colours the code is given out": true,
    "tour/VS Code extensions (views, icons, themes): themes, languages and colours are asked for": true,
+   "tour/Voice: typing, reading aloud, talking: Bengali is read by a natural voice, and written in its own letters": true,
    "tour/Voice: typing, reading aloud, talking: a spoken sentence becomes text": true,
    "tour/Voice: typing, reading aloud, talking: its models are listed, and sound goes to the back end as sound": true,
    "tour/Worktrees: one is made, listed, its work comes back, and it goes": true,
@@ -2866,8 +2868,8 @@
     ]
    },
    {
-    "commit": "83b2d3f9af0b9809ef2f3c0cf5f11c8b59ae3e8a",
-    "where": "GitHub, Ubuntu, run 52313306758",
+    "commit": "6e1863298b49b9cabe2eb9d1aa9f52c5e2e6bb4a",
+    "where": "GitHub, Ubuntu, run 52320458348",
     "proofs": [
      "calls-proof",
      "extension-proof",
@@ -2973,7 +2975,7 @@
    "guest-check/start: a link in the chat opens in the pane": true,
    "guest-check/start: quits by itself": true,
    "guest-check/start: the app is there": true,
-   "install/the self-test ended with 0 after 3877 ms": true,
+   "install/the self-test ended with 0 after 4040 ms": true,
    "over-old/AkronCode-1.9.0-linux-x86_64.AppImage over 1.8.70": true,
    "over-old/the self-test ended with 0 after 5393 ms": true,
    "page-proof/answers: an answer that comes when the page does not wait for it any more harms nobody": true,
@@ -3397,6 +3399,7 @@
    "tour/Usage, plans, storage page: what was used is counted, and what lies on the disk": true,
    "tour/VS Code extensions (views, icons, themes): the library that colours the code is given out": true,
    "tour/VS Code extensions (views, icons, themes): themes, languages and colours are asked for": true,
+   "tour/Voice: typing, reading aloud, talking: Bengali is read by a natural voice, and written in its own letters": true,
    "tour/Voice: typing, reading aloud, talking: a spoken sentence becomes text": true,
    "tour/Voice: typing, reading aloud, talking: its models are listed, and sound goes to the back end as sound": true,
    "tour/Worktrees: one is made, listed, its work comes back, and it goes": true,
