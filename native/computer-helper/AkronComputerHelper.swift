@@ -29,7 +29,7 @@ import Foundation
 import ScreenCaptureKit
 import Vision
 
-let HELPER_VERSION = "1.29.0" // 1.29.0: `--record` tells what the user does by hand, by the names of the controls, so that it can be repeated as steps (Record.swift); 1.28.0: before every stroke of a text it is looked whether the window and the field are still those of the first one, and `type` says how much went out (`sent`, `left`, `into`), goes back there (`back`) and puts a password only into a field for one (`secret`). 1.27.0: one window only, which screen; a question of the system for a permission or a password is worked in like any other window, unless a request says `leave`; 1.24.2: a window is not woken while the button is held in it; 1.24.1: a click made ready also arrives after the person has changed to another app; 1.24.0: a thing is followed and places are watched beside the person too, with a pointer of its own: moves, clicks and keys go to the window that is worked in, never to the mouse or the keyboard of the person. 1.23.0: `react_start` with `to: "follow"`: the pointer stays on a thing that moves. 1.22.0: two keystrokes that no key has never follow each other (" a" and " b" of "a bad" were overtaken by the letters after them); while something is pulled on a web page with a pointer of its own, the page is told that the button is down. 1.21.0: a stream that ends by itself (locked screen, sleeping display, the user, the permission) says so and gives no picture of before; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture and whose words are left out. 1.20.1: a window that only floats where menus do (SwoopDive's own box) is no open menu, so no click waits for it to close. 1.20.0: a tree asks for the actions of an element only where they say something new, and the page of an Electron program is asked for every five seconds and not with every question. 1.19.0: the keys of the number pad; `real`, modifiers pressed for a program that draws itself while the person works beside it. 1.18.0: `paste`, a long text at once; modifiers pressed as keys of their own. 1.17.0: `prose`, words that macOS does not correct. 1.16.1: `host`, the program whose floating window no click is meant for. 1.16.0: an identity of its own (Info.plist) together with `hush`. 1.15.3: a line may take its time; `hush`. 1.15.2: one process at a time prepares the word reader, and reading what came and went has a limit. 1.15.1: the arrow is lent to programs that ask macOS for it; dialogs of an app that another program started. 1.15.0: `shapes` with `marks` (small drawings that stand alone) and with `cuts` (small parts of the picture for the recogniser of icons); 1.14.1: long keys, lines and turns end with the stop, files dragged beside the person; 1.14.0: `click` with `pressMs`, `drag` with `restMs`; 1.13.2: `shapes` with `page` and `stays` says when that page is gone; 1.13.1: also while it waits; 1.13.0: a reflex ends before its next click when the page it began on is gone (`react_start` with `page`); 1.12.0: `type` with `holdMs`; 1.11.0: the words are read along while the screen changes (`ocr` with `live`), a quick reader until the accurate one is ready; 1.10.0: `ocr` reads again only what changed, `react_start`/`react_status`/`react_stop`, `shapes`, `turn`; 1.9.0: `hold`, `through`, `ax_node` with `show`; 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
+let HELPER_VERSION = "1.31.0" // 1.31.0: a picture or a short film for the user (`shoot`, Shoot.swift); 1.30.0: the badge draws on top of the screen (`draw`), and its sign can go while a drawing stays (`sign`); 1.29.0: `--record` tells what the user does by hand, by the names of the controls, so that it can be repeated as steps (Record.swift); 1.28.0: before every stroke of a text it is looked whether the window and the field are still those of the first one, and `type` says how much went out (`sent`, `left`, `into`), goes back there (`back`) and puts a password only into a field for one (`secret`). 1.27.0: one window only, which screen; a question of the system for a permission or a password is worked in like any other window, unless a request says `leave`; 1.24.2: a window is not woken while the button is held in it; 1.24.1: a click made ready also arrives after the person has changed to another app; 1.24.0: a thing is followed and places are watched beside the person too, with a pointer of its own: moves, clicks and keys go to the window that is worked in, never to the mouse or the keyboard of the person. 1.23.0: `react_start` with `to: "follow"`: the pointer stays on a thing that moves. 1.22.0: two keystrokes that no key has never follow each other (" a" and " b" of "a bad" were overtaken by the letters after them); while something is pulled on a web page with a pointer of its own, the page is told that the button is down. 1.21.0: a stream that ends by itself (locked screen, sleeping display, the user, the permission) says so and gives no picture of before; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture and whose words are left out. 1.20.1: a window that only floats where menus do (SwoopDive's own box) is no open menu, so no click waits for it to close. 1.20.0: a tree asks for the actions of an element only where they say something new, and the page of an Electron program is asked for every five seconds and not with every question. 1.19.0: the keys of the number pad; `real`, modifiers pressed for a program that draws itself while the person works beside it. 1.18.0: `paste`, a long text at once; modifiers pressed as keys of their own. 1.17.0: `prose`, words that macOS does not correct. 1.16.1: `host`, the program whose floating window no click is meant for. 1.16.0: an identity of its own (Info.plist) together with `hush`. 1.15.3: a line may take its time; `hush`. 1.15.2: one process at a time prepares the word reader, and reading what came and went has a limit. 1.15.1: the arrow is lent to programs that ask macOS for it; dialogs of an app that another program started. 1.15.0: `shapes` with `marks` (small drawings that stand alone) and with `cuts` (small parts of the picture for the recogniser of icons); 1.14.1: long keys, lines and turns end with the stop, files dragged beside the person; 1.14.0: `click` with `pressMs`, `drag` with `restMs`; 1.13.2: `shapes` with `page` and `stays` says when that page is gone; 1.13.1: also while it waits; 1.13.0: a reflex ends before its next click when the page it began on is gone (`react_start` with `page`); 1.12.0: `type` with `holdMs`; 1.11.0: the words are read along while the screen changes (`ocr` with `live`), a quick reader until the accurate one is ready; 1.10.0: `ocr` reads again only what changed, `react_start`/`react_status`/`react_stop`, `shapes`, `turn`; 1.9.0: `hold`, `through`, `ax_node` with `show`; 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
 
 // MARK: - Output
 
@@ -2459,7 +2459,11 @@ final class Track {
             let mx = (box.x0 + box.x1) / 2, my = (box.y0 + box.y1) / 2; dx = mx - at.x; dy = my - at.y; wide = (box.x1 - box.x0) / 2 + 5 * pt; high = (box.y1 - box.y0) / 2 + 5 * pt
             let nx = Swift.max(8, Swift.min(64, Int(wide * 2 / (3 * pt)))), ny = Swift.max(8, Swift.min(40, Int(high * 2 / (3 * pt))))
             for j in 0..<ny { for i in 0..<nx { let a = Int((-wide + 2 * wide * Double(i) / Double(nx - 1)).rounded()), b = Int((-high + 2 * high * Double(j) / Double(ny - 1)).rounded()), xx = Swift.max(0, Swift.min(w - 1, Int(mx.rounded()) + a)), yy = Swift.max(0, Swift.min(h - 1, Int(my.rounded()) + b)), q = yy * stride + xx * 4; ox.append(a); oy.append(b); c.append(Int32(p[q])); c.append(Int32(p[q + 1])); c.append(Int32(p[q + 2])) } }
-            stand = [(1.1, 0.0), (-1.1, 0.0), (0.0, 1.3), (0.0, -1.3)].map { d in cost(p, w, h, stride, Int(mx + d.0 * wide * 2), Int(my + d.1 * high * 2), 1) }.sorted()[1]
+            // In small steps: as one line it took the compiler 3 s here, and a slower Mac gave up on it.
+            let beside: [(Double, Double)] = [(1.1, 0.0), (-1.1, 0.0), (0.0, 1.3), (0.0, -1.3)]
+            var costs: [Double] = []
+            for d in beside { let x: Double = mx + d.0 * wide * 2, y: Double = my + d.1 * high * 2; costs.append(cost(p, w, h, stride, Int(x), Int(y), 1)) }
+            stand = costs.sorted()[1]
         }
         /// 0: just as it looked, 1: nothing of it. `every`: only each so-manieth point is looked at.
         func cost(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int, _ x: Int, _ y: Int, _ every: Int) -> Double {
@@ -4201,6 +4205,57 @@ final class SystemArrow {
 /// SwoopDive's pointer: an arrow of deep water with a wave through it, about as big as the system's.
 /// `click` glides it to the point and sends a small wave out from its tip. The window covers the screen and stands still:
 /// the pointer moves inside it (moving the window instead was ignored by macOS after the first time).
+/// What SwoopDive draws on top of the screen (src/drawing.js makes the strokes): above every window, under its pointer, and clicks
+/// go through. One window for each screen: macOS shows a window that lies over two of them on one only.
+final class DiveDrawing {
+    var panes: [(frame: NSRect, scale: CGFloat, win: NSPanel, root: NSView)] = []
+    let calm = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    init() { settle() }
+    func settle() {
+        let all = NSScreen.screens; if all.map({ $0.frame }) == panes.map({ $0.frame }) { return }
+        for p in panes { p.win.orderOut(nil) }
+        panes = all.map { s in
+            let win = overlayPanel(s.frame, level: .screenSaver), root = NSView(frame: NSRect(origin: .zero, size: s.frame.size)); root.wantsLayer = true; win.contentView = root
+            win.title = DRAWING; win.setFrame(s.frame, display: false); return (s.frame, s.backingScaleFactor, win, root)
+        }
+        front()
+    }
+    func front() { for p in panes { p.win.orderFrontRegardless() } }
+    func show(_ shapes: [[String: Any]], fresh: Int) {
+        settle(); let high = NSScreen.screens.first?.frame.maxY ?? 0; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+        for p in panes { p.root.subviews.forEach { $0.removeFromSuperview() }; p.root.layer?.sublayers?.forEach { $0.removeFromSuperlayer() } }
+        var starts = CACurrentMediaTime()
+        for (i, s) in shapes.enumerated() {
+            let c = (s["c"] as? [Any] ?? []).map { CGFloat(num($0)) / 255 }, color = NSColor(srgbRed: c.count > 2 ? c[0] : 1, green: c.count > 2 ? c[1] : 0.2, blue: c.count > 2 ? c[2] : 0.2, alpha: 1), new = i >= fresh && !calm
+            if let words = s["t"] as? [String] { text(words, at: CGPoint(x: num(s["x"]), y: high - CGFloat(num(s["y"]))), middle: s["a"] as? String == "c", color, new ? starts : 0); continue }
+            let lines = (s["l"] as? [[[Any]]] ?? []).map { $0.compactMap { $0.count > 1 ? CGPoint(x: num($0[0]), y: high - CGFloat(num($0[1]))) : nil } }, wide = CGFloat(num(s["w"], 4)), full = CGFloat(num(s["f"], 0))
+            let far = lines.reduce(CGFloat(0)) { n, l in n + zip(l, l.dropFirst()).reduce(CGFloat(0)) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) } }, lasts = Double(Swift.min(0.4, Swift.max(0.1, far / 2600)))
+            for p in panes {
+                let path = CGMutablePath(); for l in lines where !l.isEmpty { path.addLines(between: l.map { CGPoint(x: $0.x - p.frame.minX, y: $0.y - p.frame.minY) }) }
+                if !path.boundingBoxOfPath.insetBy(dx: -20, dy: -20).intersects(p.root.bounds) { continue }
+                func add(_ k: NSColor, _ w: CGFloat, fill: Bool) {
+                    let l = CAShapeLayer(); l.frame = p.root.bounds; l.contentsScale = p.scale; l.path = path; l.lineCap = .round; l.lineJoin = .round; l.lineWidth = w; l.fillColor = fill ? k.cgColor : nil; l.strokeColor = fill ? nil : k.cgColor; p.root.layer?.addSublayer(l)
+                    if new { let a = CABasicAnimation(keyPath: fill ? "opacity" : "strokeEnd"); a.fromValue = 0; a.toValue = 1; a.duration = lasts; a.beginTime = starts; a.fillMode = .backwards; l.add(a, forKey: "comes") }
+                }
+                if full > 0 { add(color.withAlphaComponent(full), 0, fill: true) }
+                if wide > 0 { add(NSColor(white: 0, alpha: 0.38), wide + 3, fill: false); add(color, wide, fill: false) }
+            }
+            if new { starts += lasts }
+        }
+        front()
+    }
+    func text(_ words: [String], at: CGPoint, middle: Bool, _ color: NSColor, _ comes: Double) {
+        guard let p = panes.first(where: { $0.frame.contains(at) }) ?? panes.first else { return }
+        let how = NSMutableParagraphStyle(); how.alignment = middle ? .center : .natural
+        let t = NSTextField(labelWithAttributedString: NSAttributedString(string: words.joined(separator: "\n"), attributes: [.font: NSFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: NSColor.white, .paragraphStyle: how])); t.maximumNumberOfLines = 0; t.sizeToFit()
+        let w = ceil(t.frame.width) + 22, h = ceil(t.frame.height) + 12, seen = p.root.bounds
+        var x = at.x - p.frame.minX - (middle ? w / 2 : 0), y = at.y - p.frame.minY - (middle ? h / 2 : h)
+        x = Swift.max(4, Swift.min(x, seen.width - w - 4)); y = Swift.max(4, Swift.min(y, seen.height - h - 4))
+        let back = NSView(frame: NSRect(x: x.rounded(), y: y.rounded(), width: w, height: h)); back.wantsLayer = true; back.layer?.cornerRadius = 9; back.layer?.backgroundColor = NSColor(srgbRed: 0.03, green: 0.07, blue: 0.14, alpha: 0.92).cgColor
+        back.layer?.borderWidth = 1.5; back.layer?.borderColor = color.cgColor; t.setFrameOrigin(NSPoint(x: 11, y: 6)); back.addSubview(t); p.root.addSubview(back)
+        if comes > 0 { let a = CABasicAnimation(keyPath: "opacity"); a.fromValue = 0; a.toValue = 1; a.duration = 0.15; a.beginTime = comes; a.fillMode = .backwards; back.layer?.add(a, forKey: "comes") }
+    }
+}
 /// The menu that is open for SwoopDive, drawn at the place of its entries. The chosen one lights up, then it goes.
 final class DiveMenu {
     let win: NSPanel, root = NSView()
@@ -4375,6 +4430,8 @@ func runBadge() -> Never {
     }
     show("")
     let menu = DiveMenu()
+    let drawing = DiveDrawing()
+    var signed = true // the sign is up; after a job only the drawing may stay
     let pointer = DivePointer()
     pointer.win.orderFrontRegardless() // from the start, so that a capture that leaves this process out knows the window
     win.orderFrontRegardless()
@@ -4382,6 +4439,9 @@ func runBadge() -> Never {
         while let l = readLine() {
             guard let d = l.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { continue }
             DispatchQueue.main.async {
+                if o["text"] is String, !signed { signed = true; win.orderFrontRegardless() }
+                if o["sign"] as? Bool == false { signed = false; win.orderOut(nil) }
+                if let d = o["draw"] as? [[String: Any]] { drawing.show(d, fresh: Int(num(o["fresh"], 0))); pointer.win.orderFrontRegardless() }
                 if let t = o["text"] as? String { show(String(t.prefix(60)), title: String(((o["title"] as? String) ?? "SwoopDive is using this Mac").prefix(40))) }
                 if let c = o["click"] as? [Any], c.count == 2 { pointer.go(num(c[0]), num(c[1]), wave: true); menu.chose(CGPoint(x: num(c[0]), y: num(c[1]))); send(["evt": "click", "x": num(c[0]), "y": num(c[1])]) } // said back, so that a test can count them
                 if let c = o["move"] as? [Any], c.count == 2 { pointer.go(num(c[0]), num(c[1]), wave: false, over: Swift.min(1, num(o["ms"], 0) / 1000)) }
@@ -4398,7 +4458,7 @@ func runBadge() -> Never {
     setvbuf(stdout, nil, _IOLBF, 0)
     // Another app came to the front, or another space: both go back on top of whatever that one shows.
     for n in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
-        NSWorkspace.shared.notificationCenter.addObserver(forName: n, object: nil, queue: .main) { _ in win.orderFrontRegardless(); pointer.win.orderFrontRegardless() }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: n, object: nil, queue: .main) { _ in if signed { win.orderFrontRegardless() }; drawing.front(); pointer.win.orderFrontRegardless() }
     }
     DispatchQueue.main.async { send(["evt": "ready", "pid": Int(getpid())]) }
     while true { RunLoop.main.run(mode: .default, before: .distantFuture) } // not app.run(): that activates
@@ -4515,6 +4575,7 @@ let post = Inbox(); inbox = post
 Thread.detachNewThread { while let line = readLine(strippingNewline: true) { post.came(line) { q in answered(q) { text(q["cmd"]) == "eyes" ? try player.eyes(q) : try readWords(q) } } }; post.ends() }
 while let req = post.next() {
     let cmd = text(req["cmd"])
+    if cmd.hasPrefix("shoot") { Thread.detachNewThread { answered(req) { guard #available(macOS 12.3, *) else { throw bad("unsupported", "that needs macOS 12.3 or newer") }; return try shootFor(req) } }; continue } // for the user, and nothing waits for it
     // A look needs no aim, so the hand goes on beside it. With one window only everything keeps to one after the other.
     if Inbox.looks.contains(cmd), kept == nil, req["onlyWindow"] == nil, req["cuts"] == nil { post.looks.wait(); turnRunLoop(); acting.lock(); takesSide(req); acting.unlock(); Asker.leave = req["leave"] as? Bool == true; Asker.barred = false; post.looks.enter(); post.looking.async { answered(req) { return cmd == "ax_tree" ? try axTree(req) : cmd == "ocr" ? try watchText(req) : try shapesFor(req) }; post.looks.leave() }; continue }
     if cmd != "hand" { post.looks.wait() }

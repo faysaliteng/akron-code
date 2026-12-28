@@ -4,7 +4,7 @@ use gtk::prelude::*;
 use serde_json::{json, Value};
 use tauri::{AppHandle, WebviewWindow};
 
-use super::{flag, parent, text};
+use super::{flag, number, parent, text};
 
 fn window(w: &WebviewWindow) -> Result<gtk::ApplicationWindow, String> {
     w.gtk_window().map_err(|e| e.to_string())
@@ -23,12 +23,22 @@ pub fn look(w: &WebviewWindow, a: &Value) -> Result<Value, String> {
         "splash" => g.set_type_hint(gtk::gdk::WindowTypeHint::Splashscreen),
         _ => {}
     }
+    if let Some(v) = number(a, "opacity") {
+        g.set_opacity(v.clamp(0.0, 1.0));
+    }
     if flag(a, "raise") == Some(true) {
         if let Some(d) = g.window() {
             d.raise();
         }
     }
     Ok(Value::Null)
+}
+
+/// The mouse goes through the window, or stops at it. The library's own call ends the app when the window was never shown.
+pub fn pass_through(w: &WebviewWindow, on: bool) -> Result<(), String> {
+    let nowhere = gtk::cairo::Region::create();
+    window(w)?.input_shape_combine_region(on.then_some(&nowhere));
+    Ok(())
 }
 
 pub fn show_inactive(w: &WebviewWindow) -> Result<(), String> {

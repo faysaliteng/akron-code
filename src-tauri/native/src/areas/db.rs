@@ -721,7 +721,11 @@ fn unlock(i: &In, _: &Out) -> Reply {
         None => return Ok(json!(false).into()),
     };
     if last {
-        locks.remove(&file); // closing the file gives the lock back
+        let _was = locks.remove(&file); // closing the file gives the lock back,
+        #[cfg(unix)]
+        if let Some((f, _)) = &_was {
+            let _ = f.unlock(); // on Unix only when no child that is just being started has it too
+        }
     }
     Ok(json!(true).into())
 }
@@ -822,6 +826,20 @@ mod tests {
         assert!(to_disk(&d, b"x").is_err()); // a folder
         #[cfg(target_os = "linux")]
         assert!(to_disk(Path::new("/dev/full"), &[1; 100_000]).unwrap_err().starts_with("ENOSPC: "));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_lock_is_given_back_although_a_program_that_is_just_starting_still_has_the_file() {
+        let d = dir("lock-child");
+        let file = d.join("x.lock");
+        let args = json!({ "file": file.to_str().unwrap() });
+        op("lock", args.clone(), vec![]).unwrap();
+        let childs = get(&LOCKS).get(&file).unwrap().0.try_clone().unwrap(); // what a child holds between fork and exec
+        op("unlock", args, vec![]).unwrap();
+        OpenOptions::new().read(true).write(true).open(&file).unwrap().try_lock().unwrap();
+        drop(childs);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

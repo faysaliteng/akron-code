@@ -317,15 +317,10 @@ export function NotebookPane({ tab, cwd, onChangeContent, onSaveTab, onNotify, I
   const handleInterrupt = async () => {
     if (!window.autobot?.ideNotebookInterrupt) return;
     cancelRef.current = true;
-    let res;
     try {
-      res = await window.autobot.ideNotebookInterrupt({ notebookPath: tab.path, kernel });
+      await window.autobot.ideNotebookInterrupt({ notebookPath: tab.path, kernel });
     } catch (err) {
       onNotify && onNotify(tf('Could not interrupt the kernel: {error}', { error: (err && err.message) || String(err) }));
-      return;
-    }
-    if (res && res.ok === false && kernel === 'javascript') {
-      onNotify && onNotify("Interrupt isn't supported for JavaScript cells — use Restart");
       return;
     }
     setRunningCellId(null);

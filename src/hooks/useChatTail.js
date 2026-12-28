@@ -1,9 +1,12 @@
 import { startTransition, useEffect, useRef, useState } from 'react';
+import { typing } from '../utils/typing.js';
 
 // Opening a chat with 400 messages drew all of them (31,000 elements) before its first picture. A chat opens at its end, so its
 // last messages are drawn at once and the earlier ones follow above them in small parts; the browser keeps the text in place.
 export const TAIL_FIRST = 24;
 export const TAIL_STEP = 40;
+/** How many come in the next time: fewer where the last ones held the page up for long (a slow computer), up to TAIL_STEP where they did not. */
+export const nextStep = (step, ms) => (ms > 60 ? Math.max(5, Math.round(step / 2)) : ms < 30 ? Math.min(TAIL_STEP, step * 2) : step);
 
 /** The index of the first message to draw. `all`: a message is being looked for (search, a link), so every one is needed now. */
 export function useChatTail(convId, count, all = false) {
@@ -15,10 +18,17 @@ export function useChatTail(convId, count, all = false) {
   const whole = useRef(null); // the chat that stands there complete: what is added to it later never hides its beginning
   const shown = all || whole.current === convId ? Infinity : tail.id === convId && open === convId ? tail.shown : TAIL_FIRST;
   const from = Math.max(0, count - shown);
+  const pace = useRef({ step: TAIL_STEP, began: 0 });
   useEffect(() => {
+    const p = pace.current; if (p.began) { p.step = nextStep(p.step, performance.now() - p.began); p.began = 0; }
     if (from === 0) { whole.current = count > 0 ? convId : null; return undefined; }
     whole.current = null;
-    const t = setTimeout(() => startTransition(() => setTail({ id: convId, shown: shown + TAIL_STEP })), shown === TAIL_FIRST ? 90 : 20);
+    let t = null;
+    const more = () => {
+      if (typing()) { t = setTimeout(more, 250); return; } // the letters somebody writes come first
+      p.began = performance.now(); startTransition(() => setTail({ id: convId, shown: shown + p.step }));
+    };
+    t = setTimeout(more, shown === TAIL_FIRST ? 90 : 20);
     return () => clearTimeout(t);
   }, [convId, shown, from === 0, count > 0]); // eslint-disable-line react-hooks/exhaustive-deps
   return from;

@@ -96,7 +96,7 @@ const pictured = (all) => (all || []).flatMap((p) => [{ type: 'text', text: p.la
 const describe = (s = {}) => ({
   open: () => `open ${s.app || ''}`, type: () => (s.card != null || s.address != null ? `type the ${partSaid(s)}` : s.given === true || s.password ? 'type the password' : `type ${String(s.text || '').length} characters`), key: () => `${s.ms > 0 ? 'hold' : 'press'} ${s.combo || ''}`, wait: () => (s.text || s.gone ? 'wait for the screen' : `wait ${s.ms || 0} ms`),
   scroll: () => `scroll ${s.dy > 0 ? 'down' : 'up'}`, point: () => `point to ${s.name || s.text || ''}`, click: () => `${s.hover ? 'rest on' : s.press > 0 ? 'hold' : 'click'} ${s.name || s.target || `${s.x} ${s.y}`}${s.hold ? ` holding ${s.hold}` : ''}`, drag: () => (s.smooth ? `drag ${s.x} ${s.y} through ${(s.path || []).length + 2} points` : Array.isArray(s.path) && s.path.length ? `drag ${s.x} ${s.y} through ${s.path.length} points` : 'drag'), look: () => 'look', yours: () => 'your turn',
-  arrange: () => 'arrange the board', react: () => (s.when === 'program' ? (s.program ? 'run a small program of its own' : s.off ? 'stop the small program' : s.change ? 'change the small program' : 'let the small program go on') : s.combo ? `react with ${s.combo}` : 'react by itself'), turn: () => 'turn the view',
+  arrange: () => 'arrange the board', chess: () => `play chess, ${s.side === 'black' ? 'black' : 'white'}`, react: () => (s.when === 'program' ? (s.program ? 'run a small program of its own' : s.off ? 'stop the small program' : s.change ? 'change the small program' : 'let the small program go on') : s.combo ? `react with ${s.combo}` : 'react by itself'), turn: () => 'turn the view',
 }[s.action] || (() => String(s.action || 'step')))().slice(0, 80);
 
 /** What went wrong, for a person. */
@@ -119,10 +119,10 @@ function plain(text) {
  * @param {number} [o.maxMs]    longest job
  * @param {boolean} [o.humanChecks] the user allows SwoopDive to answer "I am not a robot" (see human-check.js)
  */
-function createClaudeDriver({ entry, tools = null, extra = '', hands = 'calls', humanChecks = false, model = 'sonnet', effort = 'low', bin = '', warmMs = 300000, maxMs = 12 * 3600000, silentMs = 180000, slowMs = 15000, spawnFn = spawn, platform = process.platform, env = process.env, tmp = os.tmpdir(), now = Date.now } = {}) {
+function createClaudeDriver({ entry, tools = null, extra = '', hands = 'calls', humanChecks = false, model = 'sonnet', effort = 'low', deeper, harder, bin = '', warmMs = 300000, maxMs = 12 * 3600000, silentMs = 180000, slowMs = 15000, spawnFn = spawn, platform = process.platform, env = process.env, tmp = os.tmpdir(), now = Date.now } = {}) {
   if (!entry || !entry.command) throw new Error('claude-driver: how to start SwoopDive is missing');
   const command = bin || findClaude({ env, platform }); let ready = null; let live = null;
-  const lines = command && tools && hands === 'lines' ? require('./claude-lines').createClaudeLines({ command, tools, extra, humanChecks, model, effort, warmMs, maxMs, slowMs, spawnFn, env, tmp, now }) : null; // somebody who wants to be shown how it is done is served the other way
+  const lines = command && tools && hands === 'lines' ? require('./claude-lines').createClaudeLines({ command, tools, extra, humanChecks, model, effort, deeper, harder, warmMs, maxMs, slowMs, spawnFn, env, tmp, now }) : null; // somebody who wants to be shown how it is done is served the other way
 
   function start() {
     const dir = fs.mkdtempSync(path.join(tmp, 'swoopdive-claude-')); const file = (n, t) => { const f = path.join(dir, n); fs.writeFileSync(f, t, { mode: 0o600 }); return f; };

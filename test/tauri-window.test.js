@@ -105,10 +105,10 @@ test('an ordinary window costs the shell nothing more than before', async () => 
   for (const p of ['darwin', 'win32', 'linux']) { const h = load(p); const w = await shown(h); assert.deepEqual(h.told(w), ['create'], p); }
 });
 
-test('Linux: shown without the keyboard, the sign as a tool window; its windows are never see-through, as before', async () => {
+test('Linux: shown without the keyboard, the sign as a tool window; its windows fade like the others', async () => {
   const h = load('linux'); const w = await shown(h, { show: false, type: 'toolbar' });
   w.showInactive(); w.setOpacity(0.3); await turn();
-  assert.deepEqual(h.told(w), ['create', 'type="toolbar"', 'showInactive', 'state']); assert.equal(w.getOpacity(), 1);
+  assert.deepEqual(h.told(w), ['create', 'type="toolbar"', 'showInactive', 'state', 'opacity=0.3']); assert.equal(w.getOpacity(), 0.3);
 });
 
 test('a window with a parent: known both ways, hung on again when shown, and it goes with its parent', async () => {
@@ -118,6 +118,15 @@ test('a window with a parent: known both ways, hung on again when shown, and it 
   let closed = 0; c.on('closed', () => { closed += 1; }); p.destroy(); await turn();
   assert.equal(closed, 1); assert.equal(c.isDestroyed(), true); assert.equal(c.getParentWindow(), null);
   const d = await shown(h); const e = await shown(h, { parent: d }); e.setParentWindow(null); d.destroy(); assert.equal(e.isDestroyed(), false);
+});
+
+test('a child never comes up before its parent, however long the shell takes for that one', async () => {
+  for (const p of ['linux', 'win32', 'darwin']) for (const how of ['show', 'showInactive']) {
+    const h = load(p); const channel = require(path.join(SIDE, 'channel')); const real = channel.host; const order = []; let first = null;
+    channel.host = async (op, a) => { if (op === 'window.create' && !first) { first = a.label; await turn(40); } const m = op === 'window.call' ? a.m : op.replace('window.', ''); if (m === how) order.push(a.label === first ? 'parent' : 'child'); return real(op, a); };
+    const { BrowserWindow } = h.electron || require(path.join(SIDE, 'electron-shim')); const a = new BrowserWindow({ show: false }); a.loadFile(PAGE); a[how](); const b = new BrowserWindow({ show: false, parent: a }); b.loadFile(PAGE); b[how]();
+    await turn(120); assert.deepEqual(order, ['parent', 'child'], `${p} ${how}`);
+  }
 });
 
 test('the size of a window that is not zoomed is still known while it is, also when it is zoomed at once', async () => {
@@ -271,6 +280,7 @@ test('split view and more windows (electron/window-modes.js): two halves, each w
   right._onPage({ e: 'loaded', u: 'tauri://localhost/index.html' }); await turn();
   const to = (w) => h.wrote.filter((m) => m.w === w._label).map((m) => JSON.stringify(m)).join('\n');
   assert.match(to(right), /chat%207/); assert.match(to(right), /right/); assert.doesNotMatch(to(left), /chat%207/, 'the other chat opens in the new window only'); assert.match(to(left), /left/);
+  for (const w of [left, right]) w.webContents.executeJavaScript = async () => ({ stop: false, last: [] }); // the page is asked first (leaving.js)
   assert.deepEqual(await handlers['autobot:closeSplit'](from(left)), { ok: true }); await turn(20);
   assert.equal(right.isDestroyed(), true); assert.equal(left.isDestroyed(), false); assert.equal(left.isMaximized(), true, 'zoomed again, as it was'); assert.deepEqual(left.getMinimumSize(), [360, 600]);
 });

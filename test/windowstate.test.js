@@ -27,6 +27,8 @@ console.log('\nwindowstate — defaults + round trip');
 // ---------------------------------------------------------------------------
 ok('file lives under the temp home', ws.FILE.startsWith(tmp), ws.FILE);
 eq('no file → default size', (() => { const r = ws.restore([DISPLAY]); return [r.width, r.height]; })(), [1280, 820]);
+eq('no file, a laptop at 150 % → no taller than its room', (() => { const r = ws.restore([{ bounds: { x: 0, y: 0, width: 1280, height: 720 }, workArea: { x: 0, y: 0, width: 1280, height: 672 } }]); return [r.width, r.height]; })(), [1280, 672]);
+eq('no file, a very small screen → never below the least height', (() => { const r = ws.restore([{ bounds: { x: 0, y: 0, width: 1024, height: 560 } }]); return [r.width, r.height]; })(), [1024, 600]);
 ok('no file → no position', (() => { const r = ws.restore([DISPLAY]); return r.x === undefined && r.y === undefined; })());
 
 ws.write({ width: 1000, height: 700, x: 120, y: 90, maximized: false });

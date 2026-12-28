@@ -328,7 +328,7 @@ function secretReadDenies(profile) {
 // approvals, hooks, tool servers, settings and permission rules, plugins, skills, agents, commands). A sandboxed
 // command could otherwise write itself an approval or a hook and have it run outside the sandbox. Caches, temp
 // files and sessions (written by the app) stay writable.
-const AKRON_CONFIG_FILES = ['project-trust.json', 'settings.json', 'hooks.json', 'mcp.json', 'imported-mcp.json', 'permissions.json', 'plugins.json', 'marketplaces.json', 'skills-state.json', 'features.json'];
+const AKRON_CONFIG_FILES = ['project-trust.json', 'extra-folders.json', 'settings.json', 'hooks.json', 'mcp.json', 'imported-mcp.json', 'permissions.json', 'plugins.json', 'marketplaces.json', 'skills-state.json', 'features.json'];
 const AKRON_CONFIG_DIRS = ['plugins', 'plugins-git', 'marketplaces', 'skills', 'agents', 'commands', 'hooks', 'custom-tools', 'pack-agents', 'pack-commands', 'packs', 'bin'];
 const CLAUDE_CONFIG_FILES = ['settings.json', 'settings.local.json'];
 const CLAUDE_CONFIG_DIRS = ['hooks', 'agents', 'commands', 'skills', 'plugins'];

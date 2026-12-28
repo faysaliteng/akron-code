@@ -181,7 +181,8 @@ const utilityProcess = {
     const shimPort = path.join(__dirname, 'parent-port.js');
     const child = fork(modulePath, args, {
       cwd: o.cwd, env: o.env || process.env, execArgv: ['--require', shimPort, ...(o.execArgv || [])],
-      stdio: o.stdio === 'pipe' ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'inherit', 'inherit', 'ipc'], windowsHide: true,
+      stdio: ['ignore', ...(o.stdio === 'pipe' || o.stdio === 'ignore' ? [o.stdio, o.stdio] : ['inherit', 'inherit']), 'ipc'], windowsHide: true,
+      serialization: 'advanced', // as Electron: numbers of a sound, buffers, maps and dates arrive as what they are, not as JSON
     });
     const up = new EventEmitter();
     up.pid = child.pid; up.stdout = child.stdout; up.stderr = child.stderr;
@@ -199,12 +200,24 @@ const utilityProcess = {
 /**
  * Pictures of the screens. On macOS asking for them is also how an app comes into the list "Screen & System Audio Recording",
  * so without the permission the system is asked, and the answer has screens without a picture, as Electron's has. The
- * pictures are made by macOS's own tool. Windows and Linux: computer.js has its own way there and never needs this one.
+ * pictures are made by macOS's own tool. Windows and Linux: by the shell (src-tauri/src/ops/system/screens.rs), as computer.js wants it when its own way gave none.
  */
+async function shotsOfShell(size) {
+  const { nativeImage } = require('./native-image'); const want = size.width > 0 && size.height > 0; const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-screens-'));
+  try {
+    const list = want ? await channel.host('system.screens', { dir }) : screen.getAllDisplays().map((d) => ({ id: d.id }));
+    return list.map((s, i) => {
+      let thumbnail = nativeImage.createEmpty();
+      if (s.file) { const all = nativeImage.createFromBuffer(fs.readFileSync(s.file), { width: s.width, height: s.height }); const { width: w, height: h } = all.getSize(); const by = Math.min(size.width / w, size.height / h, 1); thumbnail = by < 1 ? all.resize({ width: Math.round(w * by), height: Math.round(h * by) }) : all; }
+      return { id: `screen:${s.id}:0`, name: `Screen ${i + 1}`, display_id: String(s.id), thumbnail, appIcon: null };
+    });
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
+}
 const desktopCapturer = {
   async getSources(o = {}) {
-    if (process.platform !== 'darwin' || !(o.types || []).includes('screen')) return [];
-    const may = native.screen() || (!process.env.AKRON_DRIVE && native.screen(true)); // a test run asks nobody
+    if (!(o.types || []).includes('screen')) return [];
+    if (process.platform !== 'darwin') return shotsOfShell(o.thumbnailSize || { width: 150, height: 150 });
+    const may = native.screen() || (!process.akronDriven && native.screen(true)); // a test run asks nobody
     const { nativeImage } = require('./native-image'); const size = o.thumbnailSize || { width: 150, height: 150 };
     const shots = screen.getAllDisplays().map(async (d, i) => {
       const file = path.join(os.tmpdir(), `akron-screen-${process.pid}-${i}-${Date.now()}.png`); let thumbnail = nativeImage.createEmpty();

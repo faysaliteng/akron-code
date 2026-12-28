@@ -788,7 +788,9 @@ export function RuntimesSection() {
     });
   }, [api, refresh]);
 
-  const autoUpdate = rows.length ? rows.every((r) => r.autoUpdate !== false) : true;
+  // The list needs some seconds (every program is asked for its version); a click before that must show at once too.
+  const [auto, setAuto] = useState(null);
+  const autoUpdate = auto !== null ? auto : rows.length ? rows.every((r) => r.autoUpdate !== false) : true;
 
   const check = async () => {
     setBusy('check'); setNote('');
@@ -813,8 +815,9 @@ export function RuntimesSection() {
   };
 
   const toggleAuto = async (on) => {
-    try { await api.runtimesAutoUpdate(on); setRows((rs) => rs.map((r) => ({ ...r, autoUpdate: on }))); }
-    catch (_) { /* preference is best-effort */ }
+    setAuto(on);
+    try { const r = await api.runtimesAutoUpdate(on); if (r && r.ok === false) throw new Error(r.error || 'not saved'); }
+    catch (e) { setAuto(null); setNote(String((e && e.message) || e)); }
   };
 
 

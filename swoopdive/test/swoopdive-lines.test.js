@@ -246,3 +246,9 @@ test('lines: clicks that went on with the first answer while something new stood
   assert.match(await said(four, none, now), /The same click 4 times: the last did nothing, but something else stands at 200 300 since\..*each 200 300 xN: click \{text\}/);
   for (const [l, a, s, why] of [[four, 'Done.', now, 'the last one did something'], ['click Left\nclick Left', none, now, 'twice may be meant'], ['click Left\nclick Right\nclick Left', none, now, 'not the same click'], [four, none, '~ "Round 5" text 200,300 (before: "Round 4")', 'only a number counted on'], [four, none, '+ "New" button 90,40', 'no text changed']]) assert.doesNotMatch(await said(l, a, s), /The same click/, why);
 });
+test('a picture, a film and a drawing written as JSON are meant like the lines, also when a bracket is missing', () => {
+  const { readLine } = require('../src/hand-lines'); const same = (json, line) => assert.deepStrictEqual(readLine(json), readLine(line), json);
+  same('{"action":"picture","x":80,"y":102,"to":"x":760,"y":420}', 'picture 80 102 > 760 420'); same('{"action":"picture","from":[80,102],"to":[760,420],"title":"Sales"}', 'picture 80 102 > 760 420 | Sales'); same('{"action":"picture","name":"Sales chart"}', 'picture of Sales chart'); same('{"action":"film","seconds":3,"x":1,"y":2,"x2":300,"y2":400}', 'film 3 s 1 2 > 300 400');
+  same('{"action":"draw","shape":"circle","x":511,"y":413,"r":60,"text":"Best"}', 'draw circle 511 413 r 60 | Best'); same('{"action":"draw","shape":"arrow","from":[1,2],"to":[300,400]}', 'draw arrow 1 2 > 300 400'); same('{"action":"draw","shape":"clear"}', 'draw clear'); same('{"action":"drag","from":"x":1,"y":2,"to":"x":30,"y":40}', 'drag 1 2 > 30 40');
+  assert.strictEqual(readLine('{"action":"picture","x":80,"y":102}'), null, 'half a place is no place: it does not take the whole window instead');
+});

@@ -155,6 +155,7 @@ test('a long chat that was left while its beginning still came in opens at its e
   next(); next(); next(); // 400 messages, 24 + 3 x 40 of them drawn
   assert.equal(h.result, 400 - mod.TAIL_FIRST - 3 * mod.TAIL_STEP);
   assert.equal(h.rerender({ id: 'b', n: 3, all: false }), 0);
+  assert.deepStrictEqual([mod.nextStep(40, 200), mod.nextStep(20, 45), mod.nextStep(6, 200), mod.nextStep(5, 10), mod.nextStep(40, 10)], [20, 20, 5, 10, 40], 'a slow computer gets fewer at a time');
   assert.equal(h.rerender({ id: 'a', n: 400, all: false }), 400 - mod.TAIL_FIRST);
   assert.ok(next(), 'and its earlier messages follow'); assert.equal(h.result, 400 - mod.TAIL_FIRST - mod.TAIL_STEP);
 });
@@ -173,7 +174,7 @@ test('a message is held back by React.memo: its handlers stay the same and call 
   const views = read('src', 'components', 'chat', 'WorkspaceViews.jsx');
   const line = views.split('\n').find((l) => /messages\.map\(\(m, i\) => \(i < from/.test(l));
   assert.match(line, /\{\.\.\.steady\}/);
-  assert.match(views, /const drawnMessages = useMemo\(\s*\(\) => MessageComponent && messages\.map/, 'and the list itself is made only when something in it changed');
+  assert.match(views, /const drawnMessages = useMemo\(\s*\(\) => MessageComponent && inPacks\(messages\.map/, 'and the list itself is made only when something in it changed');
   assert.match(views, /tasksAtEnd, uiSettings, clock, \.\.\.Object\.values\(steady\)\]/);
   assert.doesNotMatch(line, /=>[^(]*onTogglePane|=\{copyMessage\}/, 'no handler made anew in the row');
 });

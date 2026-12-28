@@ -53,7 +53,7 @@ function install(clipboard, area, { platform = process.platform, test = testRun(
   if (test && platform !== 'darwin' && !github) return clipboard;
   if (platform === 'linux') return Object.assign(clipboard, later(area));
   let own = null;
-  try { own = require('../../../../../electron/native/clipboard').open({ platform, board: test && platform === 'darwin' ? `akron-test-${process.pid}` : undefined }); } catch (e) { console.warn(`[tauri-bridge] clipboard: ${e.message}`); }
+  try { own = require('../../../../../electron/native/clipboard').open({ platform, board: test && platform === 'darwin' && !github ? `akron-test-${process.pid}` : undefined }); } catch (e) { console.warn(`[tauri-bridge] clipboard: ${e.message}`); }
   return own ? Object.assign(clipboard, direct(own)) : clipboard;
 }
 

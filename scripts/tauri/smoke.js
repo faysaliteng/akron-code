@@ -54,9 +54,7 @@ async function smoke(bin, { show = false, shots = '' } = {}) {
     await step('the page is there', async () => { await app.until("document.querySelector('#root') && document.querySelector('#root').children.length > 0", { ms: 30000 }); return `${Date.now() - t0} ms after the start`; });
     await step('window.autobot reaches the back end', async () => { const v = await app.page('window.autobot.getVersion()'); if (!/^\d/.test(String(v && v.app))) throw new Error(JSON.stringify(v)); return JSON.stringify(v); });
     await step('a made-up local AI is set, the page is loaded again', async () => {
-      await app.page(`localStorage.setItem('autobot:provider', ${JSON.stringify(JSON.stringify({ baseURL: ai.url, apiKey: 'none', model: 'made-up-1', routingMode: 'direct' }))}); setTimeout(() => location.reload(), 50); true`);
-      await sleep(1500);
-      await app.until("document.querySelector('#root') && document.querySelector('#root').children.length > 0");
+      await app.choose({ baseURL: ai.url, apiKey: 'none', model: 'made-up-1', routingMode: 'direct' });
     });
     await step('first-run setup can be left', async () => {
       const there = await app.until("document.querySelector('[data-testid=first-run]')", { ms: 5000 }).catch(() => false);

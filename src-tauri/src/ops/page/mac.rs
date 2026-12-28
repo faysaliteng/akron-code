@@ -253,7 +253,13 @@ fn world() -> Obj {
 
 /// WebKit tells of every request of a page, though it does not promise to (its header is private): so it is asked first
 /// whether it can. The page's own knowledge (page-events.js) has no status and does not hear of a failed `fetch`.
-pub const SEES_REQUESTS: bool = true;
+pub fn sees_requests(_: &str) -> bool {
+    true
+}
+/// `decide` has asked already, or it could not.
+pub fn hold(_: &str, _: &tauri::Url) -> Option<bool> {
+    None
+}
 define_class!(
     // SAFETY: as above.
     #[unsafe(super(NSObject))]

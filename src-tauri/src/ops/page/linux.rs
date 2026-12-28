@@ -85,6 +85,9 @@ pub fn attach(w: &Webview<Wry>) {
             let script = format!("globalThis.__akronInput = globalThis.__akronWords = true;\n{}", super::EVENTS_JS);
             m.add_script(&UserScript::for_world(&script, UserContentInjectedFrames::AllFrames, UserScriptInjectionTime::Start, WORLD, &[], &[]));
         }
+        if !super::own(&label) {
+            decide(&view, &label);
+        }
         let own = label.clone();
         view.connect_context_menu(move |_, _, _, _| super::menu(&own));
         let own = label.clone();
@@ -96,7 +99,10 @@ pub fn attach(w: &Webview<Wry>) {
         let own = label.clone();
         view.connect_web_process_terminated(move |_, _| crate::host::page_gone(&own));
         let own = label.clone();
-        view.connect_resource_load_started(move |v, r, q| watch(&own, v, r, q.http_method().map(|m| m.to_string()).unwrap_or_default()));
+        view.connect_resource_load_started(move |v, r, q| {
+            let wants = q.http_headers().and_then(|h| h.one("Accept")).map(|a| a.to_string()).unwrap_or_default();
+            watch(&own, v, r, q.http_method().map(|m| m.to_string()).unwrap_or_default(), wants);
+        });
         let own = label.clone();
         view.connect_destroy(move |_| drop(VIEWS.with_borrow_mut(|v| v.remove(&own))));
         VIEWS.with_borrow_mut(|v| v.insert(label, view));
@@ -151,7 +157,7 @@ fn without(s: &webkit2gtk::Settings, names: &[&std::ffi::CStr]) {
 /// The reason in Chromium's numbers.
 fn chromium(e: &gtk::glib::Error) -> i32 {
     use gtk::gio::{IOErrorEnum, ResolverError};
-    if e.matches(webkit2gtk::NetworkError::Cancelled) {
+    if e.matches(webkit2gtk::NetworkError::Cancelled) || e.matches(webkit2gtk::PolicyError::FrameLoadInterruptedByPolicyChange) {
         return -3;
     }
     if e.matches(webkit2gtk::NetworkError::FileDoesNotExist) {
@@ -262,8 +268,10 @@ mod spelling {
 
 /// WebKitGTK tells of every request of a page and how it ended. The page's own knowledge (page-events.js) has no status
 /// for much of it and does not hear of a failed `fetch`.
-pub const SEES_REQUESTS: bool = true;
-fn watch(label: &str, view: &WebView, r: &WebResource, method: String) {
+pub fn sees_requests(_: &str) -> bool {
+    true
+}
+fn watch(label: &str, view: &WebView, r: &WebResource, method: String, wants: String) {
     use std::{cell::Cell, rc::Rc};
     let (main, over) = (view.main_resource().is_some_and(|m| m == *r), Rc::new(Cell::new(false)));
     let tell = {
@@ -273,13 +281,16 @@ fn watch(label: &str, view: &WebView, r: &WebResource, method: String) {
                 return; // a failure is told first, then the end
             }
             let answer = r.response();
-            let status = if error.is_some() { 0 } else { answer.as_ref().map_or(0, |a| a.status_code()) };
+            let told = answer.as_ref().map_or(0, |a| a.status_code());
+            // A style sheet that is not there is given up after the server has said so: its answer says more than "cancelled".
+            let error = error.filter(|_| told < 400);
+            let status = if error.is_some() { 0 } else { told };
             // Of the app's own pages only what went wrong; a page that is being checked is counted in full.
             if error.is_none() && status < 400 && !super::contents().contains_key(&label) {
                 return;
             }
             let url = r.uri().map(|u| u.chars().take(2000).collect::<String>()).unwrap_or_default();
-            let kind = if main { "mainFrame" } else { kind(answer.and_then(|a| a.mime_type()).as_deref().unwrap_or("")) };
+            let kind = if main { "mainFrame" } else { asked_for(&wants, &url).unwrap_or_else(|| kind(answer.and_then(|a| a.mime_type()).as_deref().unwrap_or(""))) };
             // A file and the app's own addresses have no status; Chromium calls them 200.
             let status = if status == 0 && error.is_none() { 200 } else { status };
             crate::ops::event("page", "resource", json!({ "label": label, "url": url, "method": method, "type": kind, "status": status, "error": error.map(|e| json!({ "domain": "net", "code": chromium(e) })), "cached": false }));
@@ -288,6 +299,21 @@ fn watch(label: &str, view: &WebView, r: &WebResource, method: String) {
     let failed = tell.clone();
     r.connect_failed(move |r, e| failed(r, Some(e)));
     r.connect_finished(move |r| tell(r, None));
+}
+/// What a request was for, by what it accepts or by its name. A picture that is not there comes back as text.
+fn asked_for(wants: &str, url: &str) -> Option<&'static str> {
+    let name = url.split(['?', '#']).next().unwrap_or("");
+    let end = name.rsplit('/').next().and_then(|n| n.rsplit_once('.')).map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    Some(match end.as_str() {
+        _ if wants.starts_with("text/css") => "stylesheet",
+        _ if wants.starts_with("image/") => "image",
+        "css" => "stylesheet",
+        "js" | "mjs" => "script",
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "svg" | "ico" => "image",
+        "woff" | "woff2" | "ttf" | "otf" => "font",
+        "mp3" | "mp4" | "webm" | "ogg" | "wav" | "m4a" => "media",
+        _ => return None,
+    })
 }
 /// WebKitGTK does not say what a request was for; what came says it well enough.
 fn kind(mime: &str) -> &'static str {
@@ -302,13 +328,82 @@ fn kind(mime: &str) -> &'static str {
         _ => "other",
     }
 }
-/// wry answers at once and does not say for which frame it asks, so `Way::Ask` is answered by `may_open`.
 pub fn frame() -> Frame {
-    let _ = |w: Way| matches!(w, Way::Ask);
     Frame::Top
 }
-pub fn decided(_: &AppHandle, _: u64, _: bool) -> Answer<()> {
-    Ok(())
+/// A page from elsewhere is asked about in `decide` below; wry's own answer, which cannot wait, is taken away there.
+pub fn hold(_: &str, _: &tauri::Url) -> Option<bool> {
+    None
+}
+
+thread_local! {
+    /// The questions to the back end that are open: where the page wants to go.
+    static WAITS: RefCell<HashMap<u64, (webkit2gtk::PolicyDecision, WebView, String, String)>> = RefCell::default();
+    /// By window: the address that was refused though a frame of the page may have asked for it.
+    static REFUSED: RefCell<HashMap<String, String>> = RefCell::default();
+}
+/// Electron's `will-navigate` and `will-redirect`: the back end says whether the page may leave, and WebKitGTK waits for it.
+fn decide(view: &WebView, label: &str) {
+    use gtk::glib::{gobject_ffi::*, translate::IntoGlib};
+    use std::ptr::null_mut;
+    use webkit2gtk::{LoadEvent, NavigationPolicyDecision, NavigationPolicyDecisionExt, PolicyDecisionExt, PolicyDecisionType};
+    // SAFETY: a living object of this kind; wry has connected one handler to this signal (its answer for every navigation), and it stays shut.
+    unsafe {
+        let (it, id) = (view.as_ptr().cast(), g_signal_lookup(c"decide-policy".as_ptr(), view.type_().into_glib()));
+        // One by one: `g_signal_handlers_block_matched` takes a search by the signal alone only since GLib 2.78, and does nothing before.
+        loop {
+            let one = g_signal_handler_find(it, G_SIGNAL_MATCH_ID | G_SIGNAL_MATCH_UNBLOCKED, id, 0, null_mut(), null_mut(), null_mut());
+            if one == 0 {
+                break;
+            }
+            g_signal_handler_block(it, one);
+        }
+    }
+    let own = label.to_string();
+    view.connect_decide_policy(move |v, d, kind| {
+        if kind != PolicyDecisionType::NavigationAction {
+            return false;
+        }
+        let Some(mut action) = d.downcast_ref::<NavigationPolicyDecision>().and_then(|d| d.navigation_action()) else { return false };
+        let Some(url) = action.request().and_then(|r| r.uri()).map(|u| u.to_string()) else { return false };
+        match url.parse().ok().and_then(|u| super::way(&own, &u, Frame::Top)) {
+            Some(Way::Shut) => d.ignore(),
+            Some(Way::Ask) => {
+                static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+                let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                WAITS.with_borrow_mut(|w| w.insert(id, (d.clone(), v.clone(), own.clone(), url.clone())));
+                crate::ops::event("page", "navigate", json!({ "label": own, "id": id, "url": url, "redirect": action.is_redirect() }));
+            }
+            _ => d.use_(),
+        }
+        true
+    });
+    let own = label.to_string();
+    view.connect_load_changed(move |v, e| {
+        if matches!(e, LoadEvent::Started | LoadEvent::Redirected) && REFUSED.with_borrow_mut(|r| r.remove(&own)).is_some_and(|u| v.uri().as_deref() == Some(u.as_str())) {
+            v.stop_loading();
+        }
+    });
+}
+pub fn decided(app: &AppHandle, id: u64, allow: bool) -> Answer<()> {
+    use javascriptcore::ValueExt;
+    use webkit2gtk::PolicyDecisionExt;
+    on_main(app, move |_| {
+        let Some((d, v, label, url)) = WAITS.with_borrow_mut(|w| w.remove(&id)) else { return };
+        if allow {
+            return d.use_();
+        }
+        // Electron asks for the whole page alone, and WebKitGTK does not say who wants to go. Without a frame in the page it
+        // was the page. With one, the step begins, and it ends at once when it turns out to be the whole page's (`decide`).
+        v.evaluate_javascript("Boolean(document.querySelector('iframe,frame,object,embed'))", Some(WORLD), None, NEVER, move |r| {
+            if r.is_ok_and(|v| v.to_boolean()) {
+                REFUSED.with_borrow_mut(|r| r.insert(label, url));
+                d.use_();
+            } else {
+                d.ignore();
+            }
+        });
+    })
 }
 
 pub fn edit(app: &AppHandle, label: &str, cmd: &str, words: &str) -> Answer<Value> {
@@ -380,6 +475,41 @@ fn block(v: &WebView, rules: String, tx: mpsc::Sender<Answer<()>>) -> Answer<()>
     Ok(())
 }
 
+/// A window that was never shown gives its page no size, and of such a page there is no picture. Under Electron it has the
+/// size that it was made with.
+fn with_size(v: &WebView) {
+    if v.is_mapped() || v.allocated_width() > 1 {
+        return;
+    }
+    if let Some(top) = v.toplevel().and_then(|w| w.downcast::<gtk::Window>().ok()) {
+        let (w, h) = top.size();
+        v.realize();
+        v.size_allocate(&gtk::Allocation::new(0, 0, w.max(1), h.max(1)));
+    }
+}
+
+/// Shown, because a page that is not shown draws nothing by itself, and yet not to be seen: beyond every screen. A window
+/// manager keeps a strip of each window on the screen, so it has no say about this one. Wayland gives a program no place to
+/// choose: there the window is as clear as glass, and the mouse goes through it.
+fn aside(w: &gtk::Window) {
+    use gtk::gdk::prelude::DisplayExtManual;
+    if w.display().backend().is_x11() {
+        if !w.is_mapped() {
+            w.realize();
+            if let Some(d) = w.window() {
+                d.set_override_redirect(true);
+            }
+        }
+        w.move_(-30000, 100);
+        w.show_all();
+        w.move_(-30000, 100);
+    } else {
+        w.set_opacity(0.0);
+        w.input_shape_combine_region(Some(&gtk::cairo::Region::create()));
+        w.show_all();
+    }
+}
+
 pub fn load(app: &AppHandle, label: &str, a: &Value) -> Answer<Value> {
     let (url, rules, behind) = (text(a, "url").to_string(), text(a, "rules").to_string(), flag(a, "behind", false));
     if !rules.is_empty() {
@@ -394,10 +524,10 @@ pub fn load(app: &AppHandle, label: &str, a: &Value) -> Answer<Value> {
                 w.set_skip_taskbar_hint(true);
                 w.set_skip_pager_hint(true);
                 w.set_accept_focus(false);
-                w.show();
-                w.move_(-30000, 100);
+                aside(&w);
             }
         }
+        with_size(v);
         v.load_uri(&url);
         Ok(Value::Null)
     })
@@ -421,6 +551,7 @@ pub fn eval(app: &AppHandle, label: &str, code: &str, expr: bool) -> Answer<Valu
 pub fn capture(app: &AppHandle, label: &str, rect: Option<&Value>) -> Answer<Value> {
     let rect = rect.map(|r| ["x", "y", "width", "height"].map(|k| number(r, k).unwrap_or(0.0).max(0.0)));
     let png: Vec<u8> = later(app, label, move |v, tx| {
+        with_size(v);
         v.snapshot(SnapshotRegion::Visible, SnapshotOptions::NONE, NEVER, move |r| {
             let _ = tx.send(r.map_err(|e| e.message().to_string()).and_then(|s| picture(&s, rect)));
         });
@@ -698,7 +829,14 @@ mod drive {
             "clipboard" => Ok(json!(gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).wait_for_text().map(|t| t.to_string()))),
             // The question that is open: what it says, its buttons with their keys; `press` takes one of them.
             "sheet" => {
-                let Some((d, cancel)) = OPEN.with_borrow(|o| o.values().next().cloned()) else { return Ok(Value::Null) };
+                let Some((d, cancel)) = OPEN.with_borrow(|o| o.values().next().cloned()) else {
+                    // The window of files is GTK's own.
+                    let Some(f) = gtk::Window::list_toplevels().into_iter().find_map(|w| w.downcast::<gtk::FileChooserDialog>().ok().filter(|w| w.is_visible())) else { return Ok(Value::Null) };
+                    if text(a, "press") == "cancel" {
+                        f.response(gtk::ResponseType::Cancel);
+                    }
+                    return Ok(json!({ "class": "GtkFileChooserDialog", "said": [f.title().map(|t| t.to_string())], "name": f.current_name().map(|t| t.to_string()) }));
+                };
                 let buttons: Vec<(u16, gtk::Button)> = (0..20).filter_map(|i| Some((i, d.widget_for_response(gtk::ResponseType::Other(i))?.downcast().ok()?))).collect();
                 let title = |b: &gtk::Button| b.label().map(|t| t.to_string()).unwrap_or_default();
                 let said: Vec<Option<String>> = ["text", "secondary-text"].map(|p| d.property(p)).into();

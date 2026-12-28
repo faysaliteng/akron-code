@@ -18,6 +18,7 @@ const { sealedEnv } = require('../../test/helpers/sealed-env');
 // name, what it is, goal for the middle value, goal for the slowest one (ms)
 const GOALS = [
   ['longChat', 'chat with 2,000 messages, opened', 500],
+  ['staysAtEnd', 'that chat when its beginning is there too: pixels away from its end', 3, 3],
   ['longChatAgain', 'the same chat, opened again after another one', 500],
   ['chatLetters', 'a letter in the message field, that chat open', 50, 100],
   ['search', 'a word searched in all chats', 300],
@@ -48,12 +49,12 @@ function table(lines) {
 /** The program inside an .app; any other path is the program itself. */
 const programOf = (file) => (/\.app$/.test(file) ? path.join(file, 'Contents', 'MacOS', 'akron-code') : file);
 
-async function startOnce(file, template, { limitMs = 600000 } = {}) {
+async function startOnce(file, template, { limitMs = 600000, pictures = '' } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-scenes-')));
   const mock = createStreamMock({ prompt: 'hash map' }); await new Promise((r) => mock.listen(0, '127.0.0.1', r));
   fs.cpSync(template, root, { recursive: true });
   const env = sealedEnv(process.env, { root, realHome: os.homedir() });
-  Object.assign(env, { AKRON_NO_DIALOG: '1', AKRON_PERF_SEALED: '1', AKRON_PERF_PROBE: '1', AKRON_PERF_SCENES: '1', AKRON_PERF_USERDATA: path.join(root, 'userdata'), AKRON_PERF_MOCK_URL: `http://127.0.0.1:${mock.address().port}/v1`, AKRON_PERF_TIMEOUT_MS: String(limitMs), AKRON_DRIVE_UNPACKAGED: '1', CFFIXED_USER_HOME: env.HOME });
+  Object.assign(env, { AKRON_NO_DIALOG: '1', AKRON_PERF_SEALED: '1', AKRON_PERF_PROBE: '1', AKRON_PERF_SCENES: '1', AKRON_PERF_PICTURES: pictures, AKRON_PERF_USERDATA: path.join(root, 'userdata'), AKRON_PERF_MOCK_URL: `http://127.0.0.1:${mock.address().port}/v1`, AKRON_PERF_TIMEOUT_MS: String(limitMs), AKRON_DRIVE_UNPACKAGED: '1', CFFIXED_USER_HOME: env.HOME });
   delete env.NODE_OPTIONS;
   const child = spawn(programOf(file), [], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
   let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
@@ -65,9 +66,9 @@ async function startOnce(file, template, { limitMs = 600000 } = {}) {
   await new Promise((r) => setTimeout(r, 500));
   try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch (e) { console.log(`left behind: ${e.message}`); } // what was measured counts all the same
   const probe = B.parseProbeOutput(out);
-  if (!probe || probe.error) return { error: (probe && probe.error) || `no answer (${code})`, tail: out.slice(-3000) };
+  if (!probe || probe.error) return { error: (probe && probe.error) || `no answer (${code})`, scenes: (probe && probe.scenes) || {}, tail: out.slice(-3000) };
   const turn = probe.turn || {}; const scenes = probe.scenes || {};
-  scenes.firstWord = turn.firstWordAt && mock.stats.firstSentAt ? { ms: Math.round((turn.firstWordAt - mock.stats.firstSentAt) * 10) / 10 } : { error: turn.error || 'no answer was shown' };
+  scenes.firstWord = turn.firstWordAt && mock.stats.firstSentAt ? { ms: Math.round((turn.firstWordAt - mock.stats.firstSentAt) * 10) / 10, inPage: Math.round((turn.firstTokenAt - mock.stats.firstSentAt) * 10) / 10 } : { error: turn.error || 'no answer was shown' };
   return { scenes, frames: B.frameStats(turn.frameDeltas) };
 }
 
@@ -81,7 +82,9 @@ async function main(argv = process.argv.slice(2), env = process.env) {
   console.log(`${big.project(projectDir)} files made`);
   big.fill({ home: e.HOME, dataDir: e.AUTOBOT_HOME, userData: path.join(template, 'userdata'), projectDir });
   const got = [];
-  for (let i = 1; i <= runs; i++) { const r = await startOnce(path.resolve(file), template); got.push(r); console.log(`run ${i}: ${JSON.stringify(r)}`); }
+  if (out) fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
+  // A start that does not come to its end is not tried again: the next ones would only wait as long.
+  for (let i = 1; i <= runs; i++) { const r = await startOnce(path.resolve(file), template, { pictures: out ? path.dirname(path.resolve(out)) : '' }); got.push(r); console.log(`run ${i}: ${JSON.stringify(r)}`); if (r.error) break; }
   fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   const lines = judge(got);
   const text = `### Somebody with a lot of data (${process.platform} ${process.arch}, ${runs} starts, test build)\n\n${table(lines)}\n\nEach time runs from the click or letter until the picture is drawn. Computer: ${(os.cpus()[0] || {}).model || ''}, ${os.cpus().length} cores.\n`;

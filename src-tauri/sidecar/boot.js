@@ -24,6 +24,7 @@ process.env.AKRON_APP_ROOT = appRoot;
 // Where Electron would have its resources: the bundle's Resources folder when packaged, Electron's own in a dev run.
 const drive = process.env.AKRON_DRIVE; // test builds only: the shell takes it out of every other one (drive.js)
 delete process.env.AKRON_DRIVE;
+if (drive) process.akronDriven = true;
 if ((drive || process.env.AKRON_IS_PACKAGED === '1') && process.env.AKRON_RESOURCES) {
   process.resourcesPath = process.env.AKRON_RESOURCES;
 } else {

@@ -24,7 +24,7 @@ pub fn bounce(app: &AppHandle, a: &Value) -> Result<Value, String> {
         let mut asked = ASKED.lock().unwrap();
         let asked = asked.get_or_insert_with(HashMap::new);
         // SAFETY: on the main thread; both messages with the types their header gives.
-        unsafe {
+        let _ = crate::ops::held(|| unsafe {
             let ns: Retained<AnyObject> = msg_send![class, sharedApplication];
             if !stop {
                 let n: isize = msg_send![&*ns, requestUserAttention: kind]; // 0 while the app is in front: nothing bounces then
@@ -32,7 +32,7 @@ pub fn bounce(app: &AppHandle, a: &Value) -> Result<Value, String> {
             } else if let Some(n) = asked.remove(&id) {
                 let _: () = msg_send![&*ns, cancelUserAttentionRequest: n];
             }
-        }
+        });
     })
     .map_err(|e| e.to_string())?;
     Ok(Value::Null)

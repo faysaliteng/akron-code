@@ -14,6 +14,8 @@ use tauri::{AppHandle, Manager, RunEvent, WebviewWindow, WebviewWindowBuilder, W
 #[cfg(target_os = "linux")]
 #[path = "window/linux.rs"]
 mod os;
+#[cfg(target_os = "linux")]
+pub use os::pass_through;
 #[cfg(target_os = "macos")]
 #[path = "window/mac.rs"]
 mod os;
@@ -140,9 +142,14 @@ pub fn builder<'a>(mut wb: WebviewWindowBuilder<'a, Wry, AppHandle>, label: &str
     // Nobody gets at the developer tools by himself, nor another program (Safari) from outside: see `tools`.
     wb = wb.devtools(false);
     #[cfg(windows)]
-    if let Some(more) = drawing() {
-        // The first two are what wry gives by itself; naming any of them takes its own away.
-        wb = wb.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required {more}"));
+    {
+        let more = drawing();
+        #[cfg(feature = "drive")]
+        let more = if super::page::made_up_microphone() { Some(format!("--use-fake-device-for-media-stream {}", more.unwrap_or(""))) } else { more.map(str::to_string) };
+        if let Some(more) = more {
+            // The first two are what wry gives by itself; naming any of them takes its own away.
+            wb = wb.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required {more}"));
+        }
     }
     let Some(p) = plans(|all| all.remove(label)) else { return wb };
     if flag(&p, "frameless") == Some(true) {
@@ -214,6 +221,15 @@ fn serve(app: &AppHandle, scheme: &str) -> Result<(), String> {
         .build();
     app.plugin(plugin).map_err(|e| e.to_string())
 }
+/// A page of the app asks the person something and waits (bridge/questions.js). The back end shows the box and answers.
+pub fn question(at: tauri::UriSchemeContext<'_, Wry>, request: tauri::http::Request<Vec<u8>>, responder: tauri::UriSchemeResponder) {
+    let mut all = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    all.0 += 1;
+    let id = all.0;
+    all.1.get_or_insert_default().insert(id, responder);
+    drop(all);
+    crate::ops::event("window", "question", json!({ "id": id, "label": at.webview_label(), "url": request.uri().to_string() }));
+}
 fn answer(a: &Value) {
     let waiting = ASKED.lock().unwrap_or_else(|e| e.into_inner()).1.as_mut().and_then(|all| all.remove(&(number(a, "id").unwrap_or(0.0) as u64)));
     let Some(waiting) = waiting else { return };
@@ -221,6 +237,9 @@ fn answer(a: &Value) {
     let mut r = tauri::http::Response::builder().status(number(a, "status").unwrap_or(500.0) as u16).header("content-type", text(a, "type"));
     if !text(a, "policy").is_empty() {
         r = r.header("content-security-policy", text(a, "policy"));
+    }
+    if flag(a, "open") == Some(true) {
+        r = r.header("access-control-allow-origin", "*").header("cache-control", "no-store");
     }
     waiting.respond(r.body(body).unwrap_or_default());
 }
@@ -259,8 +278,8 @@ fn parent(w: &WebviewWindow, a: &Value) -> Option<Option<WebviewWindow>> {
 fn on_main<T: Send + 'static>(app: &AppHandle, f: impl FnOnce(&AppHandle) -> T + Send + 'static) -> Result<T, String> {
     let (tx, rx) = mpsc::channel();
     let own = app.clone();
-    app.run_on_main_thread(move || drop(tx.send(f(&own)))).map_err(|e| e.to_string())?;
-    rx.recv().map_err(|_| "the app is ending".into())
+    app.run_on_main_thread(move || drop(tx.send(super::held(|| f(&own))))).map_err(|e| e.to_string())?;
+    rx.recv().map_err(|_| "the app is ending".to_string())?
 }
 fn on_window<T: Send + 'static>(app: &AppHandle, label: &str, f: impl FnOnce(&WebviewWindow) -> Result<T, String> + Send + 'static) -> Result<T, String> {
     let label = label.to_string();

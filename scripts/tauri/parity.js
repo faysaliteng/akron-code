@@ -28,7 +28,7 @@ const unseen = (g) => Boolean(g) && !g.loss && /\bnot (?:yet )?(?:seen|tried)\b/
 
 function files(dir, re, out = []) {
   if (!fs.existsSync(path.join(ROOT, dir))) return out;
-  for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+  for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) { // each system has an order of its own
     if (/^(node_modules|test|native|locales)$/.test(e.name)) continue;
     const rel = `${dir}/${e.name}`;
     if (e.isDirectory()) files(rel, re, out); else if (re.test(e.name)) out.push(rel);
@@ -89,7 +89,7 @@ function shim() {
     SystemPreferences: el.systemPreferences, SafeStorage: el.safeStorage, PowerMonitor: el.powerMonitor, PowerSaveBlocker: el.powerSaveBlocker, Notification: [new el.Notification(), el.Notification], UtilityProcess: el.utilityProcess, DesktopCapturer: el.desktopCapturer,
     ContentTracing: el.contentTracing, WebFrameMain: el.webFrameMain, CrashReporter: el.crashReporter, Debugger: win.webContents.debugger, CommandLine: el.app.commandLine, Dock: el.app.dock || {}, NavigationHistory: win.webContents.navigationHistory, DownloadItem: {},
   };
-  const text = fs.readdirSync(SHIM, { recursive: true }).filter((f) => f.endsWith('.js')).map((f) => fs.readFileSync(path.join(SHIM, f), 'utf8')).join('\n');
+  const text = fs.readdirSync(SHIM, { recursive: true }).filter((f) => f.endsWith('.js')).sort((a, b) => (a.replace(/\\/g, '/') < b.replace(/\\/g, '/') ? -1 : 1)).map((f) => fs.readFileSync(path.join(SHIM, f), 'utf8')).join('\n');
   const hollowSource = (fn) => {
     const src = Function.prototype.toString.call(fn).replace(/\s+/g, ' ').trim();
     const bodyless = src.replace(/^(?:async )?(?:static )?(?:function )?[\w$]*\s*\([^)]*\)\s*\{(.*)\}$/, '$1').trim();
@@ -101,7 +101,7 @@ function shim() {
   };
   return {
     member(cls, m) {
-      if (process.platform !== 'darwin' && (cls === 'Dock' || (cls === 'App' && m === 'dock'))) return 'there'; // only macOS has a Dock, and only there the stand-in makes one
+      if (cls === 'Dock' || (cls === 'App' && m === 'dock')) return 'there'; // only macOS has a Dock; its calls are made in areas/system.js, and the list is to say the same on every system
       for (const o of [].concat(it[cls] || [])) {
         if (!o || !(m in o)) continue;
         let v; try { v = o[m]; } catch (_) { return 'there'; }

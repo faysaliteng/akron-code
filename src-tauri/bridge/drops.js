@@ -45,23 +45,49 @@ function copyOf(from, files) {
   };
 }
 
+// WebKitGTK names a file from another program only as "text/uri-list" and gives neither its address nor the file.
+const KINDS = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif', svg: 'image/svg+xml', pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', html: 'text/html', css: 'text/css', csv: 'text/csv', json: 'application/json' };
+const kept = (from) => Array.from(from.types || []).includes('text/uri-list') && !from.getData('text/uri-list');
+
+/** The transfer as Chromium gives it, from the files that the back end has read ({ path, name, size, at, dir, data }). */
+function made(win, list) {
+  const files = list.map((f) => {
+    const file = new win.File(f.data ? [f.data] : [], f.name, { type: KINDS[f.name.split('.').pop().toLowerCase()] || '', lastModified: f.at });
+    if (!f.data && f.size) { // too large to be carried here: its size and place are right, and nobody takes it for an empty one
+      Object.defineProperty(file, 'size', { value: f.size }); file.arrayBuffer = file.text = () => Promise.reject(new Error(`${f.name} is too large to be read in the page`));
+    }
+    paths.set(file, f.path); return file;
+  });
+  const items = files.map((file, i) => ({ kind: 'file', type: file.type, getAsFile: () => (list[i].dir ? null : file), webkitGetAsEntry: () => ({ isFile: !list[i].dir, isDirectory: Boolean(list[i].dir), name: file.name, fullPath: `/${file.name}` }), getAsString() {} }));
+  return { files, items, types: ['Files'], dropEffect: 'copy', effectAllowed: 'all', getData: () => '', setData() {}, clearData() {}, setDragImage() {} };
+}
+
+/**
+ * WebView2 tells every listener in turn, and stops at one that fails. Tauri's own comes first and fails at anything that is
+ * no text (seen on Windows Server 2025: ours never heard a word). So this is a text in the shape of Tauri's, without its
+ * key: Tauri lets it lie, and drops.rs hears it.
+ */
+const said = (n) => JSON.stringify({ cmd: 'akron-files', akronFiles: n, callback: 0, error: 0, payload: null, __TAURI_INVOKE_KEY__: '' });
+
 function install(win, ask) {
   const PLAIN_PICTURE = /^image\.(png|jpe?g|tiff?|gif|bmp)$/i; // a copied picture, not a file: WebKit and Chromium call it that
   const hold = (type) => (e) => {
     if (!e.isTrusted) return; // the second round, or the page's own
     const from = type === 'drop' ? e.dataTransfer : e.clipboardData;
     const files = from ? Array.from(from.files || []) : [];
-    if (!files.length) return;
+    const bare = !files.length && Boolean(from) && kept(from);
+    if (!files.length && !bare) return;
     // Text beside the file is meant for the field: the browser has to put it in, and it does that only with the real event.
-    if (type === 'paste' && (files.every((f) => PLAIN_PICTURE.test(f.name)) || (from.getData('text/plain') || '').trim())) return;
-    const transfer = copyOf(from, files);
+    if (type === 'paste' && ((files.length && files.every((f) => PLAIN_PICTURE.test(f.name))) || (from.getData('text/plain') || '').trim())) return;
+    let transfer = copyOf(from, files);
     const target = (e.composedPath && e.composedPath()[0]) || e.target;
     e.preventDefault();
     e.stopImmediatePropagation();
     const n = ++turn;
     const webview2 = win.chrome && win.chrome.webview;
-    try { if (webview2 && webview2.postMessageWithAdditionalObjects) webview2.postMessageWithAdditionalObjects({ akronFiles: n }, files); } catch { /* the shell then says that it does not know */ }
-    Promise.resolve().then(() => ask({ n, paste: type === 'paste' })).then((list) => { if (Array.isArray(list)) match(files, list); }, () => {}).then(() => {
+    let why = ''; // written into the log by the back end: a file without its place must not stay a riddle
+    try { if (webview2) { if (webview2.postMessageWithAdditionalObjects) webview2.postMessageWithAdditionalObjects(said(n), files); else why = 'this WebView2 cannot hand over files'; } } catch (err) { why = String((err && err.message) || err); }
+    Promise.resolve().then(() => ask({ n, ...(why ? { why } : {}), paste: type === 'paste', ...(bare ? { whole: true } : {}) })).then((list) => { if (!Array.isArray(list)) return; if (!bare) match(files, list); else if (list.length) transfer = made(win, list); }, () => {}).then(() => {
       const init = { bubbles: true, cancelable: true, composed: true };
       let again;
       if (type === 'drop') {
@@ -77,4 +103,4 @@ function install(win, ask) {
   win.addEventListener('paste', hold('paste'), true);
 }
 
-module.exports = { install, pathOf, match, copyOf };
+module.exports = { install, pathOf, match, copyOf, made };
