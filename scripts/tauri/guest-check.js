@@ -127,7 +127,9 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
   const rect = () => app.page(`(() => { const e = ${TAG}; const r = e && e.getBoundingClientRect(); return r ? { x: r.x, y: r.y, w: r.width, h: r.height, W: innerWidth, H: innerHeight } : null; })()`);
   /** Where page colour shows in the tag's place: at 9 x 9 points, and how much outside of it. */
   const stands = async (name, color) => {
-    await sleep(500); const r = await rect(); const p = await shoot(name); let inside = 0; let outside = 0;
+    // The page may still be laying itself out on a slow computer: the picture counts when the pane stands at the same place before and after it.
+    let r; let p; for (let i = 0; i < 8; i++) { await sleep(500); r = await rect(); await sleep(150); if (JSON.stringify(await rect()) !== JSON.stringify(r)) continue; p = await shoot(name); if (JSON.stringify(await rect()) === JSON.stringify(r)) break; }
+    if (!p) throw new Error(`the pane does not come to rest: ${JSON.stringify(r)}`); let inside = 0; let outside = 0;
     for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) if (near(p.css(r.x + 3 + (i * (r.w - 6)) / 8, r.y + 3 + (j * (r.h - 6)) / 8), color)) inside++;
     for (let i = 0; i < 60; i++) for (let j = 0; j < 40; j++) { const x = ((i + 0.5) * r.W) / 60; const y = ((j + 0.5) * r.H) / 40; if ((x < r.x - 2 || x > r.x + r.w + 2 || y < r.y - 2 || y > r.y + r.h + 2) && near(p.css(x, y), color)) outside++; }
     return { inside, outside, r, p };
