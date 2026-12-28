@@ -84,6 +84,8 @@ jobs:
           node scripts/speech-engine.js --check
       - name: Page and protected licence files
         run: npm run build
+      - name: SwoopDive's helper for macOS
+        run: bash scripts/build-computer-helper.sh
       - name: Rust version
         run: |
           node scripts/tauri/native.js
