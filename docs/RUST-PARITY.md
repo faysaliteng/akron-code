@@ -12,8 +12,8 @@ The Rust version replaces the old one on a system when none of its features is o
 
 | System | Commit | Where | Proofs |
 |---|---|---|---|
-| macOS | 7075d14 | GitHub, macOS 26 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
-| Windows | 7075d14 | GitHub, Windows Server 2025 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
+| macOS | c75427f | GitHub, macOS 26 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
+| Windows | c75427f | GitHub, Windows Server 2025 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
 | Linux | 836cbcf | GitHub, Ubuntu 24.04 | over-old |
 | Linux | 7075d14 | GitHub, Ubuntu 24.04 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, smoke, tour-atoms, tour-settings, tour, window-proof |
 
@@ -21,9 +21,9 @@ The Rust version replaces the old one on a system when none of its features is o
 
 |  | lines | macOS: works / open / worse / missing | Windows: works / open / worse / missing | Linux: works / open / worse / missing |
 |---|---|---|---|---|
-| Features | 50 | 47 / 3 / 0 / 0 | 48 / 2 / 0 / 0 | 50 / 0 / 0 / 0 |
+| Features | 50 | 49 / 1 / 0 / 0 | 49 / 1 / 0 / 0 | 50 / 0 / 0 / 0 |
 | Channels | 715 | 584 / 131 / 0 / 0 | 584 / 131 / 0 / 0 | 584 / 131 / 0 / 0 |
-| Electron calls and events in use | 199 | 151 / 48 / 0 / 0 | 146 / 53 / 0 / 0 | 140 / 58 / 1 / 0 |
+| Electron calls and events in use | 199 | 152 / 47 / 0 / 0 | 146 / 53 / 0 / 0 | 140 / 58 / 1 / 0 |
 
 | From the code alone | lines | macOS: works / worse / missing | Windows: works / worse / missing | Linux: works / worse / missing |
 |---|---|---|---|---|
@@ -40,7 +40,7 @@ The Rust version replaces the old one on a system when none of its features is o
 | Chat with every AI (API keys, sign-ins, own servers, free router) | works | works | works | works | 35 / 35 / 35 of 48 | the walk through the app (tour.js): 7; a message and its answer (smoke.js): 1 | - |
 | Command line agents (Claude Code, Codex, Gemini, Copilot, Kimi, Cursor, OpenCode …) | works | works | works | works | 10 / 10 / 10 of 19 | the walk through the app (tour.js): 3 | - |
 | Sub-agents, swarm, teammates | works | works | works | works | 18 / 18 / 18 of 20 | the walk through the app (tour.js): 4 | - |
-| SwoopDive with its button, bar and pointer | open | works | works | works | 10 / 10 / 10 of 12 | the walk through the app (tour.js): 2; it sees a real screen (tour.js --show): 1; Windows: its windows, its sign, Stop (window-proof.js): 7; Linux: its windows, its sign, Stop (window-proof.js): 3 | macOS: its windows, its sign, Stop (window-proof.js): 1 of 8 failed |
+| SwoopDive with its button, bar and pointer | works | works | works | works | 10 / 10 / 10 of 12 | the walk through the app (tour.js): 2; it sees a real screen (tour.js --show): 1; macOS: its windows, its sign, Stop (window-proof.js): 8; Windows: its windows, its sign, Stop (window-proof.js): 7; Linux: its windows, its sign, Stop (window-proof.js): 3 | - |
 | Voice: typing, reading aloud, talking | works | works | works | works | 3 / 3 / 3 of 3 | the walk through the app (tour.js): 2; a spoken sentence becomes text (tour.js --show): 1; the microphone, also while the window is hidden (page-proof.js): 1 | - |
 | Browser pane with the agent's own tools | works | works | works | works | 30 / 30 / 30 of 30 | pages, tabs, the agent's hands, what a page may not (guest-check.js): 18; pictures of a page (page-proof.js): 2 | - |
 | Live preview of the user's own app | works | works | works | works | 1 / 1 / 1 of 1 | a dev server in its frame, what goes wrong there, an element picked (guest-check.js): 4 | - |
@@ -70,8 +70,8 @@ The Rust version replaces the old one on a system when none of its features is o
 | Quick Entry (shortcut from anywhere) | works | works | works | works | 2 / 2 / 2 of 2 | the walk through the app (tour.js): 1 | - |
 | Several windows, split view | works | works | works | works | 5 / 5 / 5 of 5 | the walk through the app (tour.js): 2 | - |
 | Clipboard with pictures | works | works | works | works | 0 / 0 / 0 of 4 | the walk through the app (tour.js): 1 | - |
-| Files dropped on the window | works | open | works | works | - | macOS: a file pulled from another window onto the app, with its place on the disk: 1; Linux: a file pulled from another window onto the app, with its place on the disk: 2 | Windows: a file pulled from another window onto the app, with its place on the disk: 2 of 2 failed |
-| Notifications, with a click that opens the chat | open | works | works | works | 3 / 3 / 3 of 3 | the walk through the app (tour.js): 1; Windows: a real one, clicked with the mouse (system-proof.js): 1 | macOS: a real one, clicked with the mouse (system-proof.js): 1 of 1 failed |
+| Files dropped on the window | works | works | works | works | - | macOS: a file pulled from another window onto the app, with its place on the disk: 1; Windows, Linux: a file pulled from another window onto the app, with its place on the disk: 2 | - |
+| Notifications, with a click that opens the chat | works | works | works | works | 3 / 3 / 3 of 3 | the walk through the app (tour.js): 1; macOS, Windows: a real one, clicked with the mouse (system-proof.js): 1 | - |
 | Tray, menus, dock | works | works | works | works | 1 / 1 / 1 of 1 | the walk through the app (tour.js): 1 | - |
 | Links akron:// and helio:// | works | works | works | works | - | the walk through the app (tour.js): 1; macOS, Windows: entered in the system, opened by another program (system-proof.js): 1 | - |
 | Start at login, keep awake | works | works | works | works | 1 / 1 / 1 of 1 | the walk through the app (tour.js): 1; macOS, Windows: entered in the system and taken out (system-proof.js): 1 | - |
@@ -98,7 +98,7 @@ The Rust version replaces the old one on a system when none of its features is o
 
 | Call or #event | macOS | Windows | Linux | used in | note |
 |---|---|---|---|---|---|
-| `App#activate` | open | open | open | main.js |  |
+| `App#activate` | works | open | open | main.js |  |
 | `App#child-process-gone` | open | open | open | crash-report.js, gpu-safe.js | Windows tells of the drawing and helper processes; WebKit repairs its own by itself and says nothing |
 | `App#open-url` | works | open | open | main.js |  |
 | `App#second-instance` | open | works | works | main.js |  |

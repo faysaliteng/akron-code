@@ -2,7 +2,7 @@
  "darwin": {
   "runs": [
    {
-    "commit": "7075d14",
+    "commit": "c75427f",
     "where": "GitHub, macOS 26",
     "proofs": [
      "extension-proof",
@@ -84,8 +84,8 @@
    "guest-check/start: a link in the chat opens in the pane": true,
    "guest-check/start: quits by itself": true,
    "guest-check/start: the app is there": true,
-   "install/the self-test ended with 0 after 7082 ms": true,
-   "install/with one byte changed in the licence gate it ended with 1 after 1066 ms": true,
+   "install/the self-test ended with 0 after 6010 ms": true,
+   "install/with one byte changed in the licence gate it ended with 1 after 996 ms": true,
    "page-proof/answers: an answer that comes when the page does not wait for it any more harms nobody": true,
    "page-proof/capture: a page of known colours comes back pixel for pixel": true,
    "page-proof/capture: the app's own window": true,
@@ -133,7 +133,7 @@
    "smoke/window.autobot reaches the back end": true,
    "system-proof/link: akron:// is entered in the system, and one that is opened reaches the app that runs": true,
    "system-proof/login: start at login is entered in the system and taken out again": true,
-   "system-proof/notification: the system shows it, and its click reaches the app": false,
+   "system-proof/notification: the system shows it, and its click reaches the app": true,
    "tour-atoms/Artifacts, media, print: a page made by the AI": true,
    "tour-atoms/Artifacts, media, print: a panel in a window of its own": true,
    "tour-atoms/Artifacts, media, print: a picture is looked at": true,
@@ -275,7 +275,7 @@
    "tour-atoms/Several agents at once: a teammate is changed, spoken to and paused": true,
    "tour-atoms/Several agents at once: a worktree sleeps, wakes and goes": true,
    "tour-atoms/Several agents at once: the swarm is steered": true,
-   "tour-atoms/Sign-ins that need an empty computer: each official program is asked to sign in, and given up": false,
+   "tour-atoms/Sign-ins that need an empty computer: each official program is asked to sign in, and given up": true,
    "tour-atoms/Sign-ins that need an empty computer: the other sign-ins begin, and are given up": true,
    "tour-atoms/Sign-ins with subscriptions (the official programs): a code nobody waits for": true,
    "tour-atoms/Sign-ins with subscriptions (the official programs): a key by hand": true,
@@ -461,7 +461,7 @@
    "tour/Voice: typing, reading aloud, talking: a spoken sentence becomes text": true,
    "tour/Voice: typing, reading aloud, talking: its models are listed, and sound goes to the back end as sound": true,
    "tour/Worktrees: one is made, listed, its work comes back, and it goes": true,
-   "window-proof/swoopdive: a window that is made while others are closing stays": false,
+   "window-proof/swoopdive: a window that is made while others are closing stays": true,
    "window-proof/swoopdive: a window with a parent stands over it and goes with it": true,
    "window-proof/swoopdive: the app hides as a whole; its window is shown again, the app stays behind": true,
    "window-proof/swoopdive: the first click on Stop counts, though the app is not in front": true,
@@ -1081,6 +1081,7 @@
    "x"
   ],
   "api": [
+   "App#activate",
    "App#before-quit",
    "App#browser-window-created",
    "App#browser-window-focus",
@@ -1225,7 +1226,7 @@
  "win32": {
   "runs": [
    {
-    "commit": "7075d14",
+    "commit": "c75427f",
     "where": "GitHub, Windows Server 2025",
     "proofs": [
      "extension-proof",
@@ -1307,8 +1308,8 @@
    "guest-check/start: a link in the chat opens in the pane": true,
    "guest-check/start: quits by itself": true,
    "guest-check/start: the app is there": true,
-   "install/the self-test ended with 0 after 4287 ms": true,
-   "install/with one byte changed in the licence gate it ended with 1 after 739 ms": true,
+   "install/the self-test ended with 0 after 4531 ms": true,
+   "install/with one byte changed in the licence gate it ended with 1 after 741 ms": true,
    "page-proof/answers: an answer that comes when the page does not wait for it any more harms nobody": true,
    "page-proof/capture: a page of known colours comes back pixel for pixel": true,
    "page-proof/capture: the app's own window": true,
@@ -1622,8 +1623,8 @@
    "tour/Editor, files, search, language servers: how the windows of the editor lay is kept": true,
    "tour/Editor, files, search, language servers: the tests of the project are found and run": true,
    "tour/Everything else (channels in none of the lines above): every view gets an answer to what it asks": true,
-   "tour/Files dropped on the window: a file copied in another program and pasted into the message box comes with its place on the disk": false,
-   "tour/Files dropped on the window: a file pulled from another program onto the message box comes with its place on the disk": false,
+   "tour/Files dropped on the window: a file copied in another program and pasted into the message box comes with its place on the disk": true,
+   "tour/Files dropped on the window: a file pulled from another program onto the message box comes with its place on the disk": true,
    "tour/Git, pull requests, git accounts: /add-dir and /diff typed into the chat show the change of the project": true,
    "tour/Git, pull requests, git accounts: /diff shows what changed": true,
    "tour/Git, pull requests, git accounts: a change is shown, chosen, saved and sent, and one from elsewhere comes in": true,
@@ -1696,6 +1697,7 @@
    "__akron:guest",
    "akron-shell:caption",
    "akron-shell:close-window",
+   "akron-shell:drop-paths",
    "akron-shell:key",
    "akron-shell:last-taken",
    "akron-shell:taken-over",
