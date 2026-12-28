@@ -81,6 +81,10 @@ module.exports = (x) => {
     ['a request on the phone is answered by its short number', async () => call("A.pushCommand('approve 000000')")]);
   const net = { away: true }; // the real internet, programs that are installed, sound: only on GitHub's machines
   F('From the internet, on a machine that is thrown away',
+    ...(process.platform === 'linux' ? [['how long nobody has touched the keyboard or the mouse', async () => {
+      const { execFileSync } = require('child_process'); const idle = () => app.node('return electron.powerMonitor.getSystemIdleTime()'); const move = (n) => execFileSync('xdotool', ['mousemove', String(300 + n), '300'], { timeout: 10000 });
+      move(0); const was = await idle(); await new Promise((r) => setTimeout(r, 3600)); const later = await idle(); move(40); await new Promise((r) => setTimeout(r, 200)); const again = await idle();
+      assert.ok(was <= 1 && later >= 3 && later <= 6 && again <= 1, `after a touch ${was} s, untouched for 3.6 s ${later} s, after a touch ${again} s`); return `${was}, ${later}, ${again} s`; }, net]] : []),
     ['what stands behind a link', async () => { const r = await call("A.unfurl('https://github.com/faysaliteng/akron-code')", { ms: 40000 }); ok(r && r.title, 'its title', r); return r.title; }, net],
     ['a sentence is read aloud', async () => { const r = await call("A.speak('six')", { ms: 40000 }); await call('A.stopSpeak()'); ok(r && (r.ok || r.reason || r.error), 'an answer', r); return J(r).slice(0, 160); }, net],
     ['a language server is fetched', async () => { const l = await call('A.depsStatus()'); const r = await fine("A.ideLspInstall({ serverId: 'typescript-language-server' })", { ms: 180000 }); return [J(l).slice(0, 80), J(r).slice(0, 120)].join(' '); }, net],

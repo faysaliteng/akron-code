@@ -45,8 +45,8 @@ function windows(setup) {
   run(['/P']); const reg = String(cp.spawnSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall', '/s', '/v', 'InstallLocation'], { encoding: 'utf8' }).stdout || '');
   const told = [...reg.matchAll(/InstallLocation\s+REG_SZ\s+"?([^"\r\n]*akron[^"\r\n]*)/gi)].map((m) => m[1].trim()); // where Windows itself says that it is
   const at = [...told, ...homes].find((h) => fs.existsSync(path.join(h, 'app'))); assert.ok(at, `installed: ${told.join(', ') || 'Windows knows of none'}; ${[process.env.LOCALAPPDATA, path.join(process.env.LOCALAPPDATA, 'Programs'), ...told].map((d) => { try { return `${d}: ${fs.readdirSync(d).slice(0, 30).join(' ')}`; } catch (_) { return `${d}: not there`; } }).join(' | ')}`); const exe = fs.readdirSync(at).find((f) => /^akron.code\.exe$/i.test(f)); assert.ok(exe, fs.readdirSync(at).join(', '));
-  const mark = path.join(at, 'app', 'of-the-old-version'); fs.writeFileSync(mark, 'old');
-  return { program: path.join(at, exe), update: setup, more: '', which: `return require('fs').existsSync(${JSON.stringify(mark)}) ? 'old' : 'new';`,
+  const shell = path.join(at, exe); fs.utimesSync(shell, 1e9, 1e9); // the old version is known by its date, of 2001: a file more in it, and the app would not start (its seal)
+  return { program: path.join(at, exe), update: setup, more: '', which: `return require('fs').statSync(${JSON.stringify(shell)}).mtime.getUTCFullYear() < 2010 ? 'old' : 'new';`,
     hand(env) { // what the desktop gives to programs it opens
       const ps = Object.entries(env).filter(([k]) => /^AKRON_/.test(k)).map(([k, v]) => `[Environment]::SetEnvironmentVariable('${k}', '${String(v).replace(/'/g, "''")}', 'User')`).join('\n'); cp.execFileSync('powershell', ['-NoProfile', '-Command', ps], { stdio: 'inherit' }); },
     after() { const r = cp.spawnSync(path.join(at, 'uninstall.exe'), ['/S']); assert.equal(r.status, 0); } };

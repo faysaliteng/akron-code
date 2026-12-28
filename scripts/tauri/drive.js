@@ -50,6 +50,10 @@ function endHosts(root) {
   for (const l of list.split('\n')) if (l.includes('pty-host.js') && l.includes(`--dir ${root}${path.sep}`)) { try { process.kill(Number(l.trim().split(' ')[0]), 'SIGTERM'); } catch (_) { /* gone */ } }
 }
 
+// A crash is never "the window has closed": whatever the steps say, a run in which the app crashed has failed.
+let crashes = 0;
+process.on('exit', () => { if (crashes) { console.log(`FAILED: the app crashed ${crashes === 1 ? 'once' : `${crashes} times`}`); process.exitCode = 1; } });
+
 async function launch({ bin, unseen = true, packaged = false, asPerson = false, home = null, env = {}, args = [], timeout = 45000, onLog = null, standalone = false } = {}) {
   const root = home || fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-drive-')));
   const token = crypto.randomBytes(24).toString('hex');
@@ -100,7 +104,7 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
   const exited = new Promise((r) => child.once('exit', (code, sig) => {
     if (turn > 1) { r('ended'); return; } // the copy that came after it answers now
     gone = `ended (${code === null ? sig : code})`;
-    if (code === null && !/KILL|TERM/.test(sig)) console.log(`THE APP CRASHED (${sig}):\n${log.split('\n').filter((l) => /panicked|unwrap|error|exception|fatal/i.test(l)).slice(-6).join('\n').slice(-2000) || log.slice(-1200)}`);
+    if (code === null && !/KILL|TERM/.test(sig)) crashes += 1, console.log(`FAIL the app crashed (${sig}):\n${log.split('\n').filter((l) => /panicked|unwrap|error|exception|fatal/i.test(l)).slice(-6).join('\n').slice(-2000) || log.slice(-1200)}`);
     for (const w of waiting.values()) w.reject(new Error(`the app ${gone}\n${log.slice(-1500)}`)); // nobody answers any more
     waiting.clear(); r(gone);
   }));
