@@ -481,7 +481,7 @@ ipcMain.handle('autobot:clipboardReadImage', async () => {
 function createWindow() {
   // Restore the last size/position (Desktop mainWindow.js). Bounds that no
   // longer intersect a display are dropped rather than restoring off-screen.
-  const geo = windowstate.restore(screen.getAllDisplays());
+  const geo = windowstate.restore([screen.getPrimaryDisplay(), ...screen.getAllDisplays()].filter(Boolean));
   const { __maximized, ...bounds } = geo;
   const isMac = process.platform === 'darwin';
   const isWin = process.platform === 'win32';

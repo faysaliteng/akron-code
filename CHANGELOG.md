@@ -13,6 +13,7 @@ All notable changes to **Akron Code** are documented here.
 - **Files are found and searched in Rust,** also in very large projects.
 - **A smaller download for Macs with an Apple chip.** Git, Python, Node.js, the language servers and the video tools are fetched the first time something needs them. On Windows, Linux and Macs with an Intel chip they are still in the package.
 - **What it needs has changed.** Mac: macOS 13.3 or later. On an older Mac the app says so, and 1.8.70 goes on working. Windows 10 and 11: WebView2, which is there on almost every computer. Linux: WebKitGTK 4.1, for example Ubuntu 22.04 or later.
+- **On a small screen the window fits.** On a laptop at 150 %, for example, it opens no taller than the screen has room, so the message field is not below the edge.
 - **A file you changed is not lost by accident.** Akron asks before a window with unsaved files closes, loads again or the app quits.
 
 **Beside the chat**
