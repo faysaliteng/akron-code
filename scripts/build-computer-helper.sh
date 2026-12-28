@@ -10,7 +10,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$ROOT/native/computer-helper/AkronComputerHelper.swift"
-MORE=("$ROOT/native/computer-helper/OneWindow.swift" "$ROOT/native/computer-helper/Record.swift")
+MORE=("$ROOT/native/computer-helper/OneWindow.swift" "$ROOT/native/computer-helper/Record.swift" "$ROOT/native/computer-helper/Shoot.swift")
 PLIST="$ROOT/native/computer-helper/Info.plist" # its own name for macOS (see there); codesign takes the identifier from it
 OUT_DIR="$ROOT/build/computer-helper"
 OUT="$OUT_DIR/akron-computer-helper"

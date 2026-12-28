@@ -73,11 +73,21 @@ const secs = (ms) => (Math.max(0, ms) / 1000).toFixed(1);
  * @param {Function} [o.moment] async (since) → { text: what the screen says at this moment, other than what the AI was told last; pic: the picture of when they began to speak, `since`, if it is another one by now }
  * @param {Function} [o.around] async (since) → the picture of what stood there around that time, before and after
  * @param {string[]} [o.names]  how whoever does the job is called in it
+ * @param {Function} [o.pressed] async () → whether a key or the mouse was pressed by hand just now: that knock is no snap
  * @param {Function} [o.news]  (item): something was said that the AI has to hear of, or heard more of
  */
-function createListening({ ear, attend = null, act = async () => ({ ok: false }), moment = null, around = null, news = () => {}, lost = () => {}, now = Date.now, onEvent = () => {}, names = [], overheard = () => {} }) {
+function createListening({ ear, pressed = null, attend = null, act = async () => ({ ok: false }), moment = null, around = null, news = () => {}, lost = () => {}, now = Date.now, onEvent = () => {}, names = [], overheard = () => {} }) {
   let on = false; let starting = null; let talk = null; let fault = ''; const items = []; const rules = new Map(); let waiting = []; let sounds = []; let n = 0; let tones = false; let tune = []; let ends = null; let alone = []; let shown = null; const spoken = []; const tunes = []; const closed = []; /* the last ones that were heard, and when each began */ let unasked = 0; const missed = new Map(); // how often it was said of a tune that it came again and nothing was ready for it
   const wake = () => { const w = waiting; waiting = []; for (const f of w) f(); };
+  /** A snap of the fingers or a clap comes through the microphone and needs no speech model: it is opened for a line that waits for one, and closed with the last of them. */
+  let snaps = false; let opens = null; let noSnap = '';
+  async function snapped() { if (pressed && await Promise.resolve().then(pressed).catch(() => false)) return; for (const r of [...rules.values()]) if (r.snap && r.left > 0) go(r, null); if (![...rules.values()].some((r) => r.snap)) shut(); wake(); }
+  function forSnaps(r) {
+    const no = (why) => { snaps = false; noSnap = String(why || 'the microphone cannot be opened'); for (const x of [...rules.values()]) if (x.snap) { rules.delete(x.id); alone.push({ what: x.says, ok: false, why: `a snap cannot be heard: ${noSnap}`, when: now() }); } onEvent({ kind: 'snaps', on: false, failed: noSnap }); wake(); };
+    if (!ear || !ear.snaps) { rules.delete(r.id); return 'a snap or a clap cannot be heard here, only in the SwoopDive app'; } if (snaps || opens) return '';
+    opens = Promise.resolve().then(() => ear.snaps.start({ onSnap: snapped, onLost: no })).catch((e) => ({ ok: false, error: String((e && e.message) || e).slice(0, 200) })).then((x) => { opens = null; if (x && x.ok) { snaps = true; onEvent({ kind: 'snaps', on: true }); if (![...rules.values()].some((y) => y.snap)) shut(); } else no(x && x.error); }); return '';
+  }
+  function shut() { if (!snaps) return; snaps = false; Promise.resolve().then(() => ear.snaps.stop()).catch(() => {}); onEvent({ kind: 'snaps', on: false }); }
   function begins(at = now()) { talk = { id: ++n, began: at, text: '', done: new Map(), did: [], unsure: false, item: null, then: null, pic: null, seen: null, over: false }; const mine = talk; if (moment) mine.seen = Promise.resolve().then(() => moment(at)).then((m) => { mine.then = (m && m.text) || null; mine.pic = (m && m.pic) || null; }).catch(() => {}); return mine; }
   /** The prepared lines that these words call for, each as often as it was said and not oftener. */
   function check(mine, text, whole, steady = false) {
@@ -120,21 +130,21 @@ function createListening({ ear, attend = null, act = async () => ({ ok: false })
     onSound(s0) { const s = { at: now(), ...s0 }; sounds.push(s); if (sounds.length > 400) sounds.splice(0, 100); if (s.tone != null) tone(s); if (s.within) return; for (const r of [...rules.values()]) if (r.onBeat) beats(r); if (talk) return; for (const r of [...rules.values()]) if (r.sound && r.left > 0 && (s.fresh || r.left > 1)) go(r, null); },
   };
   return {
-    on: () => on, able: () => !!ear && (!ear.able || ear.able()), fault: () => fault, talks: () => !!talk && !talk.over,
+    on: () => on || snaps || !!opens, hears: () => on, snaps: () => snaps || !!opens, able: () => !!ear && (!ear.able || ear.able()), fault: () => fault, talks: () => !!talk && !talk.over,
     /** Resolves when it hears; a second call waits for the first. */
     start() { if (on) return Promise.resolve({ ok: true }); if (starting) return starting; if (!ear) { fault = 'this version of SwoopDive cannot hear what the computer plays; the app can'; return Promise.resolve({ ok: false, error: fault }); } starting = Promise.resolve().then(() => ear.start({ quick: true, ...hears, onLost: (why) => { on = false; fault = String(why || 'the sound of the computer ended'); lost(fault); wake(); } })).catch((e) => ({ ok: false, error: String((e && e.message) || e).slice(0, 200) })).then((r) => { starting = null; on = !!(r && r.ok); fault = on ? '' : String((r && r.error) || 'it cannot be heard'); onEvent({ kind: 'listens', on, ...(on ? {} : { failed: fault }) }); return r; }); return starting; },
     /** A line prepared by the AI. `any`/`not`: the words; `sound`: any sound after silence. The same words once more take the place of what was prepared for them. */
     /** Whether a line waits for the tune that comes next: `when tune again`, or the number that the next new one would get. */
     next: (x) => x === 'again' || !!(x && x.nr && x.nr === tunes.length + 1),
     // Whoever writes the number that comes next means the tune that comes next, also when that is one that was heard before and so keeps its old number.
-    rule(r0) { let r = r0; if (r.tune && r.tune.nr && r.tune.nr === tunes.length + 1) r = { ...r, tune: 'again' }; if (r.tune && r.tune.nr) { const k = tunes[r.tune.nr - 1]; if (!k) return `there is no tune ${r.tune.nr} yet${tunes.length ? `, only ${tunes.length === 1 ? 'tune 1' : `1 to ${tunes.length}`}` : ': none was heard so far'}`; r = { ...r, tune: k.l }; } const keyOf = (x) => JSON.stringify([x.any, x.not, x.sound, x.onBeat, x.wrote && x.wrote !== 'again' ? x.wrote : x.tune ? 'again' : null]); const key = keyOf(r); for (const [id, x] of rules) if (keyOf(x) === key) rules.delete(id); rules.set(r.id, { left: 1, ...r }); if (rules.size > 40) rules.delete(rules.keys().next().value); if (r.tune === 'again') {
+    rule(r0) { let r = r0; if (r.tune && r.tune.nr && r.tune.nr === tunes.length + 1) r = { ...r, tune: 'again' }; if (r.tune && r.tune.nr) { const k = tunes[r.tune.nr - 1]; if (!k) return `there is no tune ${r.tune.nr} yet${tunes.length ? `, only ${tunes.length === 1 ? 'tune 1' : `1 to ${tunes.length}`}` : ': none was heard so far'}`; r = { ...r, tune: k.l }; } const keyOf = (x) => JSON.stringify([x.any, x.not, x.sound, x.snap, x.onBeat, x.wrote && x.wrote !== 'again' ? x.wrote : x.tune ? 'again' : null]); const key = keyOf(r); for (const [id, x] of rules) if (keyOf(x) === key) rules.delete(id); rules.set(r.id, { left: 1, ...r }); if (rules.size > 40) rules.delete(rules.keys().next().value); if (r.tune === 'again') {
         // "The next tune" is the next one for whoever wrote that line: what began after they were asked (`since`) is meant too, though it runs already or is over by now.
         const over = r.since ? closed.find((x) => x.began >= r.since && x.l.length >= 4) : null; if (over) { rules.get(r.id).tune = over.l; const k = tunes.find((x) => x.l === over.l || same(over.l, x.l)); if (k) { taken.push({ k, l: over.l }); k.told = true; } onEvent({ kind: 'learnt', tones: over.l.length }); } else if (!(r.since && tune.length && tune[0].at >= r.since)) { clearTimeout(ends); tune = []; }
       }
-      if (r.onBeat) beats(rules.get(r.id)); return ''; },
+      if (r.onBeat) beats(rules.get(r.id)); return r.snap ? forSnaps(r) : ''; },
     /** Tunes without words are told as well. */
     tones(is) { if (is && !tones) { const l = tunes.filter((k) => !k.told).slice(-8); for (const k of l) tells1(k, k.l, false, 0); if (l.length) wake(); } tones = is; }, wentOff: () => alone.splice(0), picture: () => { const p = shown; shown = null; return p; },
-    drop(id) { if (id) rules.delete(id); else rules.clear(); }, rules: () => [...rules.values()],
+    drop(id) { if (id) rules.delete(id); else rules.clear(); if (![...rules.values()].some((r) => r.snap)) shut(); }, rules: () => [...rules.values()],
     pending: () => items.some((i) => !i.told), sounds: () => sounds,
     /** What the AI has not been told yet, as one text; '' when there is nothing. What was prepared and is being done is waited for, for a moment. */
     async take() {
@@ -152,8 +162,8 @@ function createListening({ ear, attend = null, act = async () => ({ ok: false })
       return { pic, said: `(Still open, because you have done nothing for it: ${list.map((i) => `“${i.text}” ${secs(t - i.began)} s ago`).join(', ')}. ${pic ? `${shows(pic)} ` : ''}If the screen as it is now offers what was asked for, do it now, before you listen on${pic ? ': the first line is note, with the number that was meant and what it shows, and the next one does it' : ''}.)` };
     },
     /** Until something new is said, or so many ms are over. */
-    next(ms) { if (items.some((i) => !i.told) || (!on && !starting)) return Promise.resolve(); return new Promise((r) => { const w = setTimeout(r, ms); waiting.push(() => { clearTimeout(w); r(); }); }); }, wake,
-    async stop() { const was = on || starting; on = false; clearTimeout(ends); for (const r of rules.values()) clearTimeout(r.timer); rules.clear(); wake(); if (was && ear) { try { await ear.stop(); } catch (_) {} onEvent({ kind: 'listens', on: false }); } },
+    next(ms) { if (items.some((i) => !i.told) || (!on && !starting && !snaps && !opens)) return Promise.resolve(); return new Promise((r) => { const w = setTimeout(r, ms); waiting.push(() => { clearTimeout(w); r(); }); }); }, wake,
+    async stop() { const was = on || starting; on = false; shut(); clearTimeout(ends); for (const r of rules.values()) clearTimeout(r.timer); rules.clear(); wake(); if (was && ear) { try { await ear.stop(); } catch (_) {} onEvent({ kind: 'listens', on: false }); } },
   };
 }
 /** Words that turn round, stop or change what was said or begun before: what is under way is called off for them, not only told of. */

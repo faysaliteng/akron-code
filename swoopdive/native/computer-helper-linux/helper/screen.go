@@ -184,6 +184,17 @@ func (s *Screen) overlays(all []Pane) []overlay {
 	s.ownMu.Lock()
 	defer s.ownMu.Unlock()
 	x := s.x
+	// The server gives the number of a window that is gone to the next one that is made, often in another program: what was known of the number goes with the window.
+	there := make(map[uint32]bool, len(all))
+	for _, p := range all {
+		there[p.ID] = true
+	}
+	for id := range ownAsked {
+		if !there[id] {
+			delete(ownAsked, id)
+			delete(s.own, id)
+		}
+	}
 	var fresh []Pane
 	var ask []chan xReply
 	for _, p := range all {
@@ -203,7 +214,11 @@ func (s *Screen) overlays(all []Pane) []overlay {
 			pids = s.pidsOf(ids)
 		}
 		for i, p := range fresh {
-			mine := readProp(<-ask[i]).format != 0
+			mark := readProp(<-ask[i])
+			mine := mark.format != 0
+			if v := mark.u32s(); showDrawing && len(v) > 0 && v[0] == drawingMark {
+				mine = false
+			}
 			if pids != nil && ownPids[pids[i]] && p.Override {
 				mine = true
 			}

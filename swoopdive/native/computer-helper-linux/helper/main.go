@@ -16,7 +16,7 @@ import (
 //go:embed LICENSES.txt
 var licenses string
 
-const version = "0.16.0" // 0.16.0: `--record` tells what the user does by hand, by the names of the controls, so that it can be repeated as steps. 0.15.0: a text stays in the window of its first letter, and `type` says how much went out (`sent`, `left`, `into`). 0.14.0: which screen; a question of the system for a permission or a password is a window like any other, unless a request says `leave`
+const version = "0.17.0" // 0.17.0: the badge draws on top of the screen (`draw`), and `--shoot` takes a picture or a film for the user; 0.16.0: `--record` tells what the user does by hand, by the names of the controls, so that it can be repeated as steps. 0.15.0: a text stays in the window of its first letter, and `type` says how much went out (`sent`, `left`, `into`). 0.14.0: which screen; a question of the system for a permission or a password is a window like any other, unless a request says `leave`
 
 // These would reach the field for the password when the screen is locked.
 var hands = map[string]bool{"click": true, "drag": true, "scroll": true, "turn": true, "type": true, "key": true, "paste": true, "activate": true, "open": true, "react_start": true}
@@ -67,6 +67,8 @@ func main() {
 		os.Exit(recordMode(own))
 	case "--badge":
 		os.Exit(badgeMode())
+	case "--shoot": // a picture or a film of a part of the screen, for the user
+		os.Exit(shootMode())
 	case "--clip":
 		os.Exit(clipHolder())
 	case "--secret":
