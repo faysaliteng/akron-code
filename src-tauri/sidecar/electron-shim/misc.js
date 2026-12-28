@@ -205,7 +205,7 @@ const utilityProcess = {
 const desktopCapturer = {
   async getSources(o = {}) {
     if (process.platform !== 'darwin' || !(o.types || []).includes('screen')) return [];
-    const may = native.screen() || (!process.env.AKRON_DRIVE && native.screen(true)); // a test run asks nobody
+    const may = native.screen() || (!process.akronDriven && native.screen(true)); // a test run asks nobody
     const { nativeImage } = require('./native-image'); const size = o.thumbnailSize || { width: 150, height: 150 };
     const shots = screen.getAllDisplays().map(async (d, i) => {
       const file = path.join(os.tmpdir(), `akron-screen-${process.pid}-${i}-${Date.now()}.png`); let thumbnail = nativeImage.createEmpty();

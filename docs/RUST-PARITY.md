@@ -13,7 +13,9 @@ The Rust version replaces the old one on a system when none of its features is o
 | System | Commit | Where | Proofs |
 |---|---|---|---|
 | macOS | c75427f | GitHub, macOS 26 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
+| macOS | c75427f | GitHub, macOS 26 | over-old |
 | Windows | c75427f | GitHub, Windows Server 2025 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
+| Windows | c75427f | GitHub, Windows Server 2025 | over-old |
 | Linux | 836cbcf | GitHub, Ubuntu 24.04 | over-old |
 | Linux | 7075d14 | GitHub, Ubuntu 24.04 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, smoke, tour-atoms, tour-settings, tour, window-proof |
 
@@ -21,7 +23,7 @@ The Rust version replaces the old one on a system when none of its features is o
 
 |  | lines | macOS: works / open / worse / missing | Windows: works / open / worse / missing | Linux: works / open / worse / missing |
 |---|---|---|---|---|
-| Features | 50 | 49 / 1 / 0 / 0 | 49 / 1 / 0 / 0 | 50 / 0 / 0 / 0 |
+| Features | 50 | 49 / 1 / 0 / 0 | 49 / 1 / 0 / 0 | 49 / 1 / 0 / 0 |
 | Channels | 715 | 584 / 131 / 0 / 0 | 584 / 131 / 0 / 0 | 584 / 131 / 0 / 0 |
 | Electron calls and events in use | 199 | 152 / 47 / 0 / 0 | 146 / 53 / 0 / 0 | 140 / 58 / 1 / 0 |
 
@@ -75,7 +77,7 @@ The Rust version replaces the old one on a system when none of its features is o
 | Tray, menus, dock | works | works | works | works | 1 / 1 / 1 of 1 | the walk through the app (tour.js): 1 | - |
 | Links akron:// and helio:// | works | works | works | works | - | the walk through the app (tour.js): 1; macOS, Windows: entered in the system, opened by another program (system-proof.js): 1 | - |
 | Start at login, keep awake | works | works | works | works | 1 / 1 / 1 of 1 | the walk through the app (tour.js): 1; macOS, Windows: entered in the system and taken out (system-proof.js): 1 | - |
-| Updates of the app | open | open | works | works | 1 / 1 / 1 of 10 | the walk through the app (tour.js): 1; Linux: the version people have today becomes this one, with all that it kept (over-old.js): 2 | macOS, Windows: the version people have today becomes this one, with all that it kept (over-old.js) |
+| Updates of the app | open | open | open | works | 1 / 1 / 1 of 10 | the walk through the app (tour.js): 1; macOS: the version people have today becomes this one, with all that it kept (over-old.js): 3; Windows: the version people have today becomes this one, with all that it kept (over-old.js): 5; Linux: the version people have today becomes this one, with all that it kept (over-old.js): 2 | the running app puts a new version in its own place and is there again (self-update.js) |
 | Languages of the window | works | works | works | works | - | the walk through the app (tour.js): 1 | - |
 | Right-click menus | works | works | works | works | - | macOS, Windows: links, words, pictures, fields, spelling (page-proof.js): 11; Linux: links, words, pictures, fields, spelling (page-proof.js): 12 | - |
 | Questions of a page wait for their answer | works | works | works | works | - | yes, no, a long wait, a message (page-proof.js): 5 | - |

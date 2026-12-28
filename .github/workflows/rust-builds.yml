@@ -322,6 +322,18 @@ jobs:
         if: ${{ !cancelled() && runner.os != 'Linux' && steps.where.outcome == 'success' }}
         timeout-minutes: 10
         run: node scripts/tauri/system-proof.js "$BIN" --show --keep test-output/system-proof 2>&1 | tee test-output/system-proof.txt
+      - name: Setup of the test build (Windows; quickly packed, only for the next step)
+        id: test_setup
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.where.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          $TAURI bundle --ci --config src-tauri/ci.conf.json --config '{"bundle":{"windows":{"nsis":{"compression":"none"}}}}' --features drive --bundles nsis
+          mkdir -p "$RUNNER_TEMP/test-setup" && mv "$OUT"/bundle/nsis/*-setup.exe "$RUNNER_TEMP/test-setup/setup.exe"
+      - name: The app starts itself anew, and puts a new version in its own place (self-update.js)
+        id: self_update
+        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        timeout-minutes: 15
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/self-update.js "$BIN" --show --setup "$RUNNER_TEMP/test-setup/setup.exe" 2>&1 | tee test-output/self-update.txt
       - name: The app's own words in that run
         if: ${{ failure() && steps.smoke.outcome == 'failure' }}
         run: node -e "try { console.log(String(require('./test-output/smoke.json').log).slice(-12000)); } catch (e) { console.log(e.message.split('\n')[0]); }"

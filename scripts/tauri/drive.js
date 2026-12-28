@@ -54,7 +54,7 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
   const root = home || fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-drive-')));
   const token = crypto.randomBytes(24).toString('hex');
   let sock = null; let got; const connected = new Promise((r) => { got = r; });
-  const waiting = new Map(); let next = 1; let log = '';
+  const waiting = new Map(); let next = 1; let log = ''; let turn = 0; let pids = null; const came = [];
   const server = net.createServer((s) => {
     let buf = ''; let ok = false;
     s.setEncoding('utf8'); s.on('error', () => {});
@@ -62,7 +62,7 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
       buf += d; let nl;
       while ((nl = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
-        if (!ok) { if (line !== token) { s.destroy(); return; } ok = true; sock = s; got(); continue; }
+        if (!ok) { if (line !== token) { s.destroy(); return; } ok = true; sock = s; turn += 1; if (turn > 1) gone = null; got(); for (const r of came.splice(0)) r(); continue; }
         const m = JSON.parse(line); const w = waiting.get(m.id); if (!w) continue;
         waiting.delete(m.id);
         if (m.e !== undefined) w.reject(new Error(m.e)); else w.resolve(m.v);
@@ -98,6 +98,7 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
   const child = spawn(...(standalone ? require('./measure').standalone(bin, args, e) : [bin, args]), { cwd: root, env: e, stdio: ['ignore', 'pipe', 'pipe'] });
   let gone = null;
   const exited = new Promise((r) => child.once('exit', (code, sig) => {
+    if (turn > 1) { r('ended'); return; } // the copy that came after it answers now
     gone = `ended (${code === null ? sig : code})`;
     if (code === null && !/KILL|TERM/.test(sig)) console.log(`THE APP CRASHED (${sig}):\n${log.split('\n').filter((l) => /panicked|unwrap|error|exception|fatal/i.test(l)).slice(-6).join('\n').slice(-2000) || log.slice(-1200)}`);
     for (const w of waiting.values()) w.reject(new Error(`the app ${gone}\n${log.slice(-1500)}`)); // nobody answers any more
@@ -148,7 +149,19 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
       return { ...top, bytes: fs.statSync(file).size };
     },
     sleep,
+    /** The app starts itself anew: resolves when the next copy has connected (it has the first one's environment), with its two processes. Ask for it before. */
+    async back(ms = 60000) {
+      let t; await Promise.race([new Promise((r) => { came.push(r); }), new Promise((_, no) => { t = setTimeout(() => no(new Error(`no new copy of the app in ${ms} ms\n${log.slice(-3000)}`)), ms * SLOW); })]); clearTimeout(t);
+      pids = await ask({ op: 'node', js: 'return [process.pid, process.ppid];' }); return pids;
+    },
     async quit({ keep = Boolean(home) } = {}) {
+      if (pids && !gone) { // not our child any more
+        const there = (p) => { try { process.kill(p, 0); return true; } catch (_) { return false; } };
+        ask({ op: 'quit' }).catch(() => {}); for (let i = 0; i < 80 * SLOW && pids.some(there); i += 1) await sleep(100);
+        const left = pids.filter(there); for (const p of left) { try { process.kill(p, 'SIGKILL'); } catch (_) {} }
+        gone = left.length ? null : 'ended'; server.close(); if (sock) sock.destroy(); if (!keep) { endHosts(root); await sleep(200); try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) {} }
+        return !left.length;
+      }
       if (!gone) { ask({ op: 'quit' }).catch(() => {}); await Promise.race([exited, sleep(8000 * SLOW)]); }
       const clean = Boolean(gone);
       if (!gone) { child.kill('SIGKILL'); await exited; }

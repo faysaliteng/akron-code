@@ -25,7 +25,7 @@ const NEED = {
   'Notifications, with a click that opens the chat': [line('a real one, clicked with the mouse (system-proof.js)', /^system-proof\/notification: /, real)],
   'Links akron:// and helio://': [line('entered in the system, opened by another program (system-proof.js)', /^system-proof\/link: /, real)],
   'Start at login, keep awake': [line('entered in the system and taken out (system-proof.js)', /^system-proof\/login: /, real)],
-  'Updates of the app': [line('the version people have today becomes this one, with all that it kept (over-old.js)', /^over-old\//)],
+  'Updates of the app': [line('the version people have today becomes this one, with all that it kept (over-old.js)', /^over-old\//), line('the running app puts a new version in its own place and is there again (self-update.js)', /^self-update\//)],
   'Questions of a page wait for their answer': [line('yes, no, a long wait, a message (page-proof.js)', /^page-proof\/question: /)],
   'Unsaved work: asked before a window closes, reloads or the app quits': [line('a changed file in the editor (first-steps.js)', /^first-steps-project\/(a file that is not saved|with a yes it is saved)/), line('what the page kept in its last moment (first-steps.js)', /^first-steps-chats\/what the page kept/)],
   'Every setting stays after a new start': [line('each switch, choice and field of every settings page (tour-settings.js)', /^tour-settings\/Settings /)],

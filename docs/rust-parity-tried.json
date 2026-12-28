@@ -20,6 +20,13 @@
      "tour",
      "window-proof"
     ]
+   },
+   {
+    "commit": "c75427f",
+    "where": "GitHub, macOS 26",
+    "proofs": [
+     "over-old"
+    ]
    }
   ],
   "lines": {
@@ -86,6 +93,9 @@
    "guest-check/start: the app is there": true,
    "install/the self-test ended with 0 after 6010 ms": true,
    "install/with one byte changed in the licence gate it ended with 1 after 996 ms": true,
+   "over-old/AkronCode-1.9.0-arm64.zip over 1.8.70": true,
+   "over-old/the self-test ended with 0 after 10092 ms": true,
+   "over-old/with one byte changed in the licence gate it ended with 1 after 1083 ms": true,
    "page-proof/answers: an answer that comes when the page does not wait for it any more harms nobody": true,
    "page-proof/capture: a page of known colours comes back pixel for pixel": true,
    "page-proof/capture: the app's own window": true,
@@ -1244,6 +1254,13 @@
      "tour",
      "window-proof"
     ]
+   },
+   {
+    "commit": "c75427f",
+    "where": "GitHub, Windows Server 2025",
+    "proofs": [
+     "over-old"
+    ]
    }
   ],
   "lines": {
@@ -1310,6 +1327,11 @@
    "guest-check/start: the app is there": true,
    "install/the self-test ended with 0 after 4531 ms": true,
    "install/with one byte changed in the licence gate it ended with 1 after 741 ms": true,
+   "over-old/AkronCode-1.9.0-win-setup-x64.exe over 1.8.70": true,
+   "over-old/the self-test ended with 0 after 4343 ms": true,
+   "over-old/the self-test ended with 0 after 9740 ms": true,
+   "over-old/with one byte changed in the licence gate it ended with 1 after 752 ms": true,
+   "over-old/with one byte changed in the licence gate it ended with 1 after 762 ms": true,
    "page-proof/answers: an answer that comes when the page does not wait for it any more harms nobody": true,
    "page-proof/capture: a page of known colours comes back pixel for pixel": true,
    "page-proof/capture: the app's own window": true,
