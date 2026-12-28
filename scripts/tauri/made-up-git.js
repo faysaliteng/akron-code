@@ -73,6 +73,6 @@ async function madeUpGit() {
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); const host = `localhost:${server.address().port}`; site = `https://${host}`;
-  return { host, site, token: TOKEN, cert: at('cert.pem'), dir, repos, heard, run, close() { server.closeAllConnections(); server.close(); } };
+  return { host, site, token: TOKEN, cert: at('cert.pem'), dir, repos, heard, run, create, close() { server.closeAllConnections(); server.close(); } };
 }
 module.exports = { madeUpGit };

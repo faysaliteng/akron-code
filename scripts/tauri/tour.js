@@ -38,7 +38,7 @@ function madeUpAi() {
       const offers = (m) => m && (q.tools || []).some((t) => t.function.name === m.name); const own = q.messages.filter((m) => m.role === 'user' && /\bTHEN \w+ \{/.test(text(m))).pop(); const next = own && order(text(own), 'THEN');
       if (last.role === 'tool' && offers(next) && !q.messages.slice(q.messages.indexOf(own)).some((m) => (m.tool_calls || []).some((c) => c.function.name === next.name))) call = next; // "DO one {...} THEN other {...}"
       else if (last.role === 'tool') words = `The tool said: ${text(last).slice(0, 300)}`;
-      else { const m = order(text(last)); if (m && (q.tools || []).some((t) => t.function.name === m.name)) call = m; else if (/LINK http/.test(text(last))) words = `Here is [the made-up page](${/LINK (http\S+)/.exec(text(last))[1]}) for you.`; else if (/tomatoes/.test(text(last))) words = 'Tomatoes need six hours of sun.'; }
+      else { const m = order(text(last)); if (m && (q.tools || []).some((t) => t.function.name === m.name)) call = m; else if (/LINK http/.test(text(last))) words = `Here is [the made-up page](${/LINK (http\S+)/.exec(text(last))[1]}) for you.`; else if (/tomatoes/.test(text(last))) words = 'Tomatoes need six hours of sun.'; else if (/"findings":\[/.test(J(q.messages).replace(/\\/g, ''))) words = '{"summary":"One number changed.","findings":[]}'; }
       const base = { id: 'x', created: 1, model: 'made-up-1' }; const usage = { prompt_tokens: 5, completion_tokens: 6, total_tokens: 11 };
       const message = call ? { role: 'assistant', content: null, tool_calls: [{ index: 0, id: `c${asked.length}`, type: 'function', function: call }] } : { role: 'assistant', content: words };
       const why = call ? 'tool_calls' : 'stop';
@@ -75,7 +75,7 @@ async function tour(bin, { only = '', show = false, atoms = false, clis = null }
   const PATH = `${tools}${path.delimiter}${win ? process.env.PATH || process.env.Path : '/usr/bin:/bin:/usr/sbin:/sbin'}`;
   // What the Electron version left in the store of its browser pane: somebody was signed in to the page that this walk serves.
   const old = require('../../test/helpers/old-cookies'); try { old.store(path.join(home, 'userdata'), 'autobot', [{ host: '127.0.0.1', name: 'login', ...(win ? { plain: 'alice' } : { sealed: old.sealed('127.0.0.1', 'alice') }), secure: false }]); } catch (e) { console.log(`     no made-up cookies: ${e.message}`); }
-  const app = await launch({ bin, home, unseen: !show && process.platform !== 'linux', env: { PATH, AKRON_SITE_URL: relay.site, AKRON_ACCOUNT_API: relay.site, AKRON_CRASH_URL: `${relay.site}/api/crash`, ...(host ? { NODE_EXTRA_CA_CERTS: host.cert } : {}), ...(process.env.AKRON_CLI_LOG ? { AKRON_CLI_LOG: process.env.AKRON_CLI_LOG } : {}), ...(show ? { AKRON_DRIVE_HOLD: '1' } : {}), ...(process.env.GITHUB_ACTIONS ? { AKRON_DRIVE_SINGLE: '1' } : {}) }, onLog: process.env.AKRON_LOG ? (t) => process.stderr.write(t) : null });
+  const app = await launch({ bin, home, unseen: !show && process.platform !== 'linux', env: { PATH, AKRON_SITE_URL: relay.site, AKRON_ACCOUNT_API: relay.site, AKRON_CRASH_URL: `${relay.site}/api/crash`, ...(host ? { NODE_EXTRA_CA_CERTS: host.cert, AKRON_SLACK_API_BASE: `${relay.site}/slack` } : {}), ...(process.env.AKRON_CLI_LOG ? { AKRON_CLI_LOG: process.env.AKRON_CLI_LOG } : {}), ...(show ? { AKRON_DRIVE_HOLD: '1' } : {}), ...(process.env.GITHUB_ACTIONS ? { AKRON_DRIVE_SINGLE: '1' } : {}) }, onLog: process.env.AKRON_LOG ? (t) => process.stderr.write(t) : null });
   const P = path.join(app.home, 'my-project'); const at = (...x) => path.join(P, ...x);
   const put = (f, t) => { fs.mkdirSync(path.dirname(at(f)), { recursive: true }); fs.writeFileSync(at(f), t); };
   const git = (args, cwd = P) => execFileSync('git', ['-c', 'user.name=Alice', '-c', 'user.email=alice@example.test', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_CONFIG_GLOBAL: path.join(app.home, '.gitconfig'), GIT_CONFIG_NOSYSTEM: '1' } });
@@ -101,7 +101,7 @@ async function tour(bin, { only = '', show = false, atoms = false, clis = null }
   try {
     await app.until("document.querySelector('#root') && document.querySelector('#root').children.length > 0", { ms: 30000 });
     await app.choose({ baseURL: ai.url, apiKey: 'none', model: 'made-up-1', routingMode: 'direct' }); await loaded();
-    for (const [feature, checks] of clis ? require('./tour-clis')(clis)(x) : atoms ? [...require('./tour-atoms')(x), ...require('./tour-hosts')(x)] : require('./tour-stops')(x)) {
+    for (const [feature, checks] of clis ? require('./tour-clis')(clis)(x) : atoms ? [...require('./tour-atoms')(x), ...require('./tour-hosts')(x), ...require('./tour-yes')(x)] : require('./tour-stops')(x)) {
       if (only && !only.toLowerCase().split(',').some((o) => feature.toLowerCase().includes(o))) continue;
       for (const [name, fn] of checks) {
         const t = Date.now();

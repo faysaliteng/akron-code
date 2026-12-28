@@ -2,9 +2,9 @@
 
 const fs = require('fs');
 const path = require('path');
-const vm = require('vm');
-const { spawn } = require('child_process');
-const { createRequire } = require('module');
+const childProcess = require('child_process');
+const { spawn } = childProcess;
+const { makeSafeProcess } = require('./notebook-js-kernel');
 
 // Every reply line starts with this marker, so output a cell's child process writes straight to fd 1
 // (os.system("printf x"), a C extension) cannot glue itself onto the reply and hide it.
@@ -462,165 +462,64 @@ function ensureReaper() {
   if (reaperTimer.unref) reaperTimer.unref();
 }
 
-// The JS kernel runs inside Akron's main process, so cells must not get the real `process`:
-// process.exit() in a cell would quit the whole app. This proxy keeps the read-only parts.
-// Hunt 51: process.stdout / process.stderr are thin writers into the cell's output (libraries such as
-// debug or progress bars write there), and env is the real process.env (write-through), so a cell
-// that sets process.env.FOO and then spawns a child passes it on (cells can already spawn processes).
-const BLOCKED_PROCESS_METHODS = ['exit', 'kill', 'abort', 'reallyExit', 'chdir', 'dlopen', 'binding', '_linkedBinding', 'setuid', 'setgid', 'seteuid', 'setegid', 'setgroups', 'initgroups', 'disconnect', 'send'];
-function makeSafeProcess(cwd, sink = {}) {
-  const blocked = (name) => function notAvailable() {
-    const e = new Error(`process.${name}() is not available in notebooks`);
-    e.name = 'NotAvailableError';
-    throw e;
-  };
-  const writer = (fn) => {
-    const w = {
-      write(s, enc, cb) {
-        try { if (typeof fn === 'function') fn(Buffer.isBuffer(s) || s instanceof Uint8Array ? Buffer.from(s).toString('utf8') : String(s)); } catch (_) {}
-        const done = typeof enc === 'function' ? enc : cb;
-        if (typeof done === 'function') { try { done(); } catch (_) {} }
-        return true;
-      },
-      isTTY: false,
-      columns: 80,
-      rows: 24,
-      writable: true,
-      on() { return w; },
-      once() { return w; },
-      off() { return w; },
-      removeListener() { return w; },
-      end() {},
-    };
-    return Object.freeze(w);
-  };
-  const versions = { ...process.versions };
-  const safe = {
-    env: process.env,
-    argv: [...process.argv],
-    execArgv: [],
-    platform: process.platform,
-    arch: process.arch,
-    version: process.version,
-    versions,
-    release: { ...(process.release || {}) },
-    cwd: () => cwd,
-    hrtime: Object.assign((t) => process.hrtime(t), { bigint: () => process.hrtime.bigint() }),
-    nextTick: (fn, ...args) => process.nextTick(fn, ...args),
-    memoryUsage: Object.assign(() => process.memoryUsage(), { rss: () => process.memoryUsage.rss() }),
-    uptime: () => process.uptime(),
-    cpuUsage: (prev) => process.cpuUsage(prev),
-    // Read only: umask(mask) would change the whole app's file mode mask.
-    umask(mask) {
-      if (mask !== undefined) blocked('umask')();
-      return process.umask();
-    },
-    emitWarning: () => {},
-    on() { return safe; },
-    once() { return safe; },
-    off() { return safe; },
-    removeListener() { return safe; },
-    exitCode: undefined,
-    stdout: writer(sink.stdout),
-    stderr: writer(sink.stderr),
-  };
-  for (const name of ['getuid', 'getgid', 'geteuid', 'getegid']) {
-    if (typeof process[name] === 'function') safe[name] = () => process[name]();
-  }
-  for (const name of BLOCKED_PROCESS_METHODS) safe[name] = blocked(name);
-  for (const name of ['title', 'argv0', 'pid', 'ppid', 'execPath']) {
-    Object.defineProperty(safe, name, { get: () => process[name], enumerable: true });
-  }
-  Object.defineProperty(safe, 'mainModule', { value: undefined });
-  return Object.freeze(safe);
-}
+const JS_KERNEL = path.join(__dirname, 'notebook-js-kernel.js');
+const LOST = 'The kernel was restarted; variables from earlier cells are lost.';
 
+/** A kernel for JavaScript cells: notebook-js-kernel.js in a process of its own. */
 function startJsKernel(key, cwd) {
   const workCwd = cwd && fs.existsSync(cwd) ? cwd : process.cwd();
-  let reqObj = require;
-  try { reqObj = createRequire(path.join(workCwd, 'notebook.js')); } catch (_) {}
-  let stdout = '';
-  let stderr = '';
+  const pending = new Map();
   let execCount = 0;
+  let reqSeq = 0;
+  let killTimer = null;
+  let proc = null;
+  const failed = (ename, evalue) => ({ ok: false, stdout: '', stderr: '', images: [], result: null, error: { ename, evalue, traceback: [] } });
+  // It keeps the app's own process awake only while a cell runs.
+  const hold = () => { try { if (pending.size) { proc.ref(); proc.channel.ref(); } else { proc.unref(); proc.channel.unref(); } } catch (_) {} };
+  const settle = (id, res) => { const one = pending.get(id); if (!one) return; clearTimeout(one.timer); pending.delete(id); if (!pending.size) { clearTimeout(killTimer); killTimer = null; } kObj.lastUsed = Date.now(); hold(); one.resolve(res); };
+  const over = (ename, evalue) => { kObj.dead = true; if (kernels.get(key) === kObj) kernels.delete(key); for (const id of [...pending.keys()]) settle(id, failed(ename, evalue)); };
+  const giveUp = (ename, evalue) => { if (kObj.dead) return; over(ename, evalue); killKernelProc(proc); };
 
-  const customConsole = {
-    log: (...a) => { stdout += a.map((x) => (typeof x === 'string' ? x : require('util').inspect(x))).join(' ') + '\n'; },
-    info: (...a) => { stdout += a.map((x) => (typeof x === 'string' ? x : require('util').inspect(x))).join(' ') + '\n'; },
-    warn: (...a) => { stderr += a.map((x) => (typeof x === 'string' ? x : require('util').inspect(x))).join(' ') + '\n'; },
-    error: (...a) => { stderr += a.map((x) => (typeof x === 'string' ? x : require('util').inspect(x))).join(' ') + '\n'; },
-  };
-  const safeProcess = makeSafeProcess(workCwd, {
-    stdout: (t) => { stdout += t; },
-    stderr: (t) => { stderr += t; },
-  });
-  // require('process') must hand back the same safe proxy, not the real object.
-  const baseReq = reqObj;
-  const cellRequire = Object.assign(
-    (id) => (id === 'process' || id === 'node:process' ? safeProcess : baseReq(id)),
-    { resolve: baseReq.resolve, cache: baseReq.cache },
-  );
-  const ctx = vm.createContext({
-    console: customConsole,
-    require: cellRequire,
-    process: safeProcess,
-    Buffer,
-    setTimeout,
-    clearTimeout,
-    URL,
-    TextEncoder,
-    TextDecoder,
-  });
-
-  let running = 0;
   const kObj = {
     type: 'javascript',
     cwd: workCwd,
+    dead: false,
     lastUsed: Date.now(),
-    busy: () => running > 0,
+    busy: () => pending.size > 0,
     nextCount: () => ++execCount,
-    async run(code, timeoutMs = 30000) {
+    run(code, timeoutMs = 30000) {
       kObj.lastUsed = Date.now();
-      running++;
-      stdout = '';
-      stderr = '';
-      try {
-        let tmr;
-        const val = await Promise.race([
-          Promise.resolve(vm.runInContext(String(code || ''), ctx, { timeout: timeoutMs })),
-          new Promise((_, rej) => {
-            tmr = setTimeout(() => {
-              const e = new Error(`Cell execution timed out after ${timeoutMs}ms.`);
-              e.name = 'TimeoutError';
-              rej(e);
-            }, timeoutMs);
-            if (tmr.unref) tmr.unref();
-          }),
-        ]).finally(() => clearTimeout(tmr));
-        return {
-          ok: true,
-          stdout,
-          stderr,
-          result: val !== undefined ? (typeof val === 'string' ? val : require('util').inspect(val)) : null,
-          images: [],
-          error: null,
-        };
-      } catch (err) {
-        return {
-          ok: false,
-          stdout,
-          stderr,
-          result: null,
-          images: [],
-          error: { ename: (err && err.name) || 'Error', evalue: (err && err.message) || String(err), traceback: String((err && err.stack) || err).split('\n') },
-        };
-      } finally {
-        running = Math.max(0, running - 1);
-        kObj.lastUsed = Date.now();
-      }
+      return new Promise((resolve) => {
+        if (kObj.dead) { resolve(failed('KernelExited', `The JavaScript kernel is not running. ${LOST}`)); return; }
+        const id = ++reqSeq;
+        // The kernel ends a cell at its time by itself. One that cannot even do that is ended from here.
+        const timer = setTimeout(() => giveUp('TimeoutError', `Cell execution timed out after ${timeoutMs}ms. ${LOST}`), timeoutMs + interruptGraceMs);
+        pending.set(id, { resolve, timer });
+        hold();
+        try { proc.send({ id, code: String(code || ''), timeoutMs }, (err) => { if (err) settle(id, failed('WriteError', `Could not send the cell to the kernel: ${err.message}`)); }); } catch (err) { settle(id, failed('WriteError', `Could not send the cell to the kernel: ${err.message}`)); }
+      });
     },
-    interrupt() { return false; },
-    dispose() { if (kernels.get(key) === kObj) kernels.delete(key); },
+    interrupt() {
+      if (kObj.dead || !pending.size) return false;
+      // Windows has no such signal: a cell that waits hears the message, one that computes loses its kernel.
+      try { if (process.platform === 'win32') proc.send({ stop: true }); else proc.kill('SIGINT'); } catch (_) { return false; }
+      if (!killTimer) killTimer = setTimeout(() => giveUp('KeyboardInterrupt', `The cell was interrupted. ${LOST}`), interruptGraceMs);
+      return true;
+    },
+    dispose() { giveUp('KernelExited', 'The kernel was stopped.'); },
   };
+  try {
+    const env = { ...process.env, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) };
+    proc = childProcess.fork(JS_KERNEL, [], { cwd: workCwd, env, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true });
+    proc.on('message', (m) => { if (m && m.id) settle(m.id, m.res); });
+    proc.on('error', (err) => over('KernelError', `The JavaScript kernel could not start: ${err.message}`));
+    proc.on('exit', () => { if (!kObj.dead) over('KernelExited', `The JavaScript kernel ended by itself. ${LOST}`); });
+    hold();
+  } catch (err) {
+    kObj.dead = true;
+    kObj.run = async () => failed('KernelError', `The JavaScript kernel could not start: ${(err && err.message) || err}`);
+    return kObj;
+  }
   kernels.set(key, kObj);
   ensureReaper();
   return kObj;

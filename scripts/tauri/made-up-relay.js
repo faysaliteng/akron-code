@@ -8,7 +8,8 @@ const link = require('../../electron/phone-link'); // deriveRoom, seal, open: ho
 async function madeUpRelay() {
   // The account server, for somebody without an account: a code can be asked for, none is right, and nothing leaves this computer.
   const SAYS = { '/api/app/auth/start': [200, { ok: true }], '/api/app/auth/link/start': [200, { ok: true, poll_token: 'made-up', url: 'https://example.com/link', user_code: 'SIX-SIX', expires_in: 600, interval: 5 }], '/api/app/auth/link/poll': [200, { ok: false, pending: true }], '/api/app/auth/verify': [400, { ok: false, error: 'invalid_code', message: 'That code is not right.' }], '/api/app/auth/password': [401, { ok: false, error: 'invalid_login', message: 'That password is not right.' }], '/api/crash': [200, { ok: true }] };
-  const server = http.createServer((q, r) => { const [code, body] = SAYS[q.url.split('?')[0]] || [404, { ok: false, error: 'not_found' }]; q.resume(); r.writeHead(code, { 'content-type': 'application/json' }); r.end(JSON.stringify(body)); }); const wss = new WebSocketServer({ noServer: true, handleProtocols: (all) => [...all][0] || false });
+  const account = require('./made-up-account').madeUpAccount(() => server.address().port);
+  const server = http.createServer((q, r) => { let text = ''; q.on('data', (d) => { text += d; }); q.on('end', () => { const p = q.url.split('?')[0]; const [code, body] = (account.on && account.answer(q, text)) || SAYS[p] || [404, { ok: false, error: 'not_found' }]; r.writeHead(code, { 'content-type': 'application/json' }); r.end(JSON.stringify(body)); }); }); const wss = new WebSocketServer({ noServer: true, handleProtocols: (all) => [...all][0] || false });
   const rooms = new Map(); const seen = { auth: '', inUrl: false }; // the lasting pairing has one, every invitation another
   const count = (r) => { if (r.host) r.host.send(JSON.stringify({ t: 'peer', phones: r.phones.size })); };
   server.on('upgrade', (q, s, head) => {
@@ -23,7 +24,7 @@ async function madeUpRelay() {
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); const port = server.address().port;
   return {
-    site: `http://127.0.0.1:${port}`, seen, hosted: () => [...rooms.values()].some((r) => r.host),
+    site: `http://127.0.0.1:${port}`, seen, account, hosted: () => [...rooms.values()].some((r) => r.host),
     /** A phone that has the pairing: ask(op, more) → the app's answer; `heard` is all it was told. */
     async phone({ roomId, secret }) {
       const room = await link.deriveRoom(secret); const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/relay?room=${roomId}&role=phone`); const heard = []; let chain = Promise.resolve(); let n = 0;

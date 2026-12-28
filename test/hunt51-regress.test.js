@@ -40,11 +40,11 @@ test('1b. env is write-through: a child process spawned from a cell sees a value
     const r = await js(nb, 'process.env.H51_ENV = "seen"; require("child_process").execFileSync(process.execPath, ["-e", "process.stdout.write(process.env.H51_ENV || \\"missing\\")"], { env: process.env, encoding: "utf8" })');
     assert.equal(r.error, null, JSON.stringify(r.error));
     assert.equal(r.result, 'seen');
-    assert.equal(process.env.H51_ENV, 'seen');
+    assert.equal(process.env.H51_ENV, undefined, 'the app keeps its own'); // the kernel has a process of its own
     // Without passing env explicitly too (child_process reads the real process.env).
     const r2 = await js(nb, 'require("child_process").execFileSync(process.execPath, ["-e", "process.stdout.write(process.env.H51_ENV || \\"missing\\")"], { encoding: "utf8" })');
     assert.equal(r2.result, 'seen');
-  } finally { delete process.env.H51_ENV; runner.shutdownAllKernels(); }
+  } finally { runner.shutdownAllKernels(); }
 });
 
 test('1c. read-only getters are forwarded; the dangerous parts stay blocked', async () => {
@@ -53,10 +53,8 @@ test('1c. read-only getters are forwarded; the dangerous parts stay blocked', as
     const r = await js(nb, 'JSON.stringify({ title: process.title, argv0: process.argv0, pid: process.pid, ppid: process.ppid, execPath: process.execPath, up: typeof process.uptime(), umask: process.umask(), uid: typeof process.getuid === "function" ? process.getuid() : null, gid: typeof process.getgid === "function" ? process.getgid() : null, euid: typeof process.geteuid === "function" ? process.geteuid() : null })');
     assert.equal(r.error, null, JSON.stringify(r.error));
     const o = JSON.parse(r.result);
-    assert.equal(o.title, process.title);
-    assert.equal(o.argv0, process.argv0);
-    assert.equal(o.pid, process.pid);
-    assert.equal(o.ppid, process.ppid);
+    assert.notEqual(o.pid, process.pid, 'the kernel has a process of its own');
+    assert.equal(o.ppid, process.pid);
     assert.equal(o.execPath, process.execPath);
     assert.equal(o.up, 'number');
     assert.equal(o.umask, process.umask());
