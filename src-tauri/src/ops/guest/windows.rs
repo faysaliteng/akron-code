@@ -63,6 +63,7 @@ struct Guest {
     /// Where it leads to, once the back end has let it: the address, and whether the app had started the load.
     then: RefCell<Option<(String, bool)>>,
     no: Cell<u64>, // the back end's number of the load
+    runs: RefCell<Vec<(u64, u64)>>, // the last navigations, each with the number under which it began
     ran: Cell<u64>, // the one that the load on its way belongs to; a newer one may have been asked for already
     failed: Cell<Option<i32>>, // why the last document did not come, by the protocol; WebView2 itself often says only "unknown"
     at: RefCell<String>,
@@ -388,7 +389,7 @@ fn finish(id: u64, main: HWND, host: HWND, ctl: ICoreWebView2Controller, a: &Val
             id, partition: text(a, "partition").to_string(), main, host, ctl, view,
             placed: Cell::new(0), expect: RefCell::new(None), mine: Cell::new(None), starting: Cell::new(false), loading: Cell::new(false),
             own_page: Cell::new(false), own_nav: Cell::new(None), turned: Cell::new(None), then: RefCell::new(None), late: RefCell::new(Vec::new()), ran: Cell::new(0), failed: Cell::new(None),
-            no: Cell::new(0), at: RefCell::new(String::new()), inspected: Cell::new(false),
+            no: Cell::new(0), runs: RefCell::new(Vec::new()), at: RefCell::new(String::new()), inspected: Cell::new(false),
         });
         listen(&g).map_err(why)?;
         let v = &g.view;
@@ -639,6 +640,13 @@ unsafe fn starting(g: &Rc<Guest>, args: &ICoreWebView2NavigationStartingEventArg
             g.starting.set(false);
             g.loading.set(true);
             g.ran.set(g.no.get());
+            {
+                let mut runs = g.runs.borrow_mut();
+                runs.retain(|r| r.0 != nav);
+                runs.push((nav, g.no.get()));
+                let from = runs.len().saturating_sub(16);
+                runs.drain(..from);
+            }
             g.failed.set(None);
             tell(g.id, if redirect { "redirect" } else { "start" }, json!({ "url": url }));
             changed(g, "loading");
@@ -760,8 +768,12 @@ unsafe fn completed(g: &Guest, args: &ICoreWebView2NavigationCompletedEventArgs)
             tell(g.id, "response", json!({ "url": url, "status": http, "main": true }));
         }
         if flag(|b| args.IsSuccess(b)) || http > 0 {
-            g.mine.set(None);
-            tell(g.id, "finish", json!({ "url": url, "mine": mine, "no": g.ran.get() }));
+            if mine {
+                g.mine.set(None);
+            }
+            // The page before may tell its end only after the next one has begun: that end is the old one's.
+            let no = g.runs.borrow().iter().find(|r| r.0 == nav).map_or(g.ran.get(), |r| r.1);
+            tell(g.id, "finish", json!({ "url": url, "mine": mine, "no": no }));
         } else {
             let mut e = COREWEBVIEW2_WEB_ERROR_STATUS::default();
             args.WebErrorStatus(&mut e)?;

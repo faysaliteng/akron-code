@@ -1,4 +1,4 @@
-'use strict'; require('./helpers/seal');
+'use strict';
 // What made it stand still between two acts on real pages (27 Dec, four projects on GitHub): a guessed time kept to its end, a button whose name holds its keys, a field and its heading with one name, and a question about the page that was just being left.
 const test = require('node:test'); const assert = require('node:assert'); const { computer, button } = require('./helpers/computer');
 const WEB = { name: 'Safari', bundleId: 'com.apple.Safari', pid: 7 }; const field = (label, x, y) => ({ kind: 'text field', role: 'AXTextField', label, x, y, page: true });

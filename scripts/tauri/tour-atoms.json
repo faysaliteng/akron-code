@@ -83,7 +83,7 @@
  "Chat with every AI (API keys, sign-ins, own servers, free router): a chat is made shorter": "T",
  "Chat with every AI (API keys, sign-ins, own servers, free router): the old chats are asked": "T",
  "Chat with every AI (API keys, sign-ins, own servers, free router): the answer in one line": "F",
- "Chat with every AI (API keys, sign-ins, own servers, free router): another AI looks over it": "F reviewer did not answer",
+ "Chat with every AI (API keys, sign-ins, own servers, free router): another AI looks over it": "T",
  "Chat with every AI (API keys, sign-ins, own servers, free router): the names of the models of an address": "T",
  "Chat with every AI (API keys, sign-ins, own servers, free router): the models of an AI": "T",
  "Chat with every AI (API keys, sign-ins, own servers, free router): the catalogues are read anew": "T",

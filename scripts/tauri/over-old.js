@@ -96,6 +96,10 @@ async function linux(image, old, dir) {
 async function main(argv) {
   if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('this installs and removes Akron Code: only on a machine of GitHub that is thrown away afterwards');
   const file = path.resolve(argv[0]); const i = argv.indexOf('--old'); const old = i < 0 ? '1.8.70' : argv[i + 1];
+  if (`${process.platform}-${process.arch}` === 'darwin-x64') { // the first version for Macs with an Intel chip: nobody has an older one
+    const r = await fetch(`${SITE}/v${old}/SHA256SUMS.txt`); assert.ok(r.ok, `the list of ${old}: HTTP ${r.status}`); assert.ok(!updater.parseSha256Sums(await r.text()).has(names(old)['darwin-x64'][0]), `${old} has a file for Intel Macs after all`);
+    console.log(`-- ${old} was never there for Intel Macs: nothing to take over`); return;
+  }
   const dir = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'over-old-'));
   await { win32: windows, darwin: mac, linux }[process.platform](file, old, dir);
   console.log(`ok   ${path.basename(file)} over ${old}`);

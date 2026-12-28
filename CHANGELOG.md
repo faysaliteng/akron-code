@@ -8,6 +8,8 @@ All notable changes to **Akron Code** are documented here.
 
 - **No Electron any more.** The windows, menus, dialogs, notifications and the browser pane are written in Rust, and the pages are drawn by the web view your computer already has. The app no longer brings a browser of its own. The chat, the agents and the tools do their work with the same code as before.
 - **Your chats, settings and keys stay.** The update puts the new app in the place of the old one and goes on with what is there.
+- **A notebook cell that never ends no longer stops the app.** JavaScript cells run in a process of their own, and Stop ends them.
+- **Windows: the server of a project is found** also when it starts with a plain `node dev.js`, and the JavaScript debugger installs whichever `tar` your computer has.
 - **Files are found and searched in Rust,** also in very large projects.
 - **A smaller download for Macs with an Apple chip.** Git, Python, Node.js, the language servers and the video tools are fetched the first time something needs them. On Windows, Linux and Macs with an Intel chip they are still in the package.
 - **What it needs has changed.** Mac: macOS 13.3 or later. On an older Mac the app says so, and 1.8.70 goes on working. Windows 10 and 11: WebView2, which is there on almost every computer. Linux: WebKitGTK 4.1, for example Ubuntu 22.04 or later.
@@ -35,8 +37,12 @@ All notable changes to **Akron Code** are documented here.
 
 - **"Publish it", "send it" or "wipe it, please" always reach the AI with its tools.** A small helper model could take such a short order for small talk, above all in other languages, and then the AI could only answer in words. Now only greetings, thanks and praise are answered without tools.
 
-**SwoopDive 0.13.3**
+**SwoopDive 0.14.0**
 
+- **It draws on your screen:** "Explain this chart to me", "Show me where I have to press". Arrows, circles, boxes and short notes on top of what is there; "Clear the drawing" takes them away.
+- **A screenshot or a short film for a mail or a document:** only the part you mean, in the clipboard and in Pictures/SwoopDive.
+- **Chess against the computer,** to the end of the game. Where people play each other it refuses.
+- **"Done" is not believed when nothing was done.**
 - It no longer waits a guessed time between two acts when the page is there already, and after a new address it looks at the new page, not at the one it is leaving.
 - Buttons whose name also holds their keys, and a field with the same name as its heading, are found at once.
 - **It keeps up with things that move.** The AI writes a short program, and SwoopDive's hands run it on every new picture while the AI thinks on.

@@ -54,6 +54,7 @@ function createManagers({ platform = process.platform, on = true } = {}) {
     const turn = () => (!begun || begun.on === active() ? turning : (turning = mine.watchStart(begun.a).then(async () => { for (let i = 0; i < 40; i++) { const r = await native.watchStatus(); if (!r || !r.ok || r.watching === false || r.frameId || r.frames) break; await new Promise((y) => setTimeout(y, 25)); } }).catch(() => {}).finally(() => { turning = null; })));
     const mine = {
       watchStart: async (a = {}) => { begun = { a, on: active() }; return native.watchStart(begun.on ? { ...a, hide: starts } : a); },
+      hidden: () => (active() ? starts : []), // for a picture or a film that is taken for the user
       watchStop: async (...a) => { begun = null; return native.watchStop(...a); },
       watchStatus: async (...a) => { await turn(); return native.watchStatus(...a); },
       frame: async (...a) => { await turn(); return native.frame(...a); },
@@ -64,7 +65,7 @@ function createManagers({ platform = process.platform, on = true } = {}) {
       activate: async (...a) => { const r = await native.activate(...a); return r && r.app && typeof r.app === 'object' ? { ...r, app: bare(r.app) } : r; },
       open: async (...a) => { const r = await native.open(...a); return r && r.app && typeof r.app === 'object' ? { ...r, app: bare(r.app) } : r; },
     };
-    return new Proxy(native, { get: (o, k) => (Object.hasOwn(mine, k) && typeof o[k] === 'function' ? mine[k] : o[k]) });
+    return new Proxy(native, { get: (o, k) => (Object.hasOwn(mine, k) && (typeof o[k] === 'function' || k === 'hidden') ? mine[k] : o[k]) });
   }
   return {
     active, of, wrap,
