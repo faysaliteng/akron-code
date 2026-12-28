@@ -1591,6 +1591,7 @@ Workspace view in the style of Orca (owner's request, with Orca's MIT source as 
 - In a team run on a demo project with a local Postgres: three workers got `shop_lane_0`–`2`, each dropped when its worker finished; the main database was unchanged.
 
 ### Fixed
+- On a small screen, for example a laptop at 150 %, the window opens no taller than the screen has room, so the message field is not below its edge.
 - **"In ~/my-project, fix …" now works in that folder.** Only "work in …" was understood, so a request that named its folder the everyday way ran in the chat's previous folder: a team's worktrees and lanes never started and the IDE showed another project. An existing folder inside your home folder counts (not Downloads, Desktop and the like, and never a path that is only mentioned).
 
 ## [1.7.28] - 2026-12-02
