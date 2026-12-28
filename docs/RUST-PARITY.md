@@ -25,7 +25,7 @@ The Rust version replaces the old one on a system when none of its features is o
 |---|---|---|---|---|
 | Features | 50 | 50 / 0 / 0 / 0 | 49 / 1 / 0 / 0 | 50 / 0 / 0 / 0 |
 | Channels | 715 | 656 / 59 / 0 / 0 | 653 / 62 / 0 / 0 | 657 / 58 / 0 / 0 |
-| Electron calls and events in use | 199 | 152 / 47 / 0 / 0 | 146 / 53 / 0 / 0 | 140 / 59 / 0 / 0 |
+| Electron calls and events in use | 199 | 153 / 46 / 0 / 0 | 147 / 52 / 0 / 0 | 141 / 58 / 0 / 0 |
 
 | From the code alone | lines | macOS: works / worse / missing | Windows: works / worse / missing | Linux: works / worse / missing |
 |---|---|---|---|---|
@@ -144,7 +144,6 @@ Nothing.
 | `SafeStorage.encryptString` | works | works | open | secretstore.js, swoopdive-host.js | with the key above |
 | `Screen.dipToScreenRect` | open | open | open | swoopdive-underneath.js |  |
 | `Screen.screenToDipPoint` | open | open | open | ipc/ipc-swoopdive.js |  |
-| `Session.loadExtension` | open | open | open | ipc/ipc-windows-extensions.js | the app shows an extension's pages itself and runs its background script in a page nobody sees; chrome.extension.getBackgroundPage answers nothing |
 | `Shell.beep` | open | open | open | desktop-recorder.js |  |
 | `SystemPreferences.getMediaAccessStatus` | works | open | open | computeruse.js, ipc/ipc-self-heal.js |  |
 | `SystemPreferences.isTrustedAccessibilityClient` | works | open | open | computer.js, computeruse.js, ipc/ipc-self-heal.js, ipc/ipc-swoopdive.js |  |
