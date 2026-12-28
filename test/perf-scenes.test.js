@@ -31,11 +31,12 @@ test('home, project and page storage are written, and the app\'s own code reads 
 });
 
 test('every line is judged by its middle and slowest value; what was not measured is never good', () => {
-  const good = Object.fromEntries(GOALS.map(([n]) => [n, { ms: 20 }]));
+  const good = Object.fromEntries(GOALS.map(([n]) => [n, { ms: 2 }]));
   assert.ok(judge([{ scenes: good }, { scenes: good }]).every((l) => l.ok));
   const line = (name, ...runs) => judge(runs.map((r) => ({ scenes: { ...good, [name]: r } }))).find((l) => l.name === name);
   assert.equal(line('search', { ms: 299 }, { ms: 100 }, { ms: 5000 }).ok, true); assert.equal(line('search', { ms: 300 }, { ms: 301 }, { ms: 100 }).ok, false);
   assert.equal(line('editorLetters', { ms: [10, 12, 99] }).ok, true); assert.equal(line('editorLetters', { ms: [10, 12, 101] }).ok, false);
+  assert.equal(line('staysAtEnd', { ms: 0 }, { ms: 0 }, { ms: 76058 }).ok, false, 'once away from its end is too often');
   const lost = line('project', { ms: 5 }, { error: 'no IDE button' }); assert.equal(lost.ok, false); assert.match(table([lost]), /NOT MEASURED: no IDE button/);
   assert.ok(judge([{ error: 'no answer (1)' }]).every((l) => !l.ok));
   assert.ok(judge([{ scenes: {} }]).every((l) => !l.ok && l.errors[0] === 'not measured'));

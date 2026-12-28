@@ -8,6 +8,7 @@ import { VmLiveView, convTargetsVm } from './VmLiveView.jsx';
 import { IssuesPrCard } from './IssuesPrCard.jsx';
 import { PlanUsageCard } from './PlanUsageCard.jsx';
 import { RemoteControlRow } from './RemoteControlRow.jsx';
+import { BackgroundTasks, FolderRows, KeptRows } from './EnvPanelRows.jsx';
 import { setVisibleInterval, clearVisibleInterval } from '../../utils/visibilityTimers.js';
 import { teamUsage } from '../../utils/teamUsage.js';
 import { applyWorkspaceResult } from '../../utils/workspaceResult.js';
@@ -448,6 +449,7 @@ export function EnvPanel({
           <Icon name="Folder" size={15} />
           <span className="env-crow-label">{remoteDir || cwd ? <>{folderName}<span className="muted"> · {remoteDir || shortPath(cwd)}</span></> : 'No folder'}</span>
         </button>
+        {!remoteDir && <FolderRows cwd={cwd} setNotice={setNotice} />}
         {gitInfo && gitInfo.branch && (
           <div className="env-crow" title={gitInfo.upstream ? 'Tracking ' + gitInfo.upstream : 'Not pushed yet'}>
             <Icon name="GitBranch" size={15} />
@@ -458,6 +460,7 @@ export function EnvPanel({
         <RemoteControlRow setNotice={setNotice} />
       </section>
 
+      {!remoteDir && <KeptRows cwd={cwd} />}
       <NowRunning run={run} lastUsage={lastUsage} provider={provider} lastAnswer={lastAnswerOf(activeConv)} />
       <PlanUsageCard refreshKey={`${run ? 'run' : 'idle'}:${activeConv && activeConv.messages ? activeConv.messages.length : 0}`} />
 
@@ -490,11 +493,8 @@ export function EnvPanel({
           const label = String(a.description || a.prompt || a.command || a.task || t.name).replace(/\s+/g, ' ').slice(0, 80);
           const failed = Boolean(t.error || t.isError || /^(error|failed)/i.test(String(t.status || '')));
           const done = !failed && (t.result != null || /done|completed|success/i.test(String(t.status || '')));
-          return { id: t.id || label, label, state: failed ? 'failed' : done ? 'done' : 'running' };
+          return { id: t.id || label, label, answer: typeof t.result === 'string' ? t.result.slice(0, 2000) : '', state: failed ? 'failed' : done ? 'done' : 'running' };
         });
-        const running = tasks.filter((t) => t.state === 'running');
-        const finished = tasks.filter((t) => t.state === 'done').length;
-        const failed = tasks.filter((t) => t.state === 'failed').length;
         return (
           <>
             {/* The team board, live: one card per agent with its model, tier, tokens,
@@ -530,17 +530,7 @@ export function EnvPanel({
               </section>
             )}
             <IssuesPrCard cwd={cwd} gitInfo={gitInfo} setNotice={setNotice} prBusy={prBusy} onCreatePr={createPr} />
-            {tasks.length > 0 && (
-              <section className="env-sec env-compact">
-                <div className="env-sec-title">Background tasks</div>
-                {running.slice(-6).map((t) => (
-                  <div key={t.id} className="env-crow"><span className="env-spin" aria-hidden="true" /><span className="env-crow-label" title={t.label}>{t.label}</span><span className="env-crow-val muted">running</span></div>
-                ))}
-                {(finished > 0 || failed > 0) && (
-                  <div className="env-crow"><Icon name="Check" size={15} /><span className="env-crow-label">{finished} finished</span>{failed > 0 && <span className="env-crow-val env-bad">{failed} failed</span>}</div>
-                )}
-              </section>
-            )}
+            <BackgroundTasks convId={(activeConv && activeConv.id) || ''} told={tasks} live={Boolean(run && run.streaming)} />
           </>
         );
       })()}

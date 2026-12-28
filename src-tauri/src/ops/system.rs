@@ -13,6 +13,8 @@ mod drops;
 mod idle;
 mod links;
 mod notify;
+#[cfg(any(windows, target_os = "linux"))]
+mod screens;
 #[cfg(all(feature = "drive", target_os = "macos"))]
 mod try_drop;
 
@@ -43,6 +45,8 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
         "clipWrite" => clipboard::write(app, a),
         #[cfg(target_os = "linux")]
         "idle" => idle().or_else(|_| idle::seconds().map(|s| json!({ "seconds": s }))),
+        #[cfg(any(windows, target_os = "linux"))]
+        "screens" => screens::shoot(app, a),
         "login" => Ok(json!({ "on": login::on()? })),
         "setLogin" if !release => Err("a test build is not entered for login".into()),
         "setLogin" => {

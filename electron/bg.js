@@ -330,7 +330,12 @@ function stopOwnedBy(owner) {
   return stopped;
 }
 
-function listJobs() { return Array.from(jobs.values()).map((j) => view(j, { full: false })); }
+/** All jobs; with an owner ({ convId }) only those that this chat started, and without their output. */
+function listJobs(owner) {
+  if (owner === undefined) return Array.from(jobs.values()).map((j) => view(j, { full: false }));
+  const chat = ownerConvOf(owner);
+  return Array.from(jobs.values()).filter((j) => chat && j.meta.ownerConvId === chat).map((j) => { const { output, result, ...v } = view(j); return v; });
+}
 function reset() { for (const j of jobs.values()) { try { j.stop && j.stop({ force: true }); } catch (_) {} } jobs.clear(); }
 
 module.exports = { startShell, startAgent, startMonitor, getJob, waitFor, stopJob, stopOwnedBy, listJobs, view, reset, pruneFinished, MAX_FINISHED, _create: create, _finish: finish };

@@ -125,8 +125,14 @@ pub mod guard {
     /// From the start of the program to its end, in every test build that shall not be seen.
     pub fn start() {
         let clear = std::env::var_os(CLEAR).is_some();
-        std::thread::spawn(move || loop {
-            if let Some(w) = look(clear) {
+        std::thread::spawn(move || {
+            // macOS now and then sets a small window back onto the screen for a moment. Faint as it is nobody can see it, so
+            // it has five looks to be gone again; anything more solid ends the run at once.
+            let mut faintly = 0;
+            loop {
+            let seen = look(clear);
+            faintly = if seen.as_ref().is_some_and(|w| !clear && w.alpha <= FAINT + 0.001) { faintly + 1 } else { 0 };
+            if let Some(w) = seen.filter(|_| faintly == 0 || faintly > 5) {
                 eprintln!("[unseen] this test run can be seen, so it ends: {w:?}");
                 let own = std::process::id() as i32;
                 // SAFETY: a process that this program started, and this program itself.
@@ -138,6 +144,7 @@ pub mod guard {
                 }
             }
             std::thread::sleep(EVERY);
+            }
         });
     }
 

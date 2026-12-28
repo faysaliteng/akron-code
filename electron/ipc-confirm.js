@@ -349,7 +349,7 @@ const HOME_FILES = ['.zshrc', '.zshenv', '.zprofile', '.zlogin', '.zlogout', '.b
   '.aws/config', '.aws/credentials', '.kube/config', '.config/gh/hosts.yml', '.config/gh/config.yml'];
 const HOME_DIRS = ['.config/fish/conf.d', '.config/fish/functions', 'Library/LaunchAgents', 'Library/LaunchDaemons', '.config/systemd', '.config/autostart', '.claude/hooks', '.ssh'];
 const ABS_DIRS = ['/Library/LaunchAgents', '/Library/LaunchDaemons', '/etc/systemd', '/etc/cron.d', '/etc/profile.d'];
-const AKRON_FILES = ['settings.json', 'settings.local.json', 'features.json', 'orchestrator.json', 'hooks.json', 'project-trust.json', 'managed-settings.json', 'mcp.json', 'mcp-servers.json', '.mcp.json', 'claude_desktop_config.json'];
+const AKRON_FILES = ['settings.json', 'settings.local.json', 'features.json', 'orchestrator.json', 'hooks.json', 'project-trust.json', 'extra-folders.json', 'managed-settings.json', 'mcp.json', 'mcp-servers.json', '.mcp.json', 'claude_desktop_config.json'];
 const AKRON_DIRS = ['hooks', 'custom-tools'];
 
 /** '' when the write is fine, else the reason it is always refused from the app window. */

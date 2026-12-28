@@ -93,6 +93,10 @@ jobs:
           for s in node git python lsp; do again node scripts/vendor-$s.js; node scripts/vendor-$s.js --check; done
           again node scripts/speech-engine.js
           node scripts/speech-engine.js --check
+      - name: SwoopDive's own program (it sees the screen and moves the mouse; on Windows the app has it made)
+        if: runner.os != 'Windows'
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then bash scripts/build-computer-helper.sh; lipo build/computer-helper/akron-computer-helper -verify_arch arm64 x86_64; else bash scripts/build-computer-helper-linux.sh; fi
       - name: Page and protected licence files
         env:
           NODE_OPTIONS: --max-old-space-size=4096
@@ -105,6 +109,7 @@ jobs:
           for k in 1 2 3; do if node scripts/tauri/prep.js --release; then break; elif [ $k = 3 ]; then exit 1; fi; sleep 15; done
           node scripts/tauri/release.js build
       - name: Packages
+        id: packages
         env: # what Partner Center calls the app; it stands in every package of the Store (repository variables)
           AKRON_STORE_REQUIRE_IDENTITY: '1'
           AKRON_STORE_IDENTITY_NAME: ${{ vars.AKRON_STORE_IDENTITY_NAME }}
@@ -119,8 +124,17 @@ jobs:
           esac
           node scripts/tauri/release.js collect out
           ls -l out
+      # First of the tries: on Windows it takes the app away again at its end, so that the next one finds a clean computer.
+      - name: Over the version that people have today (scripts/tauri/over-old.js)
+        id: over_old
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          case "$RUNNER_OS" in macOS) new=$(ls out/AkronCode-*.zip) ;; # beside it lies a copy under the name that the oldest versions ask for
+            Windows) new=$(ls out/*-win-setup-*.exe) ;; *) new=$(ls out/*.AppImage) ;; esac
+          sh scripts/tauri/on-screen.sh node scripts/tauri/over-old.js "$new" 2>&1 | tee test-output/over-old.txt
       - name: macOS, copied from the disk image and started
-        if: runner.os == 'macOS'
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.packages.outcome == 'success' }}
         run: |
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" "$(ls out/*.dmg)"
           mkdir -p "$RUNNER_TEMP/installed" && ditto "$RUNNER_TEMP/image/Akron Code.app" "$RUNNER_TEMP/installed/Akron Code.app"
@@ -128,7 +142,7 @@ jobs:
           codesign --verify --deep --strict "$RUNNER_TEMP/installed/Akron Code.app"
           node scripts/tauri/self-check.js "$RUNNER_TEMP/installed/Akron Code.app/Contents/MacOS/Akron Code" --shot test-output/installed.png
       - name: Windows, installed and started
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.packages.outcome == 'success' }}
         shell: pwsh
         run: |
           $setup = Get-ChildItem out/*-win-setup-*.exe | Select-Object -First 1
@@ -149,7 +163,7 @@ jobs:
           }
           exit $LASTEXITCODE
       - name: Linux, all packages started
-        if: runner.os == 'Linux'
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.packages.outcome == 'success' }}
         run: |
           sudo apt-get install -yq "$PWD/$(ls out/deb/*.deb)"
           sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js /usr/bin/akron-code --shot test-output/installed.png

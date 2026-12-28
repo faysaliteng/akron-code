@@ -64,8 +64,11 @@ function install(electron, hello, platform = process.platform) {
     const l = first(o); if (Object.keys(l).length) look(this, l);
     const early = this._early || []; this._early = null; for (const go of early) go();
   };
+  // Every window has a queue of its own, so a child could come up before its parent and then lie under it (Linux).
+  const afterParent = (w) => { const p = mind(w).parent; if (p && !p._destroyed) { const q = p._q; w._enqueue(() => q); } };
   B._call = function call(m, x) {
     if (this._destroyed) return Promise.resolve(null);
+    if (/^(?:show|showInactive|focus|restore)$/.test(m)) afterParent(this);
     const p = this._created ? was._call.call(this, m, x) : new Promise((resolve, reject) => { (this._early = this._early || []).push(() => was._call.call(this, m, x).then(resolve, reject)); });
     if (/^(?:setBounds|setSize|setPosition|center)$/.test(m)) this._chosen = true;
     // macOS lets go of a child when it is hidden, and shows one at once that is hung on.
@@ -74,7 +77,7 @@ function install(electron, hello, platform = process.platform) {
   };
 
   B.setOpacity = function setOpacity(v) {
-    const n = Number(v); if (!Number.isFinite(n) || this._destroyed || !(mac || win32)) return; // Electron has none on Linux either
+    const n = Number(v); if (!Number.isFinite(n) || this._destroyed) return; // on Linux too, where Electron does nothing
     look(this, { opacity: (mind(this).opacity = Math.min(1, Math.max(0, n))) });
   };
   B.getOpacity = function getOpacity() { return mind(this).opacity; };
@@ -98,7 +101,7 @@ function install(electron, hello, platform = process.platform) {
   B.isMovable = function isMovable() { return mind(this).movable; };
   B.moveTop = function moveTop() { look(this, { raise: true }); };
   if (!mac) B.showInactive = function showInactive() { // there `show` would take the keyboard; what the window is afterwards comes with the call after it
-    this._state.visible = true; later(this, () => area.call('showInactive', { label: this._label })); this._call('state');
+    this._state.visible = true; afterParent(this); later(this, () => area.call('showInactive', { label: this._label })); this._call('state');
   };
 
   // ---- parent and children
@@ -162,14 +165,16 @@ function install(electron, hello, platform = process.platform) {
     if (what === 'Browser') { if (process.uptime() > 60) app.relaunch(); app.exit(1); }
   });
 
-  // ---- a page that does not answer (Chromium said so by itself; electron/renderer-recovery.js offers to load it again).
+  // ---- a page that does not answer (electron/renderer-recovery.js offers to load it again). Chromium said so by itself, and WebView2
+  // does, but only once somebody clicks or types into it.
   // Only the window somebody works in is asked: the system slows down the others.
-  if (!win32) {
+  {
     const WATCH_MS = 15000; const SILENT_MS = 30000;
     const timer = setInterval(() => {
       const w = electron.BrowserWindow.getFocusedWindow(); const wc = w && w.webContents;
       if (!w || w._destroyed || !w._created || w._preload !== 'main' || w._asked || wc.isLoading()) return;
-      const asked = Date.now(); const id = setInterval(() => {
+      let asked = Date.now(); const id = setInterval(() => {
+        if (w._questions) asked = Date.now(); // it waits for the person (../questions.js)
         const past = Date.now() - asked; if (past < SILENT_MS) return;
         clearInterval(id); if (past < SILENT_MS + 5000 && !w._destroyed) { w._silent = true; w.emit('unresponsive'); } else w._asked = false; // the computer slept
       }, 1000); if (id.unref) id.unref();
@@ -192,6 +197,8 @@ function install(electron, hello, platform = process.platform) {
   own0.clearStorageData = () => area.call('clear', { what: 'all' }).then(() => undefined);
 
   require('../links').install(electron, area, platform);
+  require('../questions').install(electron, area);
+  electron.ipcMain.on('akron-shell:close-window', (e) => { const w = electron.BrowserWindow.fromWebContents(e.sender); if (w) w.close(); }); // the page's own window.close()
   require('../menu-keys').install(electron, platform, require('../../channel'));
 
   // ---- Windows: the three buttons of a window without a title bar

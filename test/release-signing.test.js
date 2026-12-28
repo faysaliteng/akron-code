@@ -223,7 +223,7 @@ test('the disk image is packed with LZMA, which every Mac the app runs on can op
   const src = read('scripts', 'inject-mac-ext-folder.js');
   assert.match(src, /'-format', 'ULMO',/); // 386 MB for the 1.8.71 that has 803 MB as UDZO
   assert.ok(!/'UDZO'/.test(src));
-  assert.match(read('docs', 'SYSTEM-REQUIREMENTS.md'), /macOS 12 or later/); // ULMO needs 10.15
+  assert.match(read('docs', 'SYSTEM-REQUIREMENTS.md'), /macOS 13\.3 or later/); // ULMO needs 10.15
 });
 
 test('harden-fuses: Developer ID builds are left for electron-builder to sign; otherwise local identity or ad-hoc as before', () => {

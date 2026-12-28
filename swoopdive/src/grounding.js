@@ -47,6 +47,7 @@ function createSwoopDive({ native, now = Date.now, staleMs = 1500, journal = nul
       focusedWindowOnly: Boolean(opts.focusedWindowOnly),
     });
     const s = snap.buildSnapshot(raw, { maxElements: opts.maxElements || maxElements, now: now(), full: !!opts.full, covers });
+    Object.defineProperty(s, 'nodes', { value: (raw && raw.nodes) || [] }); // all that was read, for who needs a part that holds others (chess-board.js); it goes into no copy and to no AI
     // Where fields for a card stood a moment ago, and how long ago there were any: words read from the picture can be older than this look (screen-words.js).
     const t = now(); if (s.cardFrames) { cardsAt = t; cards.push(...s.cardFrames.map((f) => ({ f, t }))); } cards = cards.filter((c) => t - c.t < 3000); if (cardsAt) { s.cardsAgo = t - cardsAt; if (cards.length) s.cardsLately = cards.map((c) => c.f); }
     const prev = current;

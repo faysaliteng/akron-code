@@ -168,14 +168,14 @@ On Windows, get Akron Code from the [**Microsoft Store**](https://apps.microsoft
 
 #### System requirements
 
-Measured on a real Mac, not guessed: a working window with two agent CLIs used about 1.6 GB of memory and a third of one core, and the installed app is about 1.3 GB, plus 50 to 610 MB for each agent CLI the first time you use it (2.4 GB for all eight). Method and every reading are in [docs/SYSTEM-REQUIREMENTS.md](docs/SYSTEM-REQUIREMENTS.md).
+Measured on a real Mac, not guessed: the installed app takes 239 MB (Apple chip), and its open window about 430 MB of memory; with a chat of 2,000 messages and a project of 50,000 files open it was 1.3 GB. Each agent CLI adds roughly 150 to 250 MB while it works, and 50 to 610 MB on the disk the first time you use it (2.4 GB for all eight). Method and every reading are in [docs/SYSTEM-REQUIREMENTS.md](docs/SYSTEM-REQUIREMENTS.md).
 
 | | Minimum | Recommended |
 |---|---|---|
 | Memory | 8 GB | 16 GB or more |
 | Free disk | 6 GB to install, then 2 GB free | 10 GB or more |
 | Processor | 64-bit, 4 cores | 8 cores or more |
-| macOS | 12 Monterey or later, Apple silicon | latest |
+| macOS | macOS 13.3 Ventura or later, Apple chip or Intel | latest |
 | Windows | 10 or 11, x64 or ARM64 | 11 |
 | Linux | 64-bit glibc, x64 or ARM64 (Ubuntu 22.04+, Debian 12+, Fedora 38+) | current LTS |
 | Phone (Akron Remote) | Android 7.0 or iOS 15 | current |
@@ -184,11 +184,7 @@ If your computer is below a minimum, Akron says so once, a few seconds after it 
 
 ### 2. First launch
 
-- **macOS:** community builds are not notarized. After moving the app to Applications, run once:
-  ```bash
-  xattr -cr "/Applications/Akron Code.app"
-  ```
-  Akron Code does **not** ask for your login password on launch: builds without an Apple Team ID keep their secrets in Akron's own encrypted key file instead of the keychain (the keychain cannot remember an unsigned app across updates). Grant **Screen Recording** and **Accessibility** once in System Settings if you use SwoopDive.
+- **macOS:** nothing to do. From 1.9.0 on the app is signed with an Apple Developer ID and checked by Apple (notarized), so it opens like any other app. It does not ask for your login password: Akron keeps its secrets in its own encrypted key file. Grant **Screen Recording** and **Accessibility** once in System Settings if you use SwoopDive.
 - **Windows:** nothing to do. The Microsoft Store version is signed by Microsoft and updates through the Store.
 - **Linux:** `chmod +x AkronCode-*.AppImage && ./AkronCode-*.AppImage` (or extract the `.tar.gz` and run `akronbot`). No keyring prompt is needed.
   If the AppImage says `error loading libfuse.so.2` (Kali, Ubuntu 22.04+ ship without it), either install it (`sudo apt install libfuse2`, or `libfuse2t64` on Ubuntu 24.04), run it with `--appimage-extract-and-run`, or use the `.tar.gz`, which needs no FUSE.
@@ -283,7 +279,7 @@ Images (Gemini 2.5 Flash Image, Imagen 3, GPT-Image-1, Grok, Flux) and 720p / 10
 ```mermaid
 flowchart TB
   UI["Renderer: React 18, Monaco IDE, xterm.js, Media Studio, Mission Control"]
-  IPC["Electron preload and hardened main process (fuses, ASAR brand seal)"]
+  IPC["Rust shell (Tauri) and the back end in a process of its own (sealed files)"]
   Router["Task and model router (cli-runner.js, task-router.js, secretstore.js)"]
   CLIs["Official CLIs: Claude Code, Codex, Gemini, Grok, Kimi, Cursor (app data runtimes folder)"]
   APIs["Direct provider APIs (Anthropic, OpenAI-compatible, DeepSeek, Z.ai and more)"]
@@ -306,7 +302,7 @@ flowchart TB
 ```
 
 - **Runtimes** are bundled with each release and copied into the app's data folder before they run, so the signed app bundle is never modified. Updates are checked against the official vendor feeds, and the previous version is kept for one-click rollback.
-- **Subscription sign-in** spawns the official CLI as a child process and turns its JSON stream into the chat. API keys are encrypted at rest with Electron `safeStorage` (AES-256-GCM fallback).
+- **Subscription sign-in** spawns the official CLI as a child process and turns its JSON stream into the chat. API keys are encrypted at rest (AES-256-GCM, see [Security & privacy](#security--privacy)).
 
 ---
 
@@ -391,7 +387,7 @@ The compose file publishes the port on the host's loopback only: put a TLS rever
 - **Secrets:** API keys are encrypted at rest with AES-256-GCM in `~/.autobot/secrets.json` using a random per-install key (`~/.autobot/master.key`, mode `0600`). Builds signed with an Apple Developer ID can use the OS keychain instead (`AKRON_USE_SAFE_STORAGE=1`).
 - **Your plans:** Akron Code starts each maker's own official program, signed in by you with your own account. It does not use the sign-in that program has saved for calls of its own and does not pass it on; it opens it only to delete it when you sign out. SwoopDive does not run on a Google Antigravity plan, because [Google does not allow that use](https://antigravity.google/docs/faq). Each maker's rules apply and can change, so check them before you rely on a plan.
 - **Signed licenses:** akroncode.dev signs each license with Ed25519, bound to the device; the app verifies it with a built-in public key and enforces it in the main process.
-- **Hardened Electron:** packaged builds flip Electron Fuses (no `RunAsNode`, no Node CLI inspect, ASAR integrity, load-from-ASAR only) and verify the brand seal at boot.
+- **Sealed files:** `app.seal` in the packaged app lists every file of its back end with its checksum and is bound to the program; the app checks them when it starts and does not run changed ones.
 - **Your repository:** agents never commit, push or rewrite history unless you ask; Swarm auto-commit is opt-in.
 - **Honest errors:** when a provider rejects a request, you see its real error in the chat.
 

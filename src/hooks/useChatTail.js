@@ -1,4 +1,5 @@
 import { startTransition, useEffect, useRef, useState } from 'react';
+import { typing } from '../utils/typing.js';
 
 // Opening a chat with 400 messages drew all of them (31,000 elements) before its first picture. A chat opens at its end, so its
 // last messages are drawn at once and the earlier ones follow above them in small parts; the browser keeps the text in place.
@@ -18,7 +19,12 @@ export function useChatTail(convId, count, all = false) {
   useEffect(() => {
     if (from === 0) { whole.current = count > 0 ? convId : null; return undefined; }
     whole.current = null;
-    const t = setTimeout(() => startTransition(() => setTail({ id: convId, shown: shown + TAIL_STEP })), shown === TAIL_FIRST ? 90 : 20);
+    let t = null;
+    const more = () => {
+      if (typing()) { t = setTimeout(more, 250); return; } // the letters somebody writes come first
+      startTransition(() => setTail({ id: convId, shown: shown + TAIL_STEP }));
+    };
+    t = setTimeout(more, shown === TAIL_FIRST ? 90 : 20);
     return () => clearTimeout(t);
   }, [convId, shown, from === 0, count > 0]); // eslint-disable-line react-hooks/exhaustive-deps
   return from;

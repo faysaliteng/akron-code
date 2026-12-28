@@ -35,6 +35,8 @@ const inPage = (body) => `(async () => { ${HELP} const B = ${B}; ${body} })()`;
 const SCENES = {
   // A chat of 2,000 messages: click in the list until its last message is on the screen. First, and after another chat.
   longChat: inPage('await until(composer, "the chat page"); return open(B.long.title, B.long.last);'),
+  // Its beginning comes in above the last messages: when all are there, the chat still stands at its end (pixels away from it).
+  staysAtEnd: inPage('const c = [...document.querySelectorAll(".chat")].find((e) => e.clientHeight > 0); await until(() => c.querySelectorAll(".msg[data-msg-id]").length >= B.long.messages, "all messages of the long chat", 40000); await rest(1200); return Math.max(0, Math.round(c.scrollHeight - c.scrollTop - c.clientHeight));'),
   longChatAgain: inPage('await open(B.small.title, B.small.last); await rest(500); return open(B.long.title, B.long.last);'),
   // A letter in the message field, with that chat open above it.
   chatLetters: inPage('const e = composer(); e.focus(); const n = e.value.length; const ms = await letters((c) => write(e, c), (k) => e.value.length === n + k); e.select(); document.execCommand("delete"); return ms;'),
@@ -44,17 +46,17 @@ const SCENES = {
   project: inPage('const b = [...document.querySelectorAll("button,[role=tab]")].find((e) => (e.innerText || "").trim() === "IDE" && seen(e)); if (!b) throw new Error("no IDE button"); const t = performance.now(); click(b); return (await until(() => leaf(B.project.top) && leaf(B.project.open), "the folders of the project")) - t;'),
   findFile: inPage('const mac = /Mac/.test(navigator.platform); const t0 = performance.now(); const field = () => document.querySelector(".ide-quickopen-in"); (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "p", code: "KeyP", keyCode: 80, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true, composed: true })); await until(field, "the box for files", 10000); write(field(), B.project.deep.slice(0, 16)); const r = (await until(() => [...document.querySelectorAll(".ide-quickopen-row")].some((e) => e.textContent.includes(B.project.deep)), "the file deep inside")) - t0; field().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true, cancelable: true })); return r;'),
   openFile: inPage('await rest(500); const t = performance.now(); click(leaf(B.project.open)); return (await until(() => [...document.querySelectorAll(".monaco-editor .view-line")].some((e) => e.textContent.replace(/\\u00a0/g, " ").includes(B.project.text)), "the file in the editor")) - t;'),
-  // A letter in the editor.
-  editorLetters: inPage('await rest(1500); const e = document.querySelector(".monaco-editor textarea.inputarea, .monaco-editor .native-edit-context"); if (!e) throw new Error("no editor to type into"); e.focus(); const line = () => (document.querySelector(".monaco-editor .view-line") || { textContent: "" }).textContent.length; const n = line(); return letters((c) => write(e, c), (k) => line() === n + k);'),
+  // A letter in the editor. The letters are taken back at the end: a file with changes would hold back the reload that follows
+  // (the app asks first), and the measurement would wait for ever.
+  editorLetters: inPage('await rest(1500); const e = document.querySelector(".monaco-editor textarea.inputarea, .monaco-editor .native-edit-context"); if (!e) throw new Error("no editor to type into"); e.focus(); const line = () => (document.querySelector(".monaco-editor .view-line") || { textContent: "" }).textContent.length; const n = line(); const ms = await letters((c) => write(e, c), (k) => line() === n + k); const mac = /Mac/.test(navigator.platform); for (let i = 0; i < 90 && line() > n; i++) { e.dispatchEvent(new KeyboardEvent("keydown", { key: "z", code: "KeyZ", keyCode: 90, which: 90, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true })); await rest(25); } if (line() > n) throw new Error("the letters could not be taken back"); await rest(300); return ms;'),
 };
 
 /** All scenes in turn. A scene that fails says why; the others still run. */
-async function run(evaluate, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), limitMs = 90000 } = {}) {
-  const out = {};
+async function run(evaluate, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), limitMs = 60000, out = {}, failed = async () => {} } = {}) {
   for (const [name, script] of Object.entries(SCENES)) {
     let t = null;
     const late = new Promise((_, no) => { t = setTimeout(() => no(new Error(`no answer in ${limitMs} ms`)), limitMs); });
-    try { out[name] = { ms: await Promise.race([evaluate(script), late]) }; } catch (e) { out[name] = { error: String((e && e.message) || e).split('\n')[0] }; }
+    try { out[name] = { ms: await Promise.race([evaluate(script), late]) }; } catch (e) { out[name] = { error: String((e && e.message) || e).split('\n')[0] }; await Promise.race([failed(name).catch(() => {}), sleep(5000)]); }
     clearTimeout(t);
     await sleep(800);
   }

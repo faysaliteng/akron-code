@@ -17,14 +17,14 @@ Follow these steps in order the first time. Each step says what to press and wha
 
 ### System requirements
 
-We measured these on a Mac with Apple M4 on 5 December 2026. A working Akron window with two agents attached used about 1.6 GB of memory and about a third of one processor core, and the installed app takes about 1.3 GB, plus 50 to 610 MB for each agent CLI the first time you use it (2.4 GB for all eight). Every reading and how it was taken is in `docs/SYSTEM-REQUIREMENTS.md` in the source.
+We measured these on a Mac with Apple M4 on 28 December 2026. The installed app takes 239 MB (Apple chip) and its open window about 430 MB of memory; with a chat of 2,000 messages and a project of 50,000 files open it was 1.3 GB. Each agent CLI adds roughly 150 to 250 MB while it works, and 50 to 610 MB on the disk the first time you use it (2.4 GB for all eight). Every reading and how it was taken is in `docs/SYSTEM-REQUIREMENTS.md` in the source.
 
 | | Minimum | Recommended |
 |---|---|---|
 | Memory | 8 GB | 16 GB or more, for teams, the IDE and SwoopDive |
 | Free disk | 6 GB to install, then keep 2 GB free | 10 GB or more |
 | Processor | 64-bit, 4 cores | 8 cores or more |
-| macOS | macOS 12 or later on Apple silicon (M1 or later) | the latest macOS |
+| macOS | macOS 13.3 or later, Apple chip or Intel | the latest macOS |
 | Windows | Windows 10 or 11, x64 or ARM64 | Windows 11 |
 | Linux | 64-bit, x64 or ARM64: Ubuntu 22.04, Debian 12, Fedora 38 or later | a current long-term release |
 | Phone (Akron Remote) | Android 7.0 or iPhone with iOS 15 | a current Android or iOS |
@@ -767,10 +767,10 @@ Yes. A reply that changed files has a checkpoint: press **Rewind** on its "files
 ### Platforms, install and updates
 
 **Which computers does it run on?**
-macOS 12 or later on Apple silicon (Intel Macs are not supported yet), Windows 10 and 11 on x64 or ARM64, and 64-bit Linux on x64 or ARM64 (Ubuntu 22.04 or later, Debian 12 or later, Fedora 38 or later and similar). You need at least 8 GB of memory, 4 processor cores and 6 GB of free disk space; the full list is under [System requirements](#system-requirements).
+macOS 13.3 or later on Apple chips and Intel, Windows 10 and 11 on x64 or ARM64, and 64-bit Linux on x64 or ARM64 (Ubuntu 22.04 or later, Debian 12 or later, Fedora 38 or later and similar). You need at least 8 GB of memory, 4 processor cores and 6 GB of free disk space; the full list is under [System requirements](#system-requirements).
 
 **My computer warns me the first time I open Akron.**
-The macOS app is not notarized by Apple yet, so this is expected. If it will not open, run `xattr -cr "/Applications/Akron Code.app"` once in Terminal. On Windows there is no warning: Akron Code comes from the Microsoft Store and is signed by Microsoft. You can check any download against `SHA256SUMS.txt` from the download page.
+macOS asks once whether you want to open an app from the internet: press **Open**. From 1.9.0 on the app is signed with an Apple Developer ID and checked by Apple (notarized). Versions up to 1.8.70 were not; if one of those will not open, install the newest version instead. On Windows there is no warning: Akron Code comes from the Microsoft Store and is signed by Microsoft. You can check any download against `SHA256SUMS.txt` from the download page.
 
 **How do updates work?**
 Akron looks for a new version every 4 hours and tells you when there is one. Open Settings → Runtimes & Updates, press **Download & Verify** and then **Install**. Only a newer version signed by Akron Logic is installed, and your settings and chats stay. On Windows, the copy from the Microsoft Store is updated by the Store. The Linux .tar.gz is updated by hand ([Updates and security](#updates-and-security)).

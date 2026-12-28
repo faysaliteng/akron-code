@@ -216,6 +216,18 @@ function versionOf(file, run = spawnSync, now = Date.now) {
   try { const at = `${file}:${fs.statSync(file).mtimeMs}`; const had = versions.get(at); if (!had || (!had.says && now() - had.when > 60000)) { const cmd = /\.(?:cmd|bat)$/i.test(file); const r = run(cmd ? `"${file}"` : file, ['--version'], { ...(cmd ? { shell: true } : {}), encoding: 'utf8', timeout: 5000, windowsHide: true, env: { ...process.env, PATH: [path.dirname(file), process.env.PATH].filter(Boolean).join(path.delimiter) } }); versions.set(at, { says: r.status === 0 ? String(r.stdout || '') : '', when: now() }); } return versions.get(at).says; } catch (_) { return ''; }
 }
 
+/** The same for an app with a window: nothing stands still for it. '' until the program has said it; `news` is called then, and whoever needs the right one now waits for versionsKnown(). */
+const soon = new Map();
+function versionSoon(file, news = () => {}, start = spawn, now = Date.now) {
+  let at; try { at = `${file}:${fs.statSync(file).mtimeMs}`; } catch (_) { return ''; } const had = versions.get(at); if (had && (had.says || now() - had.when <= 60000)) return had.says; if (soon.has(at)) return '';
+  soon.set(at, new Promise((done) => {
+    let out = ''; let c = null; let late = null; const over = (says) => { if (!soon.has(at)) return; clearTimeout(late); soon.delete(at); versions.set(at, { says, when: now() }); done(); if (says) news(); }; const cmd = /\.(?:cmd|bat)$/i.test(file);
+    try { c = start(cmd ? `"${file}"` : file, ['--version'], { ...(cmd ? { shell: true } : {}), stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, env: { ...process.env, PATH: [path.dirname(file), process.env.PATH].filter(Boolean).join(path.delimiter) } }); } catch (_) { setImmediate(over, ''); return; }
+    late = setTimeout(() => { try { c.kill(); } catch (_) {} over(''); }, 10000); if (late.unref) late.unref(); c.stdout.on('data', (b) => { out += b; }); c.on('error', () => over('')); c.on('close', (code) => over(code === 0 ? out : ''));
+  })); return '';
+}
+const versionsKnown = () => Promise.all([...soon.values()]);
+
 /** Its models, as it lists them itself: `[{ id, name, own, sees }]`, `own` the one it takes when none is named. Nothing is asked of an AI. */
 async function agentModels({ kind, command, spawnFn = spawn, env = process.env, ms = 20000 }) {
   if (!NAMES[kind]) throw new Error(`There is no way to ${kind}.`); const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'swoopdive-'));
@@ -260,4 +272,4 @@ async function askAgent({ kind, command, model = '', text = 'Answer with the one
   } finally { clearTimeout(late); c.stdin.end(); c.kill(); fs.rm(cwd, { recursive: true, force: true }, () => {}); }
 }
 
-module.exports = { createCliLines, askAgent, findAgent, versionOf, agentModels, through, NAMES, codexConfig, serversOf, wordsFor };
+module.exports = { createCliLines, askAgent, findAgent, versionOf, versionSoon, versionsKnown, agentModels, through, NAMES, codexConfig, serversOf, wordsFor };
