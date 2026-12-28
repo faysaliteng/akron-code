@@ -17,7 +17,7 @@ The Rust version replaces the old one on a system when none of its features is o
 | Windows | c75427f | GitHub, Windows Server 2025 | over-old |
 | Windows | f6debc08 | GitHub, Windows Server 2025 x64, run 52224253303 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, self-update, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
 | Linux | 836cbcf | GitHub, Ubuntu 24.04 | over-old |
-| Linux | 8384db5 | GitHub's Ubuntu machine, run 52218816132 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, self-update, smoke, tour-atoms, tour-settings, tour, window-proof |
+| Linux | e32b7dff | GitHub, Ubuntu 24.04 x64, run 52228708471 | calls-proof, extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, self-update, smoke, tour-atoms, tour-settings, tour, window-proof |
 
 ## Summary
 
@@ -25,7 +25,7 @@ The Rust version replaces the old one on a system when none of its features is o
 |---|---|---|---|---|
 | Features | 50 | 50 / 0 / 0 / 0 | 50 / 0 / 0 / 0 | 50 / 0 / 0 / 0 |
 | Channels | 715 | 656 / 59 / 0 / 0 | 654 / 61 / 0 / 0 | 657 / 58 / 0 / 0 |
-| Electron calls and events in use | 199 | 153 / 46 / 0 / 0 | 149 / 50 / 0 / 0 | 141 / 58 / 0 / 0 |
+| Electron calls and events in use | 199 | 153 / 46 / 0 / 0 | 149 / 50 / 0 / 0 | 158 / 41 / 0 / 0 |
 
 | From the code alone | lines | macOS: works / worse / missing | Windows: works / worse / missing | Linux: works / worse / missing |
 |---|---|---|---|---|
@@ -116,9 +116,9 @@ Nothing.
 | `BrowserWindow.isFocusable` | works | open | open | ipc/ipc-swoopdive.js |  |
 | `BrowserWindow.maximize` | works | open | open | window-modes.js, windowstate.js |  |
 | `BrowserWindow.moveTop` | open | works | works | computer-hud.js |  |
-| `BrowserWindow.setEnabled` | open | open | open | bridge-approval.js, ipc/ipc-bugbot.js, ipc/ipc-features.js, ipc/ipc-windows-extensions.js +1 |  |
-| `BrowserWindow.setFullScreen` | open | open | open | window-modes.js |  |
-| `BrowserWindow.setShape` | open | open | open | swoopdive-underneath.js | SwoopDive, the hole in the window beneath: Windows written, not yet seen; macOS and Linux never ask for it (swoopdive-underneath.js) |
+| `BrowserWindow.setEnabled` | open | open | works | bridge-approval.js, ipc/ipc-bugbot.js, ipc/ipc-features.js, ipc/ipc-windows-extensions.js +1 |  |
+| `BrowserWindow.setFullScreen` | open | open | works | window-modes.js |  |
+| `BrowserWindow.setShape` | open | open | works | swoopdive-underneath.js | SwoopDive, the hole in the window beneath: Windows written, not yet seen; macOS and Linux never ask for it (swoopdive-underneath.js) |
 | `BrowserWindow.setTitleBarOverlay` | open | works | open | ipc/ipc-features.js, main.js | the window's own strip with its buttons |
 | `BrowserWindow.unmaximize` | works | open | open | window-modes.js |  |
 | `Clipboard.readImage` | open | open | open | native-clipboard.js |  |
@@ -126,35 +126,35 @@ Nothing.
 | `Clipboard.write` | open | open | open | swoopdive/src/own/hands.js |  |
 | `Clipboard.writeImage` | open | open | open | ctx-image-items.js, ipc/ipc-features-2.js, window-modes.js |  |
 | `Clipboard.writeText` | open | open | open | ctx-image-items.js, native-clipboard.js |  |
-| `CommandLine.getSwitchValue` | open | open | open | app-system.js | as above |
-| `CommandLine.removeSwitch` | open | open | open | debug-port-guard.js | as above |
-| `DesktopCapturer.getSources` | open | open | open | computer.js, computeruse.js, ipc/ipc-swoopdive.js | the screens; macOS asks for the permission with it and makes the picture with its own tool, Windows and Linux in the shell (none on Wayland, where the desktop keeps it). Single windows are not in the list: computer.js takes those with the system's tools |
-| `Dialog.showErrorBox` | open | open | open | main.js |  |
+| `CommandLine.getSwitchValue` | open | open | works | app-system.js | as above |
+| `CommandLine.removeSwitch` | open | open | works | debug-port-guard.js | as above |
+| `DesktopCapturer.getSources` | open | open | works | computer.js, computeruse.js, ipc/ipc-swoopdive.js | the screens; macOS asks for the permission with it and makes the picture with its own tool, Windows and Linux in the shell (none on Wayland, where the desktop keeps it). Single windows are not in the list: computer.js takes those with the system's tools |
+| `Dialog.showErrorBox` | open | open | works | main.js |  |
 | `Dialog.showMessageBox` | open | open | open | ipc/ipc-phone.js, ipc/ipc-windows-extensions.js, ipc-confirm.js, last-window-guard.js +3 |  |
 | `Dialog.showOpenDialog` | open | open | open | ipc/ipc-features-2.js, ipc/ipc-features.js, ipc/ipc-runtimes.js, keybindings.js |  |
 | `Dialog.showSaveDialog` | open | open | open | ipc/ipc-features-2.js, ipc/ipc-runtimes.js, ipc/ipc-windows-extensions.js |  |
 | `Dock.bounce` | open | open | open | ipc/ipc-phone.js, notifications.js |  |
 | `Dock.setBadge` | works | open | open | notifications.js |  |
 | `Menu.setApplicationMenu` | open | open | open | ipc/ipc-windows-extensions.js |  |
-| `NativeTheme#updated` | open | open | open | main.js |  |
+| `NativeTheme#updated` | open | open | works | main.js |  |
 | `PowerMonitor.getSystemIdleTime` | open | open | open | swoopdive-underneath.js | Linux: X11, GNOME and KDE; other Wayland desktops do not say it ("in use"), as with Electron |
-| `Protocol.handle` | open | open | open | main.js, window-security.js |  |
-| `Protocol.isProtocolHandled` | open | open | open | ipc/ipc-windows-extensions.js |  |
+| `Protocol.handle` | open | open | works | main.js, window-security.js |  |
+| `Protocol.isProtocolHandled` | open | open | works | ipc/ipc-windows-extensions.js |  |
 | `SafeStorage.decryptString` | works | works | open | secretstore.js, swoopdive-host.js | with the key above |
 | `SafeStorage.encryptString` | works | works | open | secretstore.js, swoopdive-host.js | with the key above |
 | `Screen.dipToScreenRect` | open | open | open | swoopdive-underneath.js |  |
 | `Screen.screenToDipPoint` | open | open | open | ipc/ipc-swoopdive.js |  |
-| `Shell.beep` | open | open | open | desktop-recorder.js |  |
+| `Shell.beep` | open | open | works | desktop-recorder.js |  |
 | `SystemPreferences.getMediaAccessStatus` | works | open | open | computeruse.js, ipc/ipc-self-heal.js |  |
 | `SystemPreferences.isTrustedAccessibilityClient` | works | open | open | computer.js, computeruse.js, ipc/ipc-self-heal.js, ipc/ipc-swoopdive.js |  |
 | `Tray#click` | open | open | open | main.js |  |
 | `WebContents#did-navigate-in-page` | works | works | open | computer-hud.js |  |
-| `WebContents#input-event` | open | open | open | ipc/ipc-windows-extensions.js |  |
-| `WebContents.closeDevTools` | open | open | open | browser.js |  |
-| `WebContents.copyImageAt` | open | open | open | ctx-image-items.js |  |
-| `WebContents.getOSProcessId` | open | open | open | perf-probe.js |  |
-| `WebContents.postMessage` | open | open | open | ide/codebase-index.js, ide/pty-worker.js, ide/pty.js, ipc/ipc-voice.js +4 |  |
-| `WebContents.toggleDevTools` | open | open | open | main.js |  |
+| `WebContents#input-event` | open | open | works | ipc/ipc-windows-extensions.js |  |
+| `WebContents.closeDevTools` | open | open | works | browser.js |  |
+| `WebContents.copyImageAt` | open | open | works | ctx-image-items.js |  |
+| `WebContents.getOSProcessId` | open | open | works | perf-probe.js |  |
+| `WebContents.postMessage` | open | open | works | ide/codebase-index.js, ide/pty-worker.js, ide/pty.js, ipc/ipc-voice.js +4 |  |
+| `WebContents.toggleDevTools` | open | open | works | main.js |  |
 | `WebRequest.onBeforeRequest` | open | open | open | verify-ui.js |  |
 | `WebRequest.onCompleted` | open | open | open | verify-ui.js |  |
 | `WebRequest.onErrorOccurred` | open | open | open | verify-ui.js |  |

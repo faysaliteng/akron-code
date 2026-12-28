@@ -55,11 +55,15 @@ function calls(electron, keys) {
   };
   const { app, session } = electron;
   const one = { App: app, IpcMain: electron.ipcMain, Shell: electron.shell, Dialog: electron.dialog, Clipboard: electron.clipboard, GlobalShortcut: electron.globalShortcut, NativeTheme: electron.nativeTheme, Screen: electron.screen, SystemPreferences: electron.systemPreferences, SafeStorage: electron.safeStorage, PowerMonitor: electron.powerMonitor, PowerSaveBlocker: electron.powerSaveBlocker, UtilityProcess: electron.utilityProcess, DesktopCapturer: electron.desktopCapturer, ContentTracing: electron.contentTracing, WebFrameMain: electron.webFrameMain, CrashReporter: electron.crashReporter };
-  for (const [c, o] of Object.entries(one)) { try { wrap(o, c); } catch (e) { note(`trouble ${c} ${e.message}`); } }
-  for (const [c, name] of [['BrowserWindow', 'BrowserWindow'], ['WebContents', 'webContents'], ['Menu', 'Menu'], ['Notification', 'Notification'], ['NativeImage', 'nativeImage'], ['Session', 'session'], ['Tray', 'Tray']]) { try { wrap(electron[name], c); if (electron[name].prototype) wrap(electron[name].prototype, c); } catch (e) { note(`trouble ${c} ${e.message}`); } }
-  try { wrap(electron.nativeImage.createEmpty(), 'NativeImage'); wrap(app.commandLine, 'CommandLine'); wrap(app.dock, 'Dock'); } catch (e) { note(`trouble ${e.message}`); }
+  // The shell's areas put their own functions in later (electron-shim/areas), over those that were wrapped first: so again when the app is ready and with each page.
+  const all = () => {
+    for (const [c, o] of Object.entries(one)) { try { wrap(o, c); } catch (e) { note(`trouble ${c} ${e.message}`); } }
+    for (const [c, name] of [['BrowserWindow', 'BrowserWindow'], ['WebContents', 'webContents'], ['Menu', 'Menu'], ['Notification', 'Notification'], ['NativeImage', 'nativeImage'], ['Session', 'session'], ['Tray', 'Tray']]) { try { wrap(electron[name], c); if (electron[name].prototype) wrap(electron[name].prototype, c); } catch (e) { note(`trouble ${c} ${e.message}`); } }
+    try { wrap(electron.nativeImage.createEmpty(), 'NativeImage'); wrap(app.commandLine, 'CommandLine'); wrap(app.dock, 'Dock'); } catch (e) { note(`trouble ${e.message}`); }
+  };
+  all(); app.whenReady().then(() => setTimeout(all, 0));
   // What only a window has. Its class is known once the first one is made.
-  app.on('web-contents-created', (_e, wc) => { try {
+  app.on('web-contents-created', (_e, wc) => { all(); try {
     if (wc.send && !wc.send.akronTold) { const { send } = wc; const told = function (channel, ...a) { note(`channel ${channel}`); return send.call(this, channel, ...a); }; told.akronTold = true; wc.send = told; }
     wrap(wc, 'WebContents'); if (wc._win) wrap(wc._win, 'BrowserWindow'); wrap(wc.debugger, 'Debugger'); wrap(wc.navigationHistory, 'NavigationHistory');
     const s = wc.session; if (s) { wrap(s, 'Session'); wrap(s.cookies, 'Cookies'); wrap(s.webRequest, 'WebRequest'); wrap(s.protocol, 'Protocol'); }
