@@ -25,7 +25,7 @@ check('IDE right Agent dock overrides --chat-side-pad: 12px and wraps Mission Co
   assert.ok(ideCss.includes('--chat-side-pad: 12px'));
   assert.ok(ideCss.includes('--chat-max-w: 100%'));
   assert.ok(ideCss.includes('.ide-dock-body .mc-panel.inline .mc-head'));
-  assert.ok(mainCss.includes('.main-split:has(.session-pane) .main-content'));
+  assert.ok(mainCss.includes('.main-split:has(> .session-pane) .main-content'));
 });
 
 check('ProjectsSidebar conversation menu renders icons, inline rename, archive, and danger delete', () => {

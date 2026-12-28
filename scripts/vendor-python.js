@@ -70,6 +70,22 @@ function get(url, redirects = 0) {
   });
 }
 
+// The compiled files (.pyc) are made here once and never looked at again. As pip makes them they hold the time of
+// their source, the packing gives every file another time (normalizeTimes in inject-mac-ext-folder.js), and Python
+// would then write all of them anew into the installed app, which breaks the seal of its signature on a Mac.
+function compileAll(python) {
+  const at = execFileSync(python, ['-I', '-c', 'import sysconfig; print(sysconfig.get_path("stdlib"))'], { encoding: 'utf8' }).trim();
+  // Exit 1 only says that some file cannot be compiled: lib2to3's tests and templates hold broken ones on purpose.
+  try { execFileSync(python, ['-I', '-m', 'compileall', '-q', '-f', '-j', '0', '--invalidation-mode', 'unchecked-hash', at], { stdio: ['ignore', 'ignore', 'ignore'] }); } catch (e) { if (e.status !== 1) throw e; }
+}
+
+function compileOnce(dir, t) {
+  const done = path.join(dir, 'COMPILED');
+  if (fs.existsSync(done)) return;
+  compileAll(pyIn(dir, t.platform));
+  fs.writeFileSync(done, 'unchecked-hash\n');
+}
+
 async function main() {
   const t = target();
   const native = `${process.platform}-${process.arch}` === `${t.platform}-${t.arch}`;
@@ -79,7 +95,7 @@ async function main() {
     console.log(`vendor/runtimes/python ready: ${stamp(t)}`);
     return;
   }
-  if (ready(t)) { console.log(`vendor/runtimes/python already ${stamp(t)}`); return; }
+  if (ready(t)) { if (native) compileOnce(DEST, t); console.log(`vendor/runtimes/python already ${stamp(t)}`); return; }
   const name = assetName(t);
   const base = `https://github.com/astral-sh/python-build-standalone/releases/download/${RELEASE}/`;
   console.log('Downloading ' + base + name);
@@ -108,6 +124,7 @@ async function main() {
     if (native) {
       execFileSync(pyIn(stage, t.platform), ['-I', '-m', 'pip', 'install', '--no-cache-dir', '--disable-pip-version-check', '--only-binary=:all:', '-r', REQS], { stdio: 'inherit' });
       execFileSync(pyIn(stage, t.platform), ['-I', '-c', CHECK_IMPORTS], { stdio: 'inherit' });
+      compileOnce(stage, t);
     } else {
       console.warn('vendor-python: cross-target build, packages not installed');
     }
@@ -122,4 +139,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((e) => { console.error('vendor-python: ' + (e && e.message || e)); process.exit(1); });
-module.exports = { RELEASE, PY, assetName, target, ready, DEST, pyIn, CHECK_IMPORTS };
+module.exports = { RELEASE, PY, assetName, target, ready, DEST, pyIn, CHECK_IMPORTS, compileAll };

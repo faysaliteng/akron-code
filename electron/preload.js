@@ -164,6 +164,7 @@ contextBridge.exposeInMainWorld('autobot', {
   // Bundled agent runtimes (Claude Code / Codex / Grok CLI). `runtimes` returns
   // non-secret status only: version, latest version, source, update availability.
   runtimes: () => ipcRenderer.invoke('autobot:runtimes'),
+  parts: (action) => ipcRenderer.invoke('autobot:parts', action || 'status'),
   runtimesCheck: () => ipcRenderer.invoke('autobot:runtimesCheck'),
   runtimeResolve: (id) => ipcRenderer.invoke('autobot:runtimeResolve', id),
   cliResumeId: (convId, agentId) => ipcRenderer.invoke('autobot:cliResumeId', convId, agentId), // item 63
@@ -340,6 +341,13 @@ contextBridge.exposeInMainWorld('autobot', {
   expandPath: (p) => ipcRenderer.invoke('autobot:expandPath', p),
   inferWorkspace: (paths) => ipcRenderer.invoke('autobot:inferWorkspace', paths),
   pickFolder: () => ipcRenderer.invoke('autobot:pickFolder'),
+  extraFolders: (cwd) => ipcRenderer.invoke('autobot:extraFolders', cwd),
+  extraFolderAdd: (cwd) => ipcRenderer.invoke('autobot:extraFolderAdd', cwd),
+  extraFolderRemove: (cwd, dir) => ipcRenderer.invoke('autobot:extraFolderRemove', cwd, dir),
+  bgList: (convId) => ipcRenderer.invoke('autobot:bgList', convId),
+  bgStop: (convId, id) => ipcRenderer.invoke('autobot:bgStop', convId, id),
+  bgStopAll: (convId) => ipcRenderer.invoke('autobot:bgStopAll', convId),
+  phoneApprove: (on) => ipcRenderer.invoke('autobot:phoneApprove', on),
   pickFiles: () => ipcRenderer.invoke('autobot:pickFiles'),
   extractAttachment: (payload) => ipcRenderer.invoke('autobot:extractAttachment', payload),
   // Electron 32+ removed File.path: the real path of a dropped File comes from webUtils, and only here in the preload.
@@ -610,6 +618,7 @@ contextBridge.exposeInMainWorld('autobot', {
   ideAgentSnapshot: (snap) => ipcRenderer.invoke('ide:agentSnapshot', snap),
   ideAgentSnapshotClear: () => ipcRenderer.invoke('ide:agentSnapshotClear'),
   idePtyWrite: (payload) => ipcRenderer.invoke('ide:ptyWrite', payload),
+  idePtyAck: (payload) => ipcRenderer.invoke('ide:ptyAck', payload), // so many characters of a terminal's output are drawn
   idePtyResize: (payload) => ipcRenderer.invoke('ide:ptyResize', payload),
   idePtyKill: (payload) => ipcRenderer.invoke('ide:ptyKill', payload),
   // Persistent terminals: reattach after a restart, name/colour kept with the shell, detach instead of end, the setting.

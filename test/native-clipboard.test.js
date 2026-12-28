@@ -10,8 +10,10 @@ const { createNativeClipboard } = require('../electron/native-clipboard');
 const root = path.resolve(__dirname, '..');
 
 describe('Native OS Clipboard & Universal Copy/Paste Contracts', () => {
-  it('supports multi-paragraph UTF-8 roundtrip via native macOS pbcopy/pbpaste', () => {
-    if (process.platform !== 'darwin') return;
+  // This one writes to the clipboard of the computer it runs on. On 26 Dec 2026 a test did that on a computer somebody was
+  // working at, and what he had copied was lost: so only on GitHub's machines.
+  const itsOwn = process.platform === 'darwin' && process.env.GITHUB_ACTIONS === 'true';
+  it('supports multi-paragraph UTF-8 roundtrip via native macOS pbcopy/pbpaste', { skip: itsOwn ? false : 'writes to the real clipboard: only on GitHub\'s Mac' }, () => {
     const sample = [
       'Line 1: Both files still pass a syntax check.',
       '',
@@ -39,6 +41,21 @@ describe('Native OS Clipboard & Universal Copy/Paste Contracts', () => {
         env: { ...process.env, LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' },
       });
     }
+  });
+
+  it('the same kind of text on a macOS pasteboard of its own, through the Rust library', (t) => {
+    if (process.platform !== 'darwin') { t.skip('macOS only'); return; }
+    const own = require('../electron/native/clipboard').open({ board: `akron-test-clip-${process.pid}` });
+    if (!own) { t.skip('no Rust library with a clipboard here'); return; } // nothing falls back to the real one
+    const sample = 'Line 1: both files.\n\nLine 2: why images don\'t show 🚀\nLine 3: `x("Akron Code");` — last line intact!';
+    try { own.write({ text: sample }); assert.equal(own.text(), sample); } finally { own.release(); }
+  });
+
+  it('no other test and no script starts a clipboard tool of the system', () => {
+    const starts = /(spawn|exec)\w*\([^)\n]*(pbcopy|pbpaste|wl-copy|wl-paste|xsel|Set-Clipboard|clip\.exe)|(^|[|;&\s])(pbcopy|pbpaste)(\s|$)/m;
+    const files = (dir) => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => (e.name === 'node_modules' ? [] : e.isDirectory() ? files(path.join(dir, e.name)) : /\.(c?js|mjs|sh|swift)$/.test(e.name) ? [path.join(dir, e.name)] : []));
+    const found = [...files('test'), ...files('scripts')].filter((f) => f !== path.join('test', 'native-clipboard.test.js') && starts.test(fs.readFileSync(path.join(root, f), 'utf8')));
+    assert.deepEqual(found, []);
   });
 
   it('electron/main.js and preload.js wire verified native clipboard + clipboardReadImage without racing keydown listeners', () => {

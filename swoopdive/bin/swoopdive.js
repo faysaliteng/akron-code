@@ -98,7 +98,9 @@ async function takeFiles(sees) {
   const r = await dd.files.gather(paths); if (r.why.length) { console.error(r.why.join('\n')); process.exit(2); } given = r.files; if (sees) for (const f of given) f.pictures = await dd.files.picturesOf(f); console.error(dd.files.shown(given, { sees })); return { text: dd.files.told(given, { sees }), own: true, pictures: sees ? dd.files.pictured(given) : [] };
 }
 /** One job by a driver (Claude Code, or any AI service), told step by step on stderr, its answer on stdout. */
+let leaves = false; // it ends the program itself, a moment later
 async function drive(driver, tools, sees = true) {
+  leaves = true;
   const files = await takeFiles(sees);
   const app = String(flag('app', '') || ''); const t0 = Date.now(); const s = (ms) => (ms / 1000).toFixed(1);
   process.on('SIGINT', () => { driver.stop(); setTimeout(() => process.exit(130), 1500); });
@@ -146,7 +148,7 @@ async function main() {
     await drive(dd.createCliLines({ kind: wanted, command, humanChecks: CAPTCHA, tools: () => tools, sees: !flag('blind', false), ...(model && model !== true ? { model: String(model) } : {}), ...(effort && effort !== true ? { effort: String(effort) } : {}), maxMs: Number(flag('max-ms', 900000)) }), tools, !flag('blind', false)); return;
   }
   if (cmd === 'run' && (wanted === 'claude' || (!wanted && !process.env.OPENAI_API_KEY && !process.env.GEMINI_API_KEY))) {
-    const model = flag('model', ''); const effort = flag('effort', ''); const tools = flag('calls', false) ? null : require('../src/mcp').createSwoopDiveTools({ createAgent: withFiles, agentOptions: SHOWN, inWords: true, humanChecks: CAPTCHA, marks: marks(), ...(process.argv.includes('--ask') ? { approvals: 'ask' } : {}) }); const claude = dd.createClaudeDriver({ humanChecks: CAPTCHA, entry: { command: process.execPath, args: [__filename, 'mcp', ...(CAPTCHA ? ['--allow-captcha'] : [])] }, ...(tools ? { tools: () => tools, hands: 'lines' } : {}), ...(model ? { model: String(model) } : {}), ...(effort ? { effort: String(effort) } : {}), maxMs: Number(flag('max-ms', 900000)) });
+    const model = flag('model', ''); const effort = flag('effort', ''); const tools = flag('calls', false) ? null : require('../src/mcp').createSwoopDiveTools({ createAgent: withFiles, agentOptions: SHOWN, inWords: true, humanChecks: CAPTCHA, marks: marks(), ...(process.argv.includes('--ask') ? { approvals: 'ask' } : {}) }); const claude = dd.createClaudeDriver({ humanChecks: CAPTCHA, entry: { command: process.execPath, args: [__filename, 'mcp', ...(CAPTCHA ? ['--allow-captcha'] : []), ...['--ask', '--show-password-managers', '--leave-system-questions'].filter((f) => process.argv.includes(f))] }, ...(tools ? { tools: () => tools, hands: 'lines' } : {}), ...(model ? { model: String(model) } : {}), ...(effort ? { effort: String(effort) } : {}), maxMs: Number(flag('max-ms', 900000)) });
     if (claude.installed() || wanted === 'claude') {
       if (!positional[0]) { console.error('run needs a task in quotes'); process.exit(2); }
       await drive(claude, tools); return;
@@ -184,4 +186,5 @@ async function main() {
     console.error(`unknown command "${cmd}"`); process.exitCode = 2;
   } finally { await agent.close(); }
 }
-main().catch((e) => { console.error(e && e.message || e); process.exit(1); });
+// Node ends by itself when nothing is left to do; the engine of the app, which runs this file too, has to be told.
+main().then(() => { if (process.versions.swoopdive && cmd !== 'mcp' && !leaves) process.exit(process.exitCode || 0); }).catch((e) => { console.error(e && e.message || e); process.exit(1); });

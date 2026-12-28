@@ -106,12 +106,14 @@ function bundledRuntimeDir() {
   const candidates = [];
   try { if (process.resourcesPath) candidates.push(path.join(process.resourcesPath, 'runtimes')); } catch (_) {}
   // Dev runs: everything lives in the repo, not inside an .app bundle.
-  candidates.push(path.join(__dirname, '..', '..', 'vendor', 'runtimes'));
+  candidates.push(path.join(require('../paths').sourceVendor(), 'runtimes'));
   for (const dir of candidates) {
     try { if (fs.existsSync(dir)) return dir; } catch (_) {}
   }
   return '';
 }
+
+require('../parts').events.on('part', (ev) => broadcast(ev)); // "Python: fetching 12 of 53 MB" in the status bar
 
 function getRuntimes() {
   if (!runtimesHandle) {
@@ -207,7 +209,7 @@ async function startRuntimes() {
     const rt = getRuntimes();
     await rt.hydrateBundled().catch(() => {});
     // Old AI-tool versions: retried every startup, after the window has settled.
-    { const t = setTimeout(() => { rt.pruneAll().catch(() => {}); }, 90000); if (t && typeof t.unref === 'function') t.unref(); }
+    { const t = setTimeout(() => { rt.pruneAll().catch(() => {}); require('../parts').tidy().catch(() => {}); require('../own-packages').keep().then(() => require('../own-before').carry()).then(() => require('../parts').needOwn()).then(() => require('../own-before').tellOnce(ofBefore(), broadcast)).catch(() => {}); }, 90000); if (t && typeof t.unref === 'function') t.unref(); }
     const prefix = await runtimePathPrefix();
     await syncClientVersions();
     if (prefix) {
@@ -281,7 +283,7 @@ async function startRuntimes() {
           .then(async (done) => {
             if (process.env.AKRON_NO_DIALOG === '1') return;
             const lspRes = depManager && typeof depManager.checkAndUpdateInstalledLsps === 'function'
-              ? await depManager.checkAndUpdateInstalledLsps({ apply: true }).catch(() => null)
+              ? await depManager.checkAndUpdateInstalledLsps({ apply: true, unattended: true }).catch(() => null)
               : null;
             // Unattended: plugins are only CHECKED (an update can bring new agents, commands and skills); the user
             // applies them from Settings or the status bar, unless they set that plugin to auto-apply (hunt 42).
@@ -395,6 +397,17 @@ ipcMain.handle('autobot:cliAdoptSession', async (_event, convId, agentId, sessio
     }
     return { ok: true, adopted };
   } catch (e) { return { ok: false, error: oneLine(e) }; }
+});
+
+/** Packages somebody had added to the Python or Node of the Electron version (own-before.js); its page storage shows that it was here. */
+const ofBefore = () => { const before = require('../own-before'); let old = false; try { old = fs.existsSync(path.join(app.getPath('userData'), 'Local Storage', 'leveldb', 'CURRENT')); } catch (_) {} return before.offer({ old }); };
+ipcMain.handle('autobot:parts', async (_e, action) => {
+  const store = require('../parts-store'); const before = require('../own-before');
+  if (action === 'get') return store.getAll();
+  if (action === 'empty') return store.empty();
+  if (action === 'again') return before.again();
+  if (action === 'forget') return before.forget();
+  return { ...(await store.status()), before: ofBefore(), installing: before.installing() };
 });
 
 ipcMain.handle('autobot:runtimesCheck', async () => {
@@ -536,7 +549,7 @@ ipcMain.handle('autobot:freellmImportKeys', async (event, input) => {
   try {
     const localRt = require('../local-runtime');
     let payload = input;
-    if (!payload && process.versions && process.versions.electron) {
+    if (!payload && require('../app-host').inAppMain()) {
       const { dialog } = require('electron');
       const res = await dialog.showOpenDialog({
         title: 'Import freellmapi-keys.json',
@@ -558,7 +571,7 @@ ipcMain.handle('autobot:freellmExportKeys', async () => {
   try {
     const localRt = require('../local-runtime');
     const exp = localRt.exportFreeLLMKeys();
-    if (process.versions && process.versions.electron) {
+    if (require('../app-host').inAppMain()) {
       const { dialog } = require('electron');
       const res = await dialog.showSaveDialog({
         title: 'Export freellmapi-keys.json',
@@ -579,7 +592,7 @@ ipcMain.handle('autobot:freellmExportKeys', async () => {
 ipcMain.handle('autobot:freellmLaunchDesktop', () => {
   try {
     const localRt = require('../local-runtime');
-    const { shell } = (process.versions && process.versions.electron) ? require('electron') : { shell: null };
+    const { shell } = require('../app-host').inAppMain() ? require('electron') : { shell: null };
     return localRt.launchOrInstallFreeLLMAPI({
       shellOpenExternal: shell ? (u) => shell.openExternal(u) : null,
       shellOpenPath: shell ? (p) => shell.openPath(p) : null,

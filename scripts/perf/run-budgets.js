@@ -2,7 +2,7 @@
 'use strict';
 // `npm run perf:budgets` (roadmap Phase 2, docs/PERF-BUDGETS.md). Measures, against the budgets in
 // perf-budgets.json for this platform:
-//   cold start    the app (Electron from node_modules, this repository's dist/) started `runs` times,
+//   cold start    the finished app named with --app (the Rust version, docs/RUST-PORT.md) started `runs` times,
 //                 each in a fresh throwaway HOME / AUTOBOT_HOME / profile: spawn -> first window
 //                 ready-to-show, and spawn -> the renderer's first meaningful paint;
 //   first token   Akron's agent loop with the mock model (headless, scripts/perf/first-token.js), and
@@ -12,8 +12,8 @@
 //   installer     the biggest installer of this version in --installers <dir> (default release/).
 // Writes a JSON report (--out, default perf-report/perf-report.json) and exits 1 when a budget fails.
 //   node scripts/perf/run-budgets.js [--only cold,first-token,installer] [--runs n] [--installers dir]
-//                                    [--out file] [--no-fail]
-// Needs `npm run build` first (dist/index.html). Never run by npm test. On Linux without a display,
+//                                    [--app program] [--out file] [--no-fail]
+// Its window comes to the front: not on a computer somebody works at. Never run by npm test. On Linux without a display,
 // run it under xvfb-run.
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -34,6 +34,7 @@ function parseArgs(argv) {
     runs: opt('--runs') ? Number(opt('--runs')) : null,
     installers: opt('--installers') ? path.resolve(opt('--installers')) : path.join(ROOT, 'release'),
     out: path.resolve(opt('--out') || path.join(ROOT, 'perf-report', 'perf-report.json')),
+    app: opt('--app') ? path.resolve(opt('--app')) : '',
     noFail: argv.includes('--no-fail'),
   };
 }
@@ -48,10 +49,9 @@ function probeEnv(root) {
   return { ...env, AKRON_PERF_SEALED: '1', AKRON_NO_DIALOG: '1' };
 }
 
-function electronBinary() {
-  const p = require('electron'); // from plain Node this is the path of the Electron executable
-  if (typeof p !== 'string' || !fs.existsSync(p)) throw new Error('Electron is not installed (npm ci)');
-  return p;
+function appProgram(app) {
+  if (!app || !fs.existsSync(app)) throw new Error(`${app ? `${app} is not there` : 'No app to start'}: name the program of a finished build with --app, or leave the starts out with --only first-token,installer`);
+  return app;
 }
 
 function runChild(cmd, args, { env, timeoutMs }) {
@@ -66,9 +66,8 @@ function runChild(cmd, args, { env, timeoutMs }) {
   });
 }
 
-async function appRuns(resolved, runs, log) {
-  if (!fs.existsSync(path.join(ROOT, 'dist', 'index.html'))) throw new Error('dist/index.html is missing: run `npm run build` first');
-  const bin = electronBinary();
+async function appRuns(app, resolved, runs, log) {
+  const bin = appProgram(app);
   const mock = createStreamMock({ prompt: 'hash map', ...resolved.mock });
   await new Promise((r) => mock.listen(0, '127.0.0.1', r));
   const mockUrl = `http://127.0.0.1:${mock.address().port}/v1`;
@@ -87,7 +86,7 @@ async function appRuns(resolved, runs, log) {
         AKRON_PERF_TIMEOUT_MS: String(resolved.timeoutMs),
       };
       const spawnedAt = Date.now();
-      const r = await runChild(bin, [ROOT, ...resolved.launchArgs], { env, timeoutMs: resolved.timeoutMs + 15000 });
+      const r = await runChild(bin, [], { env, timeoutMs: resolved.timeoutMs + 15000 });
       const probe = B.parseProbeOutput(r.stdout);
       if (process.env.AKRON_PERF_KEEP === '1') log(`  kept ${root}`); else { try { fs.rmSync(root, { recursive: true, force: true }); } catch (_) {} }
       if (!probe || probe.error) {
@@ -140,8 +139,8 @@ async function main() {
 
   if (want('cold')) {
     const runs = Math.max(1, args.runs || resolved.runs);
-    log(`[perf] app: ${runs} cold start(s) with a mock turn (Electron ${require('electron/package.json').version})`);
-    const runResults = await appRuns(resolved, runs, log);
+    log(`[perf] app: ${runs} cold start(s) with a mock turn (${path.basename(args.app)})`);
+    const runResults = await appRuns(args.app, resolved, runs, log);
     report.appRuns = runResults;
     const ok = runResults.filter((r) => r.metrics);
     Object.assign(metrics, B.combineRuns(ok.map((r) => r.metrics)));

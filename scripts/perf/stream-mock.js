@@ -107,6 +107,7 @@ function createStreamMock(opts = {}) {
       send({ choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] });
       for (const part of splitChunks(text, isLong ? cfg.chunks : 1)) {
         if (res.destroyed) return;
+        if (isLong && !stats.firstSentAt) stats.firstSentAt = Date.now(); // for the wait until the first word is on the screen
         send({ choices: [{ index: 0, delta: { content: part }, finish_reason: null }] });
         if (isLong && cfg.chunkDelayMs > 0) await new Promise((r) => setTimeout(r, cfg.chunkDelayMs));
       }

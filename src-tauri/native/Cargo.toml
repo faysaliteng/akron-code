@@ -1,0 +1,78 @@
+# The parts of Akron Code's back end that are written in Rust (docs/RUST-PORT.md, "Functions in Rust").
+# One library: Node loads it as an addon (feature "node"), and the shell can link it without that feature.
+[package]
+name = "akron-native"
+version = "0.0.0" # the app's version is package.json's
+description = "Akron Code: back-end areas in Rust"
+authors = ["AkronLogic"]
+license-file = "../../LICENSE.md"
+edition = "2021"
+rust-version = "1.91"
+publish = false
+
+[lib]
+name = "akron_native"
+crate-type = ["cdylib", "rlib"]
+
+# One feature per area, so that a helper builds only his own: --no-default-features --features node,pty
+[features]
+default = ["node", "pty", "files", "db", "secrets", "os", "clipboard", "instance", "takeover"]
+node = ["dep:napi", "dep:napi-derive"]
+pty = ["dep:portable-pty", "dep:libc"]
+files = ["dep:notify", "dep:ignore", "dep:grep-searcher", "dep:grep-regex", "dep:grep-matcher", "dep:grep-printer"]
+db = ["dep:rusqlite"]
+secrets = ["dep:base64", "dep:aes", "dep:cbc", "dep:aes-gcm", "dep:pbkdf2", "dep:sha1", "dep:getrandom", "dep:zeroize", "dep:security-framework", "dep:core-foundation", "dep:windows-sys"]
+os = ["dep:windows-sys", "dep:x11rb"]
+clipboard = ["dep:windows-sys", "dep:objc2", "dep:objc2-foundation", "dep:libc"]
+instance = ["dep:windows-sys"]
+takeover = ["dep:rusty-leveldb", "dep:rusqlite", "secrets"]
+
+[build-dependencies]
+napi-build = "=2.8.0"
+
+[dependencies]
+serde_json = "=1.0.157"
+napi = { version = "=3.18.0", default-features = false, features = ["napi8", "dyn-symbols"], optional = true }
+napi-derive = { version = "=3.9.0", default-features = false, optional = true }
+portable-pty = { version = "=0.9.0", optional = true }
+notify = { version = "=9.0.1", optional = true }
+ignore = { version = "=0.4.35", optional = true }
+grep-searcher = { version = "=0.1.16", optional = true }
+grep-regex = { version = "=0.1.14", optional = true }
+grep-matcher = { version = "=0.1.8", optional = true }
+grep-printer = { version = "=0.3.1", default-features = false, optional = true }
+rusty-leveldb = { version = "=4.0.2", optional = true } # MIT; reads Chromium's LevelDB
+# Sealing as Chromium does it (src/seal); all MIT or Apache-2.0
+base64 = { version = "=0.23.1", optional = true }
+aes = { version = "=0.9.4", optional = true }
+cbc = { version = "=0.2.1", features = ["alloc"], optional = true }
+aes-gcm = { version = "=0.11.1", optional = true }
+pbkdf2 = { version = "=0.13.0", optional = true }
+sha1 = { version = "=0.11.0", optional = true }
+getrandom = { version = "=0.4.4", optional = true }
+zeroize = { version = "=1.9.2", optional = true }
+rusqlite = { version = "=0.44.0", features = ["bundled"], optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = { version = "=3.7.0", optional = true }
+core-foundation = { version = "=0.10.1", optional = true }
+objc2 = { version = "=0.6.5", optional = true } # clipboard: AppKit's pasteboard; the versions are the shell's
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSEnumerator", "NSString"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "=0.13.2", default-features = false, features = ["screensaver"], optional = true } # os: idle time; speaks to the X server itself, no library
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "=0.2.192", optional = true } # pty: poll, waitid, the process list; clipboard: dlopen
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"], optional = true }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "unwind" # a fault in one area is an error for its caller, never the end of the back end (call.rs)
+strip = false # scripts/tauri/native.js does it: on macOS 27 the loader refused a library that rustc had stripped
+
+[workspace]

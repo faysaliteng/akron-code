@@ -11,6 +11,8 @@
 //   turn      a chat sent through the real UI ('akron:start-chat') to the mock model at
 //             AKRON_PERF_MOCK_URL: send -> first streamed token (ms), and requestAnimationFrame
 //             deltas sampled while the reply streams.
+//             with firstTokenAt and firstWordAt (epoch ms): the first piece in the page, and on the screen.
+//   scenes    with AKRON_PERF_SCENES=1 the waits of a person with a lot of data (perf-scenes.js), before the turn.
 //   gpu       whether the window has GPU compositing (frame budgets are warn-only without it).
 // Judging the numbers is scripts/perf/budgets.js's job, not this file's.
 const fs = require('fs');
@@ -125,6 +127,15 @@ const PAINT_SCRIPT = `(() => {
   return { fmp: m ? performance.timeOrigin + m.startTime : 0, fcp: f ? performance.timeOrigin + f.startTime : 0 };
 })()`;
 
+/** Where the page's own time goes until then (epoch times), and how much it had to load. */
+const PAGE_SCRIPT = `(() => {
+  const at = (t) => (t ? Math.round(performance.timeOrigin + t) : null);
+  const n = performance.getEntriesByType('navigation')[0] || {}; const res = performance.getEntriesByType('resource');
+  const paint = performance.getEntriesByName(${JSON.stringify(FIRST_PAINT_MARK)})[0]; const until = paint ? paint.startTime : Infinity;
+  const own = res.filter((r) => /\\.(js|css|woff2?)([?#]|$)/.test(r.name) && r.startTime < until); const calls = res.filter((r) => /^(ipc:|http:..ipc\\.localhost)/.test(r.name) && r.startTime < until);
+  return { from: at(0.001), html: at(n.responseEnd), scriptsLoaded: own.length ? at(Math.max(...own.map((r) => r.responseEnd))) : null, read: at(n.domInteractive), run: at(n.domContentLoadedEventEnd), files: own.length, calls: calls.length };
+})()`;
+
 async function waitForPaint(wc, timeoutMs) {
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {
@@ -138,18 +149,20 @@ async function waitForPaint(wc, timeoutMs) {
 /** Renderer script for the turn: send through the UI, time the first token, sample frames while it streams. */
 function turnScript({ prompt, frameSampleMs, timeoutMs }) {
   return `new Promise((resolve) => {
-  const deltas = []; let last = 0; let firstAt = 0; let doneAt = 0; let tokens = 0; let error = ''; let finished = false; let sampleEnd = 0;
+  const deltas = []; let last = 0; let firstAt = 0; let doneAt = 0; let tokens = 0; let error = ''; let finished = false; let sampleEnd = 0; let wordAt = 0;
+  const epoch = (t) => (t ? performance.timeOrigin + t : null);
+  const word = () => { const m = [...document.querySelectorAll('.msg.assistant')].pop(); if (m && m.textContent.includes('A hash')) { const c = new MessageChannel(); c.port1.onmessage = () => { wordAt = performance.now(); }; c.port2.postMessage(0); } else if (!finished) requestAnimationFrame(word); };
   const t0 = performance.now();
   let off = () => {};
   const finish = () => { if (finished) return; finished = true; try { off(); } catch (_) {}
-    resolve({ firstTokenMs: firstAt ? firstAt - t0 : null, streamMs: firstAt && doneAt ? doneAt - firstAt : null, tokens, frameDeltas: deltas.map((d) => Math.round(d * 100) / 100), rendered: String(document.body.innerText || '').includes('Separate chaining'), error }); };
+    resolve({ firstTokenMs: firstAt ? firstAt - t0 : null, streamMs: firstAt && doneAt ? doneAt - firstAt : null, tokens, firstTokenAt: epoch(firstAt), firstWordAt: epoch(wordAt), frameDeltas: deltas.map((d) => Math.round(d * 100) / 100), rendered: String(document.body.innerText || '').includes('Separate chaining'), error }); };
   const tick = (ts) => { if (last) deltas.push(ts - last); last = ts;
     if (ts < sampleEnd && !doneAt) requestAnimationFrame(tick); else if (doneAt) finish(); };
   off = window.autobot.onEvent((e) => {
     if (!e) return;
     if ((e.type === 'delta' && e.text) || (e.type === 'text' && e.delta)) {
       tokens += 1;
-      if (!firstAt) { firstAt = performance.now(); sampleEnd = firstAt + ${Number(frameSampleMs)}; requestAnimationFrame(tick); }
+      if (!firstAt) { firstAt = performance.now(); sampleEnd = firstAt + ${Number(frameSampleMs)}; requestAnimationFrame(tick); requestAnimationFrame(word); }
     }
     if (e.type === 'error' && e.fatal) { error = String(e.message || 'error'); doneAt = performance.now(); finish(); }
     if (e.type === 'done') { doneAt = performance.now(); if (!firstAt || performance.now() >= sampleEnd) finish(); }
@@ -175,12 +188,18 @@ async function measure(app, win, times, cfg) {
   const paint = await waitForPaint(wc, 30000);
   times.firstPaintAt = paint.fmp ? Math.round(paint.fmp) : null;
   times.firstContentfulPaintAt = paint.fcp ? Math.round(paint.fcp) : null;
+  times.page = await wc.executeJavaScript(PAGE_SCRIPT).catch(() => null);
   await sleep(cfg.settleMs);
   const memory = { afterStart: memorySnapshot(app, win) };
   memory.afterStartDetail = await memoryDetail(win);
   if (process.env.AKRON_PERF_MEMDUMP === '1') memory.afterStartAllocators = await allocatorDump().catch((e) => ({ error: String(e && e.message) }));
   const out = { times, memory, gpu: { compositing: gpuCompositing(app) } };
   out.gpu.enabled = /^enabled/.test(out.gpu.compositing);
+  if (cfg.scenes) {
+    out.scenes = cfg.soFar;
+    const failed = async (name) => { if (cfg.pictures) fs.writeFileSync(path.join(cfg.pictures, `scene-${name}.png`), (await wc.capturePage()).toPNG()); };
+    await require('./perf-scenes').run((js) => wc.executeJavaScript(js), { sleep, out: cfg.soFar, failed });
+  }
   if (!cfg.mockUrl) { out.turn = { skipped: 'no AKRON_PERF_MOCK_URL' }; return out; }
   // New chats use the provider saved in the page (localStorage 'autobot:provider'): point it at
   // the mock model, load the page again so the app reads it, then send through the UI.
@@ -224,6 +243,9 @@ function install(app, env = process.env) {
     settleMs: num(env.AKRON_PERF_SETTLE_MS, 1500),
     frameSampleMs: num(env.AKRON_PERF_FRAME_MS, 3000),
     timeoutMs: num(env.AKRON_PERF_TIMEOUT_MS, 90000),
+    scenes: env.AKRON_PERF_SCENES === '1',
+    soFar: {}, // what the scenes gave until the time was over
+    pictures: String(env.AKRON_PERF_PICTURES || ''), // a folder: the page as it stood when a scene failed
     mockUrl: String(env.AKRON_PERF_MOCK_URL || ''),
     prompt: String(env.AKRON_PERF_PROMPT || 'Explain in detail how a hash map handles collisions, with an example.'),
   };
@@ -239,7 +261,7 @@ function install(app, env = process.env) {
     try { process.stdout.write(`${TAG} ${JSON.stringify(result)}\n`); } catch (_) {}
     setTimeout(() => app.exit(code), 50);
   };
-  const timer = setTimeout(() => finish(1, { error: 'probe timed out', times }), cfg.timeoutMs);
+  const timer = setTimeout(() => finish(1, { error: 'probe timed out', scenes: cfg.soFar, times }), cfg.timeoutMs);
   if (timer && typeof timer.unref === 'function') timer.unref();
   let picked = false;
   app.on('browser-window-created', (_e, win) => {

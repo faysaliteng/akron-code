@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The back end of Akron Code (Contents/MacOS/akron-node), signed for Apple with the hardened runtime. Every line needs its reason. -->
+<plist version="1.0">
+<dict>
+  <!-- V8, the JavaScript engine in it, writes machine code while it runs. Without this it ends at its start. -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <!-- Not here on purpose: disable-library-validation. It loads only libraries of the app, which have the same signature;
+       the user's own projects run on the Node.js beside it (node.plist). -->
+</dict>
+</plist>

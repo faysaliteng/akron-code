@@ -418,6 +418,42 @@ function detectZcodeCli() {
 function winBinExts(binName) {
   return /\.[A-Za-z0-9]{1,4}$/.test(String(binName || '')) ? ['', '.exe', '.cmd', '.bat'] : ['.exe', '.cmd', '.bat'];
 }
+// Where the makers' own installers, WinGet, npm and the Node managers put a program. An app that starts from the Dock or the
+// Start menu does not have the PATH of a terminal, so a CLI that runs in any terminal was "not installed" here.
+function makerDirs(binName, { platform = process.platform, env = process.env, home = os.homedir(), names = (d) => { try { return fs.readdirSync(d); } catch (_) { return []; } } } = {}) {
+  const isWin = platform === 'win32';
+  const p = isWin ? path.win32 : path.posix;
+  const bin = String(binName || '').replace(/\.[A-Za-z0-9]{1,4}$/, '').toLowerCase();
+  if (!bin || !p.isAbsolute(home || '')) return [];
+  const own = [p.join(home, `.${bin}`, 'bin'), ...(bin === 'kimi' ? [p.join(home, '.kimi-code', 'bin')] : [])];
+  if (isWin) {
+    const local = env.LOCALAPPDATA || p.join(home, 'AppData', 'Local');
+    const winget = p.join(local, 'Microsoft', 'WinGet');
+    return [
+      ...own,
+      ...(bin === 'copilot' ? [p.join(local, 'GitHubCopilotCLI'), p.join(local, 'Programs', 'Microsoft VS Code', 'bin', 'copilot-shim')] : []),
+      p.join(env.APPDATA || p.join(home, 'AppData', 'Roaming'), 'npm'),
+      p.join(local, 'cursor-agent'),
+      p.join(local, 'Programs', 'OpenAI', 'Codex', 'bin'),
+      p.join(winget, 'Links'),
+      p.join(env.ProgramFiles || 'C:\\Program Files', 'WinGet', 'Links'),
+      p.join(local, 'pnpm'), p.join(local, 'Volta', 'bin'), p.join(home, '.bun', 'bin'), p.join(home, 'scoop', 'shims'),
+      p.join(env.ProgramData || 'C:\\ProgramData', 'chocolatey', 'bin'),
+      ...names(p.join(winget, 'Packages')).filter((n) => n.toLowerCase().includes(bin)).map((n) => p.join(winget, 'Packages', n)),
+    ];
+  }
+  const nvm = p.join(home, '.nvm', 'versions', 'node');
+  const nodes = names(nvm).filter((d) => /^v\d/.test(d)).sort((x, y) => y.localeCompare(x, 'en', { numeric: true })); // the newest Node first
+  return [
+    ...own,
+    p.join(home, '.volta', 'bin'), p.join(home, '.npm-global', 'bin'), p.join(home, '.bun', 'bin'),
+    p.join(home, 'Library', 'pnpm'), p.join(home, '.local', 'share', 'pnpm'),
+    ...nodes.map((d) => p.join(nvm, d, 'bin')),
+    p.join(home, '.local', 'share', 'fnm', 'aliases', 'default', 'bin'),
+    p.join(home, 'Library', 'Application Support', 'fnm', 'aliases', 'default', 'bin'),
+    p.join(home, '.asdf', 'shims'), p.join(home, '.local', 'share', 'mise', 'shims'),
+  ];
+}
 function whichOnPath(binName, { platform = process.platform } = {}) {
   const isWin = platform === 'win32';
   const exts = isWin ? winBinExts(binName) : [''];
@@ -433,6 +469,7 @@ function whichOnPath(binName, { platform = process.platform } = {}) {
       : (isWin
         ? [path.join(localAppData, 'agy', 'bin'), path.join(localAppData, 'Programs', 'Antigravity', 'resources', 'app', 'bin')]
         : ['/usr/share/antigravity/bin'])),
+    ...makerDirs(binName, { platform, env: process.env, home: os.homedir() }),
   ];
   for (const d of dirs) {
     for (const ext of exts) {
@@ -509,7 +546,7 @@ function candidateUserRuntimesDirs(opts = {}) {
     // Only inside Electron: under plain Node (the `akron` CLI) require('electron') is the npm
     // package, which may download Electron and print "Downloading Electron binary..." on stdout,
     // breaking `akron -p --json` (the 1.7.47 Linux release run failed this way).
-    if (process.versions && process.versions.electron) {
+    if (require('./app-host').inAppMain()) {
       try {
         const electron = require('electron');
         if (electron && electron.app && typeof electron.app.getPath === 'function') {
@@ -593,7 +630,7 @@ function resolveBundledRuntime(cliId, binNames) {
   const isWin = process.platform === 'win32';
   const roots = [
     process.resourcesPath ? path.join(process.resourcesPath, 'runtimes') : '',
-    path.resolve(__dirname, '..', 'vendor', 'runtimes'),
+    path.join(require('./paths').sourceVendor(), 'runtimes'),
   ].filter(Boolean);
   for (const r of roots) {
     for (const bn of binNames) {
@@ -1053,6 +1090,7 @@ function buildCliInvocation(kind, provider, prompt, systemPrompt, opts = {}) {
     } else if (pm) {
       args.push('--permission-mode', pm);
     }
+    if (!opts.remote) args.push(...require('./extra-folders').args(cwd));
     if (opts.noSessionPersistence !== false) args.push('--no-session-persistence');
     args.push(claudeDisallowedArg(), CLAUDE_CLI_ALLOW_AKRON_BRIDGE);
     return args;
@@ -1060,7 +1098,7 @@ function buildCliInvocation(kind, provider, prompt, systemPrompt, opts = {}) {
 
   if (kind === 'chatgpt' || kind === 'codex') {
     const tb = require('./tool-bridge');
-    const args = ['exec', '--json', '--skip-git-repo-check', '-C', cwd, ...tb.codexMcpArgs(undefined, undefined, [...tb.optInGroupsFor(prompt), ...(isSingleTurn || opts.leanTurn ? [] : ['plan'])], opts.convId)];
+    const args = ['exec', '--json', '--skip-git-repo-check', '-C', cwd, ...require('./extra-folders').args(cwd), ...tb.codexMcpArgs(undefined, undefined, [...tb.optInGroupsFor(prompt), ...(isSingleTurn || opts.leanTurn ? [] : ['plan'])], opts.convId)];
     if (model && !opts.omitModel) args.push('-m', model);
     const effort = !isSingleTurn && !opts.fastTurn && !opts.leanTurn && !opts.omitModel ? pickedEffort(provider, CODEX_EFFORTS) : '';
     if (effort) args.push('-c', `model_reasoning_effort=${effort}`);
@@ -1085,7 +1123,7 @@ function buildCliInvocation(kind, provider, prompt, systemPrompt, opts = {}) {
 
   if (kind === 'kimi' || kind === 'moonshot' || kind === 'kimi-code') {
     const fullPrompt = systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt;
-    const args = ['-p', fullPrompt, '--output-format', 'stream-json', '--add-dir', cwd];
+    const args = ['-p', fullPrompt, '--output-format', 'stream-json', '--add-dir', cwd, ...require('./extra-folders').args(cwd)];
     if (model && !opts.omitModel) args.push('-m', model);
     const kPerm = mapPermissionMode('kimi', opts.permissions);
     if (kPerm === 'plan') args.push('--plan');
@@ -1129,7 +1167,7 @@ function buildCliInvocation(kind, provider, prompt, systemPrompt, opts = {}) {
   const fullPrompt = systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt;
   const useAgy = binName.startsWith('agy') || binName.startsWith('antigravity') || (!binName && (kind === 'agy' || kind === 'antigravity'));
   if (useAgy) {
-    const args = ['-p', fullPrompt, '--output-format', 'stream-json', '--add-dir', cwd];
+    const args = ['-p', fullPrompt, '--output-format', 'stream-json', '--add-dir', cwd, ...require('./extra-folders').args(cwd)];
     const agyModel = model ? normalizeAgyModelSlug(model, provider && provider.reasoningLevel) : '';
     if (agyModel && !opts.omitModel) args.push('--model', agyModel);
     if (isSingleTurn || opts.fastTurn) args.push('--disable-slash-commands');
@@ -2018,6 +2056,8 @@ function warmPoolKey(kind, bin, cwd, model, permissions, cred = '', level = '') 
     String(permissions || 'auto').toLowerCase(),
     String(cred || ''),
     ...(level && level !== 'auto' ? [String(level)] : []),
+    // A folder added or taken away in the panel needs a process that knows it.
+    ...(cwd ? require('./extra-folders').dirs(cwd) : []),
   ].join('|');
 }
 
@@ -2078,6 +2118,7 @@ function warmSpecForKind(kind, binToRun, provider, { cwd, permissions, mcpConfig
     // Code's own and only the coding tools are offered, as on the one-shot solo turn.
     if (systemPrompt) args.push('--system-prompt', String(systemPrompt));
     if (tools != null) args.push('--tools', String(tools));
+    args.push(...require('./extra-folders').args(cwd));
     const cfg = mcpConfigFile || writeIsolatedMcpConfigFile({ prompt: '' });
     args.push('--setting-sources', '', '--strict-mcp-config', '--mcp-config', asks ? withAkronApproval(cfg) : cfg);
     // Plan item 38: this process may become a conversation's own session, so Claude keeps the
@@ -2093,7 +2134,7 @@ function warmSpecForKind(kind, binToRun, provider, { cwd, permissions, mcpConfig
 
   if ((kind === 'antigravity' || kind === 'agy' || kind === 'google') && (binBase.startsWith('agy') || binBase.startsWith('antigravity'))) {
     const agyModel = model ? normalizeAgyModelSlug(model, provider && provider.reasoningLevel) : '';
-    const args = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands', '--add-dir', cwd];
+    const args = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands', '--add-dir', cwd, ...require('./extra-folders').args(cwd)];
     if (agyModel) args.push('--model', agyModel);
     if (perm === 'bypass' || perm === 'auto') args.push('--dangerously-skip-permissions');
     else if (perm === 'plan') args.push('--mode', 'plan');
@@ -2103,7 +2144,7 @@ function warmSpecForKind(kind, binToRun, provider, { cwd, permissions, mcpConfig
   }
 
   if (kind === 'chatgpt' || kind === 'codex') {
-    const args = ['exec', '--json', '--skip-git-repo-check', '-C', cwd, ...require('./tool-bridge').codexMcpArgs()];
+    const args = ['exec', '--json', '--skip-git-repo-check', '-C', cwd, ...require('./extra-folders').args(cwd), ...require('./tool-bridge').codexMcpArgs()];
     if (model) args.push('-m', model);
     const sb = mapPermissionMode('codex', perm);
     if (sb === 'danger-full-access') args.push('--dangerously-bypass-approvals-and-sandbox');
@@ -2134,6 +2175,10 @@ async function warmCliWorker(provider, opts = {}) {
   const permissions = opts.permissions || 'auto';
   const resolved = await resolveCliBinary(provider, { runtimes: opts.runtimes, resolveBin: opts.resolveBin, userRuntimesDir: opts.userRuntimesDir });
   if (!resolved || !resolved.bin || !fs.existsSync(resolved.bin)) return null;
+
+  // Made ready before anybody wrote a message: no reason to fetch Node for the CLI or Git for the folder (parts.js).
+  const parts = require('./parts');
+  if (parts.lacks(resolved.bin) || (parts.missing('git') && parts.gitWanted(['status'], cwd))) return null;
 
   const kind = resolved.kind;
   const binBase = path.basename(String(resolved.bin)).toLowerCase();
@@ -2614,6 +2659,13 @@ async function runCliTurn({
     err.code = 'cli_binary_missing';
     err.retryable = true;
     throw err;
+  }
+
+  // Gemini, Kimi and Copilot are Node scripts: a computer without Node gets it before the turn starts (parts.js).
+  const parts = require('./parts');
+  if (!spawnImpl && parts.lacks(resolved.bin) === 'node') {
+    const got = await parts.needAll(['node'], { signal });
+    if (!got.ok && got.code !== 'stopped') throw Object.assign(new Error(`${got.error} Press Retry when it can be fetched.`), { code: 'cli_binary_missing', retryable: true });
   }
 
   // A remote environment: only Claude Code can be held to the remote host (remote-turn.js).
@@ -3655,7 +3707,7 @@ async function probeCliModels(provId, bin, opts = {}) {
   if (id === 'chatgpt' || id === 'codex') {
     if (!bin) return [];
     try {
-      return await require('./codex-app-server').listModels({ bin, env: buildCliRuntimeEnv('codex', path.basename(String(bin)).toLowerCase(), {}) });
+      return await require('./codex-app-server').listModels({ bin, env: require('./parts').quiet(buildCliRuntimeEnv('codex', path.basename(String(bin)).toLowerCase(), {})) });
     } catch (_) { return []; }
   }
   if (!bin) return [];
@@ -3685,7 +3737,7 @@ async function probeCliModels(provId, bin, opts = {}) {
   // kills the whole tree (the .cmd's cmd.exe and its node child), and the reason is kept on the result.
   const platform = opts.platform || process.platform;
   const spawnImpl = winSafeSpawn(typeof opts.spawnImpl === 'function' ? opts.spawnImpl : spawn, platform);
-  const env = buildCliRuntimeEnv(id, baseName, opts.provider || {});
+  const env = require('./parts').quiet(buildCliRuntimeEnv(id, baseName, opts.provider || {}));
   const MAX_OUT = 1024 * 1024;
   return new Promise((resolve) => {
     let child = null;
@@ -3757,6 +3809,7 @@ module.exports = {
   providerKind,
   isCliProvider,
   whichOnPath,
+  makerDirs,
   winBinExts,
   npmShimTarget,
   winSpawnSpec,

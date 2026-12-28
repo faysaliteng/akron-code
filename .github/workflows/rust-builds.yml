@@ -1,0 +1,505 @@
+name: Rust version, test builds (Windows · Linux · macOS)
+# The Rust version of Akron Code (docs/RUST-PORT.md) on GitHub's machines: built, tested, started, packed and started again
+# from its package. Nothing is published and nothing is signed with a certificate; the packages stay with the run for
+# 7 days. The version that ships comes from build-desktop.yml, which has nothing to do with this file.
+#
+# A step runs whenever the steps it needs went well, also after another one failed, so that one run shows as many faults
+# as it can. The last step, "What worked", lists them all.
+#
+# A branch whose name begins with rust-measure (or a start by hand with "measure") runs only the job `measure`: size, start
+# and memory of the Mac app as it would ship. No job here downloads or starts Electron.
+on:
+  workflow_dispatch:
+    inputs:
+      measure:
+        description: Only measure the Mac app
+        type: boolean
+        default: false
+  push:
+    branches: ['rust-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-builds-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUSTUP_TOOLCHAIN: 1.95.0
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0 # smaller and faster test programs
+  CARGO_TERM_COLOR: never
+  ELECTRON_SKIP_BINARY_DOWNLOAD: 1 # nothing here runs Electron
+  ELECTRON_OVERRIDE_DIST_PATH: /no-electron-here # require('electron') would fetch it when it is not there; with this it does not
+  APPLE_SIGNING_IDENTITY: '-' # macOS: a signature without a certificate
+  AKRON_SLOW: 2 # longer limits in drive.js and self-check.js
+  TAURI: node node_modules/@tauri-apps/cli/tauri.js
+  OUT: src-tauri/target/release
+  # What cargo made of other people's packages, and what it downloaded.
+  CARGO_PARTS: |
+    ~/.cargo/registry/index
+    ~/.cargo/registry/cache
+    ~/.cargo/git/db
+    src-tauri/target/debug/.fingerprint
+    src-tauri/target/debug/build
+    src-tauri/target/debug/deps
+    src-tauri/target/release/.fingerprint
+    src-tauri/target/release/build
+    src-tauri/target/release/deps
+    src-tauri/target/native/debug/.fingerprint
+    src-tauri/target/native/debug/build
+    src-tauri/target/native/debug/deps
+    src-tauri/target/native/release/.fingerprint
+    src-tauri/target/native/release/build
+    src-tauri/target/native/release/deps
+
+jobs:
+  measure:
+    name: The Rust version, measured on the Mac
+    if: ${{ inputs.measure || startsWith(github.ref_name, 'rust-measure') }}
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: mkdir -p test-output vendor/runtimes && rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - run: npm ci --no-audit --no-fund
+      - name: What the app carries
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for s in node git python lsp; do node scripts/vendor-$s.js || node scripts/vendor-$s.js; node scripts/vendor-$s.js --check; done
+          node scripts/speech-engine.js || node scripts/speech-engine.js
+          node scripts/speech-engine.js --check
+      - name: Page and protected licence files
+        run: npm run build
+      - name: SwoopDive's helper for macOS
+        run: bash scripts/build-computer-helper.sh
+      - name: Rust version
+        run: |
+          node scripts/tauri/native.js
+          node scripts/tauri/prep.js --release
+          $TAURI build --ci --config src-tauri/ci.conf.json --bundles app
+          mkdir -p measure/rust
+          mv "$OUT"/bundle/macos/*.app measure/rust/
+      - name: Size
+        run: |
+          { echo '| app | download, MB | on the disk, MB | files |'; echo '| --- | --- | --- | --- |'; } >> "$GITHUB_STEP_SUMMARY"
+          app=$(ls -d measure/rust/*.app)
+          codesign --verify --deep --strict "$app"
+          hdiutil create -quiet -ov -srcfolder measure/rust -volname rust -fs APFS -format ULMO measure/rust.dmg
+          echo "| rust | $(( $(stat -f %z measure/rust.dmg) / 1000000 )) | $(du -sk "$app" | awk '{ printf "%d", $1 * 1024 / 1000000 }') | $(find "$app" -type f | wc -l | tr -d ' ') |" | tee -a "$GITHUB_STEP_SUMMARY" test-output/size.txt
+          echo >> "$GITHUB_STEP_SUMMARY"
+      - name: Start and memory, three starts
+        run: node scripts/perf/packaged-start.js rust="$(ls -d measure/rust/*.app)" --runs 3 --rest 60 --out test-output/measured.json
+      - name: The seal is whole after the starts
+        run: codesign --verify --deep --strict "$(ls -d measure/rust/*.app)"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: measured
+          path: test-output/
+          retention-days: 30
+          if-no-files-found: ignore
+
+  build:
+    name: ${{ matrix.system }}
+    if: ${{ !inputs.measure && !startsWith(github.ref_name, 'rust-measure') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Linux: the oldest Ubuntu there is; a program built there also starts on newer systems, never the other way round.
+        # A branch whose name begins with rust-lin, rust-mac or rust-win runs that system alone, without the long measurement.
+        # With [only scenes] in the commit's message a round builds the test app and does the long measurement alone.
+        include: ${{ fromJSON(startsWith(github.ref_name, 'rust-lin') && '[{"system":"linux","os":"ubuntu-22.04"}]' || startsWith(github.ref_name, 'rust-mac') && '[{"system":"macos","os":"macos-latest"}]' || startsWith(github.ref_name, 'rust-win') && '[{"system":"windows","os":"windows-2025"}]' || '[{"system":"windows","os":"windows-2025"},{"system":"linux","os":"ubuntu-22.04"},{"system":"macos","os":"macos-latest"}]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash scripts/tauri/step.sh {0} # bash as GitHub starts it; a step that fails says why where everybody can read it
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Folders (temp folder without short names on Windows)
+        run: |
+          mkdir -p test-output
+          if [ "$RUNNER_OS" = Windows ]; then { echo "TEMP=$RUNNER_TEMP"; echo "TMP=$RUNNER_TEMP"; } >> "$GITHUB_ENV"; fi
+      - name: A screen as large as a person's (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+      - name: Linux packages
+        id: linux_packages
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo apt-get update -q
+          sudo apt-get install -yq build-essential file patchelf libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libfuse2 xvfb openbox dbus dbus-x11 at-spi2-core imagemagick xdg-utils xdotool xclip python3-gi gir1.2-gtk-3.0 flite libenchant-2-2 hunspell-en-us x11-utils zenity
+          df -h / | tail -1
+      - name: Rust
+        id: rust
+        timeout-minutes: 10
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          rustc -vV
+          cargo -V
+      - name: Parts from an earlier run
+        id: cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.CARGO_PARTS }}
+          key: rust-${{ matrix.system }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/native/Cargo.lock') }}-whole
+          restore-keys: |
+            rust-${{ matrix.system }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/native/Cargo.lock') }}-
+            rust-${{ matrix.system }}-${{ env.RUSTUP_TOOLCHAIN }}-
+      - name: npm packages
+        id: npm
+        timeout-minutes: 15
+        run: npm ci --no-audit --no-fund
+
+      # The back end's Rust library
+      - name: SwoopDive's helper for macOS (it sees the screen and moves the mouse)
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.npm.outcome == 'success' }}
+        timeout-minutes: 10
+        run: bash scripts/build-computer-helper.sh
+      - name: SwoopDive's helper for Linux (it sees the screen and moves the mouse)
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.npm.outcome == 'success' }}
+        timeout-minutes: 10
+        run: bash scripts/build-computer-helper-linux.sh
+      - name: Native library, build and load
+        id: native
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' && steps.npm.outcome == 'success' }}
+        timeout-minutes: 25
+        run: node scripts/tauri/native.js
+      - name: Native library, Rust tests
+        id: native_tests
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' && steps.npm.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        timeout-minutes: 25
+        run: node scripts/tauri/native.js --test
+      - name: Node tests of the Rust version (test/tauri-*.test.js)
+        id: node_tests
+        if: ${{ !cancelled() && steps.npm.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        timeout-minutes: 10
+        env:
+          AKRON_NATIVE: ${{ steps.native.outcome == 'success' && '1' || '' }}
+        # A file that does not end is stopped after 4 minutes, and the others still run and report.
+        run: node --test --test-reporter=spec --test-timeout=240000 test/tauri-*.test.js test/native-*.test.js
+
+      # The app part: the page, the protected licence files (scripts/protect-license.js), the Node that ships
+      - name: Page and protected licence files
+        id: page
+        if: ${{ !cancelled() && steps.npm.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: npm run build
+      - name: Node that runs the back end
+        id: node
+        if: ${{ !cancelled() && steps.npm.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          node scripts/vendor-node.js || node scripts/vendor-node.js
+          node scripts/vendor-node.js --check
+
+      # A build that a script can drive. It is never packed and never kept.
+      - name: Test build, its files
+        id: test_files
+        if: ${{ !cancelled() && steps.native.outcome == 'success' && steps.page.outcome == 'success' && steps.node.outcome == 'success' }}
+        timeout-minutes: 10
+        run: for k in 1 2 3; do node scripts/tauri/prep.js --release --drive && exit 0; sleep 15; done; exit 1 # a download may break off
+      - name: Test build, the shell
+        id: test_build
+        if: ${{ !cancelled() && steps.test_files.outcome == 'success' }}
+        timeout-minutes: 40
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            # With the links of the released app (akron://): only here, a test build must never take them on somebody's computer.
+            $TAURI build --ci --config src-tauri/ci.conf.json --config '{"plugins":{"deep-link":{"desktop":{"schemes":["akron","helio"]}}}}' --features drive --bundles app
+            ditto "$OUT/bundle/macos" "$RUNNER_TEMP/test-app"
+          else
+            $TAURI build --ci --config src-tauri/ci.conf.json --features drive --no-bundle
+          fi
+      - name: Shell, Rust tests
+        id: shell_tests
+        if: ${{ !cancelled() && steps.test_files.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        timeout-minutes: 30
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+      - name: Where the test build lies
+        id: where
+        if: ${{ !cancelled() && steps.test_build.outcome == 'success' }}
+        run: |
+          case "$RUNNER_OS" in
+            macOS) bin=$(ls "$RUNNER_TEMP"/test-app/*.app/Contents/MacOS/akron-code) ;;
+            Windows) bin=$OUT/akron-code.exe ;;
+            *) bin=$OUT/akron-code ;;
+          esac
+          mkdir -p test-output
+          echo "BIN=$bin" >> "$GITHUB_ENV"
+          # What really runs in these apps is written down there (src-tauri/sidecar/ran.js), for docs/RUST-PARITY.md.
+          echo "AKRON_RAN=$(node -p "require('path').resolve('test-output/ran.txt')")" >> "$GITHUB_ENV"
+      - name: The clipboard, dialogs with real keys, full screen, colors, requests (calls-proof.js)
+        id: calls_proof
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        timeout-minutes: 12
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/calls-proof.js "$BIN" --show --keep test-output/calls-proof 2>&1 | tee test-output/calls-proof.txt
+      - name: The main things on the running test build (smoke.js)
+        id: smoke
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        timeout-minutes: 12
+        run: |
+          mkdir -p test-output/smoke
+          case "$RUNNER_OS" in macOS) show= ;; *) show=--show ;; esac
+          sh scripts/tauri/on-screen.sh node scripts/tauri/smoke.js "$BIN" $show --shots test-output/smoke --json test-output/smoke.json 2>&1 | tee test-output/smoke.txt
+      - name: The first steps of a person on it (first-steps.js), set up, open a project, take over old data, chat and search
+        id: first_steps
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        timeout-minutes: 20
+        run: |
+          mkdir -p test-output/first-steps
+          for k in setup project user chats; do
+            echo "== $k"
+            sh scripts/tauri/on-screen.sh node scripts/tauri/first-steps.js "$BIN" $k --show --shots test-output/first-steps 2>&1 | tee test-output/first-steps-$k.txt || true
+          done 2>&1 | tee test-output/first-steps.txt
+          ! grep -qE '^(FAIL|Error)|Error:' test-output/first-steps.txt && [ "$(grep -cE '^[0-9]+ of [0-9]+$' test-output/first-steps.txt)" = 4 ]
+      - name: Somebody with a lot of data, how long the waits are (scripts/perf/scenes.js)
+        id: scenes
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && (contains(github.event.head_commit.message, '[only scenes]') || (!startsWith(github.ref_name, 'rust-lin') && !startsWith(github.ref_name, 'rust-win') && !startsWith(github.ref_name, 'rust-mac'))) }}
+        timeout-minutes: 30
+        run: |
+          unset AKRON_RAN # nothing beside the app while it is measured
+          # With [frames] too: what one picture costs and which part of the page makes it dear, with the page's layers and without.
+          if ${{ contains(github.event.head_commit.message, '[frames]') }}; then
+            for plain in 0 1; do echo "== WEBKIT_DISABLE_COMPOSITING_MODE=$plain"; WEBKIT_DISABLE_COMPOSITING_MODE=$plain sh scripts/tauri/on-screen.sh node scripts/perf/frame-cost.js "$BIN"; done; exit 0
+          fi
+          sh scripts/tauri/on-screen.sh node scripts/perf/scenes.js "$BIN" --runs 5 --out test-output/scenes.json
+      # Windows, right-click menu, dialogs, pictures, PDF, browser pane and live preview on the running test build.
+      # All of it visible: nobody sits here. On a person's computer the same scripts run unseen and leave these parts out.
+      - name: Windows and the sign of Computer Use (window-proof.js)
+        id: windows_proof
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        timeout-minutes: 10
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/window-proof.js "$BIN" --show 2>&1 | tee test-output/window-proof.txt
+      - name: Menus, dialogs, file windows, pictures, PDF, made pages (page-proof.js)
+        id: page_proof
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        timeout-minutes: 15
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/page-proof.js "$BIN" --show --keep test-output/page-proof 2>&1 | tee test-output/page-proof.txt
+      - name: Browser pane and live preview (guest-check.js)
+        id: guest_check
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        timeout-minutes: 15
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/guest-check.js "$BIN" --show --shots test-output/guest 2>&1 | tee test-output/guest-check.txt
+      - name: Windows of Chrome extensions with their background (extension-proof.js)
+        id: extension_proof
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        timeout-minutes: 15
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/extension-proof.js "$BIN" --show 2>&1 | tee test-output/extension-proof.txt
+      - name: A walk through every feature of the parity list (tour.js)
+        id: tour
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        timeout-minutes: 30
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/tour.js "$BIN" --show 2>&1 | tee test-output/tour.txt
+      - name: Every function that no other step calls, one by one (tour-atoms.js)
+        id: atoms
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        timeout-minutes: 20
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/tour.js "$BIN" --show --atoms 2>&1 | tee test-output/tour-atoms.txt
+      - name: Every setting changed, the app started again, and put back (tour-settings.js)
+        id: every_setting
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        timeout-minutes: 30
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/tour-settings.js "$BIN" --show 2>&1 | tee test-output/tour-settings.txt
+      - name: Notification with its click, akron:// link, start at login (system-proof.js, macOS and Windows)
+        id: system_proof
+        if: ${{ !cancelled() && runner.os != 'Linux' && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        timeout-minutes: 10
+        run: node scripts/tauri/system-proof.js "$BIN" --show --keep test-output/system-proof 2>&1 | tee test-output/system-proof.txt
+      - name: Setup of the test build (Windows; quickly packed, only for the next step)
+        id: test_setup
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        timeout-minutes: 15
+        run: |
+          $TAURI bundle --ci --config src-tauri/ci.conf.json --config '{"bundle":{"windows":{"nsis":{"compression":"none"}}}}' --features drive --bundles nsis
+          mkdir -p "$RUNNER_TEMP/test-setup" && mv "$OUT"/bundle/nsis/*-setup.exe "$RUNNER_TEMP/test-setup/setup.exe"
+      - name: The app starts itself anew, and puts a new version in its own place (self-update.js)
+        id: self_update
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        timeout-minutes: 15
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/self-update.js "$BIN" --show --setup "$RUNNER_TEMP/test-setup/setup.exe" 2>&1 | tee test-output/self-update.txt
+      - name: The app's own words in that run
+        if: ${{ failure() && steps.smoke.outcome == 'failure' }}
+        run: node -e "try { console.log(String(require('./test-output/smoke.json').log).slice(-12000)); } catch (e) { console.log(e.message.split('\n')[0]); }"
+
+      # The app as a person gets it
+      - name: App, its files
+        id: files
+        if: ${{ !cancelled() && steps.test_build.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        timeout-minutes: 10
+        run: |
+          # A program that a stopped test left running still holds its own file, and it could not be built anew.
+          if [ "$RUNNER_OS" = Windows ]; then taskkill //F //IM akron-code.exe //IM akron-node.exe || true; fi
+          rm -rf "$OUT/app" "$OUT/bundle" # what the test build left there
+          node scripts/tauri/prep.js --release
+      - name: App, the shell
+        id: app
+        if: ${{ !cancelled() && steps.files.outcome == 'success' }}
+        timeout-minutes: 30
+        run: $TAURI build --ci --config src-tauri/ci.conf.json --no-bundle
+      - name: Self-test before packing (Windows, Linux)
+        id: self_test
+        if: ${{ !cancelled() && runner.os != 'macOS' && steps.app.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          bin=$OUT/akron-code; [ "$RUNNER_OS" != Windows ] || bin=$bin.exe
+          sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js "$bin" --one-byte --shot test-output/self-test.png 2>&1 | tee test-output/self-test.txt
+      - name: Self-test once more without the graphics card's memory (Linux)
+        if: ${{ failure() && runner.os == 'Linux' && steps.self_test.outcome == 'failure' }}
+        continue-on-error: true
+        timeout-minutes: 6
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: 1
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js "$OUT/akron-code"
+
+      - name: Windows installer (NSIS)
+        id: nsis
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.app.outcome == 'success' }}
+        timeout-minutes: 25
+        run: $TAURI bundle --ci --config src-tauri/ci.conf.json --bundles nsis
+      - name: Windows, installed and started
+        id: nsis_test
+        if: ${{ !cancelled() && steps.nsis.outcome == 'success' }}
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem "$env:OUT/bundle/nsis/*-setup.exe" | Select-Object -First 1
+          $p = Start-Process $setup.FullName -ArgumentList '/S', "/D=$env:RUNNER_TEMP\installed" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Write-Output "::error::the installer ended with $($p.ExitCode)"; exit 1 }
+          Get-ChildItem "$env:RUNNER_TEMP\installed" | Format-Table Name, Length
+          node scripts/tauri/self-check.js "$env:RUNNER_TEMP\installed\akron-code.exe" --one-byte --shot test-output/installed.png | Tee-Object test-output/install.txt
+          if ($LASTEXITCODE -ne 0) { Write-Output '::error::the installed app did not pass its self-test (self-check.js)'; exit 1 }
+      - name: Windows Store package (MSIX, unsigned)
+        id: msix
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.app.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          node scripts/tauri/msix.js
+          node scripts/tauri/self-check.js release-store/layout-x64/akron-code.exe
+
+      - name: Linux package (deb)
+        id: deb
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.app.outcome == 'success' }}
+        timeout-minutes: 15
+        run: $TAURI bundle --ci --config src-tauri/ci.conf.json --bundles deb
+      - name: Linux, unpacked, then installed and started
+        id: deb_test
+        if: ${{ !cancelled() && steps.deb.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          deb=$(ls "$PWD/$OUT"/bundle/deb/*.deb)
+          dpkg-deb -I "$deb"
+          dpkg-deb -x "$deb" "$RUNNER_TEMP/unpacked"
+          sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js "$RUNNER_TEMP/unpacked/usr/bin/akron-code" --one-byte --shot test-output/unpacked.png
+          cp "$deb" "$RUNNER_TEMP/akron.deb"
+          sudo apt-get install -yq "$RUNNER_TEMP/akron.deb"
+          sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js /usr/bin/akron-code --shot test-output/installed.png 2>&1 | tee test-output/install.txt
+      - name: Linux package (AppImage)
+        id: appimage
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.app.outcome == 'success' }}
+        timeout-minutes: 25
+        run: node scripts/tauri/appimage.js --ci --verbose --config src-tauri/ci.conf.json
+      - name: Linux, AppImage started
+        id: appimage_test
+        if: ${{ !cancelled() && steps.appimage.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          sudo apt-get remove -yq akron-code-rust-test || true # the installed package must not stand in for the AppImage's own files
+          image=$(ls "$PWD/$OUT"/bundle/appimage/*.AppImage)
+          chmod +x "$image"
+          sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js "$image" --shot test-output/appimage.png
+
+      - name: macOS app and disk image
+        id: dmg
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.app.outcome == 'success' }}
+        timeout-minutes: 20
+        run: $TAURI bundle --ci --config src-tauri/ci.conf.json --bundles app,dmg
+      - name: macOS, copied from the disk image and started
+        id: dmg_test
+        if: ${{ !cancelled() && steps.dmg.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" "$(ls "$OUT"/bundle/dmg/*.dmg)"
+          ditto "$RUNNER_TEMP/image" "$RUNNER_TEMP/installed"
+          hdiutil detach "$RUNNER_TEMP/image"
+          app=$(ls -d "$RUNNER_TEMP"/installed/*.app)
+          codesign --verify --deep --strict "$app"
+          node scripts/tauri/self-check.js "$app/Contents/MacOS/akron-code" --one-byte --shot test-output/installed.png 2>&1 | tee test-output/install.txt
+
+      - name: Packages, kept for 7 days
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rust-test-${{ matrix.system }}
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/dmg/*.dmg
+            release-store/*.msix
+          compression-level: 0 # they are compressed already
+          retention-days: 7
+          if-no-files-found: warn
+      - name: What was seen in the running app, for docs/RUST-PARITY.md
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        run: |
+          case "$RUNNER_OS" in macOS) system=darwin ;; Windows) system=win32 ;; *) system=linux ;; esac
+          node scripts/tauri/seen.js --system $system --commit "$GITHUB_SHA" --where GitHub test-output
+          node scripts/tauri/parity.js --write
+          cp docs/rust-parity-tried.json docs/RUST-PARITY.md test-output/
+      - name: Pictures and results of the tests
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rust-test-output-${{ matrix.system }}
+          path: test-output/
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Akron Code's own parts are not kept between runs
+        if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' }}
+        run: rm -rf src-tauri/target/*/deps/*akron_* src-tauri/target/native/*/deps/*akron_*
+      - name: Parts for the next run
+        if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' && steps.native.outcome == 'success' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.CARGO_PARTS }}
+          key: rust-${{ matrix.system }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/native/Cargo.lock') }}-${{ steps.app.outcome == 'success' && steps.shell_tests.outcome == 'success' && 'whole' || 'part' }}
+      - name: What worked
+        if: always()
+        env:
+          STEPS: ${{ toJSON(steps) }}
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          node -e "
+          const word = { success: 'ok', failure: 'FAILED', skipped: 'not run', cancelled: 'stopped' };
+          const rows = Object.entries(JSON.parse(process.env.STEPS)).filter(([id]) => /^[a-z]/.test(id) && id !== 'cache').map(([id, s]) => [word[s.outcome] || s.outcome, id]);
+          for (const [w, id] of rows) console.log(w.padEnd(8), id);
+          require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY, ['### ' + process.env.SYSTEM, '', '| Step | Result |', '|---|---|', ...rows.map(([w, id]) => '| ' + id + ' | ' + w + ' |'), ''].join('\n'));"

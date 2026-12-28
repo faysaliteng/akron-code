@@ -52,13 +52,16 @@ const isNative = (f) => /\.(?:node|dylib|dll|so)(?:\.[\d.]+)?$/.test(f);
 const sum = (b) => crypto.createHash('sha512').update(b).digest('base64');
 
 /** The package as it was published: from the store in vendor/ when its checksum is right, else from the npm registry. */
-async function tgzOf(name, { store = path.join(VENDOR, 'packages'), get = fetch, log = console.log } = {}) {
+async function tgzOf(name, { store = path.join(VENDOR, 'packages'), get = fetch, log = console.log, pause = 2000 } = {}) {
   if (!SHA512[name]) throw new Error(`The speech engine has no build called ${name}.`);
   const file = path.join(store, `${name}-${VERSION}.tgz`);
   try { const b = fs.readFileSync(file); if (sum(b) === SHA512[name]) return b; } catch (_) { /* not fetched yet */ }
   log(`[speech-engine] fetching ${name} ${VERSION}`);
-  const r = await get(urlOf(name)); if (!r.ok) throw new Error(`${name}: the registry answered ${r.status}`);
-  const b = Buffer.from(await r.arrayBuffer());
+  let b = null; // a connection that breaks off is no reason to stop a build: three tries
+  for (let k = 1; !b; k++) {
+    try { const r = await get(urlOf(name)); if (!r.ok) throw Object.assign(new Error(`${name}: the registry answered ${r.status}`), { final: r.status < 500 }); b = Buffer.from(await r.arrayBuffer()); }
+    catch (e) { if (e.final || k >= 3) throw e; log(`[speech-engine] ${e.message}; once more`); await new Promise((go) => { setTimeout(go, pause * k); }); }
+  }
   if (sum(b) !== SHA512[name]) throw new Error(`${name}: the download has another checksum than the pinned one`);
   fs.mkdirSync(store, { recursive: true }); fs.writeFileSync(file, b);
   return b;

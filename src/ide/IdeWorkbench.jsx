@@ -87,6 +87,7 @@ export function IdeWorkbench({
   onOpenRuntimes,
   onSwitchToAgent,
   renderAgentDock,
+  editorContextRef, // holds a function: what the editor shows now, asked for when a message is sent
   externalOpenFile = null, // { path, diff, at } when Agent Review opens a file in IDE
   Icon,
 }) {
@@ -189,7 +190,7 @@ export function IdeWorkbench({
     setTreeLeft({ partial: got.partial, cut: got.cut });
   }, [readNodes]);
   const readFolder = useCallback((relPath) => readNodes({ under: relPath }), [readNodes]);
-  const readAllFiles = useCallback(() => readNodes({ maxEntries: 50000, maxDepth: 24 }), [readNodes]);
+  const readAllFiles = useCallback(() => readNodes({ maxEntries: 200000, maxDepth: 24 }), [readNodes]);
   const filesExcludeSeen = useRef(filesExcludeKey);
   useEffect(() => {
     if (filesExcludeSeen.current === filesExcludeKey) return;
@@ -881,6 +882,12 @@ export function IdeWorkbench({
     }
     return parts.length ? `<editor_context>\n${parts.join('\n')}\n</editor_context>` : '';
   };
+  if (editorContextRef) editorContextRef.current = buildEditorContext;
+  // The chat in the dock is the app's, not the editor's: it is drawn again when the app is, not at every letter in the
+  // editor, however long the chat beside it is.
+  const openDiffNow = useRef(openDiffForFile);
+  openDiffNow.current = openDiffForFile;
+  const agentDock = useMemo(() => renderAgentDock && renderAgentDock({ onOpenFileDiff: (fp) => openDiffNow.current(fp) }), [renderAgentDock]);
 
   const fixProblemWithAgent = (prob) => {
     const prompt = `Fix this diagnostic in \`${prob.relPath || prob.file}\` at line ${prob.line}:${prob.col}:\n[${prob.severity}] ${prob.message}`;
@@ -1343,10 +1350,7 @@ export function IdeWorkbench({
                 </button>
               </div>
               <div className="ide-dock-body">
-                {renderAgentDock && renderAgentDock({
-                  editorContextXml: buildEditorContext(),
-                  onOpenFileDiff: (fp) => openDiffForFile(fp),
-                })}
+                {agentDock}
               </div>
             </aside>
           </>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements of the main Akron Code app. Ad-hoc and local builds use them as they are
+  (scripts/harden-fuses.js); a Developer ID build signs with the hardened runtime and needs each one:
+    allow-jit                          V8's JIT (Electron)
+    allow-unsigned-executable-memory   V8 / WebAssembly code pages (Electron)
+    disable-library-validation         native modules (node-pty, @parcel/watcher, sql.js helpers) and the
+                                       bundled Node/Python loading modules not signed by our team
+    automation.apple-events            Computer Use and app control through AppleScript / JXA
+    device.audio-input                 voice dictation
+    device.camera                      pages and tools in the browser panel that ask for the camera
+  Helpers and bundled tools get build/entitlements.mac.inherit.plist. Info.plist usage strings for the
+  last three are added by scripts/release/signing.js.
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+  <key>com.apple.security.device.camera</key>
+  <true/>
+</dict>
+</plist>

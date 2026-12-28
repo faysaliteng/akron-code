@@ -20,7 +20,7 @@ const ZCODE = { transport: 'cli', cliMode: true, cliId: 'zcode', model: 'glm-5.3
 const CODEX = { transport: 'codex', oauthProvider: 'chatgpt:1', model: 'gpt-5.5' };
 const KEYED = { baseURL: 'https://api.openai.com/v1', model: 'gpt-5.5' };
 
-function app({ screen = 'granted', trusted = true, platform = 'darwin', packaged = true, flag = true, badge = undefined } = {}) {
+function app({ screen = 'granted', trusted = true, platform = 'darwin', packaged = true, flag = true, badge = undefined, shellProcess = undefined } = {}) {
   const handlers = new Map(); const log = []; const events = [];
   const state = { screen, trusted, flag };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dd-button-'));
@@ -31,7 +31,7 @@ function app({ screen = 'granted', trusted = true, platform = 'darwin', packaged
   const hud = { stopped: [], sessions: [], setSession: (s) => { hud.sessions.push(s); log.push(s.active ? 'sign on' : 'sign off'); }, onStop: (f) => { hud.stopped.push(f); return () => {}; }, withSuspendedShortcut: async (f) => { log.push('esc aside'); await f(); log.push('esc back'); } };
   require('../electron/ipc/ipc-swoopdive').register({
     ipcMain: { handle: (c, fn) => handlers.set(c, fn) }, platform, journalDir: dir, grantsFile: path.join(dir, 'g.json'), warmOnStart: false, audit: () => {}, hud, ...(badge ? { badge } : {}),
-    electron: { app: { isPackaged: packaged }, systemPreferences: { isTrustedAccessibilityClient: () => { log.push('ask accessibility'); return false; } }, desktopCapturer: { getSources: async () => { log.push('ask screen'); return []; } }, shell: { openExternal: async (u) => { log.push('open ' + u.split('?')[1]); } } },
+    electron: { app: { isPackaged: packaged, shellProcess }, systemPreferences: { isTrustedAccessibilityClient: () => { log.push('ask accessibility'); return false; } }, desktopCapturer: { getSources: async () => { log.push('ask screen'); return []; } }, shell: { openExternal: async (u) => { log.push('open ' + u.split('?')[1]); } } },
     execFile: (bin, args, o, cb) => { log.push([bin, ...args].join(' ')); cb(null); },
     computer: { claimInput: () => { if (!state.held) log.push('claim'); state.held = true; return { ok: true }; }, releaseInput: () => { state.held = false; log.push('release'); }, setEnabled: () => {} },
     computeruse: { status: () => ({ grant: 'none' }), satisfies: () => false, probePermissions: () => ({}), screenRecordingStatus: () => state.screen, accessibilityTrusted: () => state.trusted },
@@ -122,6 +122,12 @@ test('Allow clears the old entry of Akron Code once, makes macOS ask, and opens 
   try { await dev.op('allow', { which: 'accessibility' }); await dev.op('allow', { which: 'screen' }); assert.ok(!dev.log.some((l) => /tccutil|osascript/.test(l)), 'a build that is not packaged is not Akron Code\'s entry'); } finally { await dev.done(); }
   const win = app({ trusted: false, platform: 'win32' });
   try { assert.equal((await win.op('allow', { which: 'accessibility' })).ok, false); assert.deepEqual((await win.op('only', {})).missing, []); } finally { await win.done(); }
+});
+
+test('the program that has Akron\'s windows is the one left out of the picture: in the Rust version that is not the back end\'s own process', async () => {
+  const seen = async (o) => { const h = app(o); try { chat.set('c1', true); const p = tool.executeStep(tool.STEP_NAMES[0], { task: 'look' }, { convId: 'c1' }); await new Promise((r) => setTimeout(r, 20)); const { excludeBundle, ownPid } = h.runs[0].opts; h.end(); await p; return [excludeBundle, ownPid]; } finally { chat.set('c1', false); await h.done(); } };
+  assert.deepEqual(await seen({ shellProcess: { pid: 4711, bundle: 'com.akronbot.tauri' } }), ['com.akronbot.tauri', 4711]);
+  assert.deepEqual(await seen({}), ['com.akronbot.app', process.pid]);
 });
 
 test('a job: the user\'s own words, the sign for the whole of it, the mouse claimed and given back, and it ends with the turn', async () => {

@@ -47,6 +47,8 @@ test('live: a name means the control called so: "New Tab" is not "New", and the 
   assert.match(String(await go([tab], 'New')), /there is: "New Tab"/, 'the browser gets no new tab for it'); assert.deepStrictEqual(await go([tab], 'new tab'), [700, 30]);
   assert.deepStrictEqual(await go([button('Copy', 100, 100), entry('Copy', 300, 200)], 'Copy'), [300, 200], 'the open list lies on top');
   assert.deepStrictEqual(await go([button('Save button', 100, 100), button('Save', 200, 100)], 'Save'), [200, 100], 'called exactly so');
+  assert.deepStrictEqual(await go([button('A word', 100, 100)], 'word'), [100, 100], 'the order loses its article, the name of the control keeps it');
+  assert.deepStrictEqual(await go([button('A word', 100, 100), button('Word', 200, 100)], 'word'), [200, 100], 'the one called exactly so goes first');
   assert.deepStrictEqual(await go([button('Save button', 100, 100)], 'Save'), [100, 100]); assert.deepStrictEqual(await go([{ kind: 'tab', role: 'AXRadioButton', label: 'Photos tab', x: 100, y: 100 }], 'Photos'), [100, 100]);
   assert.match(String(await go([button('Copy', 100, 100), button('Copy', 100, 200)], 'Copy')), /2 times/, 'two that are alike are still for the AI to place');
 });
@@ -129,6 +131,12 @@ test('live: sending does not stand still, nor deleting that the task speaks of; 
     const pc = computer({ controls: [button(name, 100, 100)] }); await pc.begin(task); await pc.do('click', { x: 100, y: 100 });
     assert.strictEqual(pc.events.filter((e) => e.kind === 'confirm_pill').length, moments, `${task} → ${name}`); assert.strictEqual(pc.clicks(), 1); await pc.end();
   }
+});
+
+test('live: what they say about sending and quitting while it works counts like what stood in the order, and the last word wins', () => {
+  const { needs } = require('../src/live-loop'); const send = { verdict: 'confirm', category: 'send', rule: 'send', reason: '"Send"' }; const cmd = { cmd: 'click' }; const el = { label: 'Send' };
+  const of = (task, ...after) => needs(send, cmd, task, { el, after });
+  assert.deepStrictEqual([of('write to Kim'), of('write to Kim', 'do not send it yet'), of('write to Kim', 'do not send it yet', 'now send it'), of('write to Kim but do not send it', 'ok, send it'), of('send it to Kim', 'make it shorter')], ['allow', 'pause', 'allow', 'allow', 'allow']);
 });
 
 test('live: what nobody named is deleted after one moment to stop it, the next ones of that kind follow at once; what the task forbids gets it each time', async () => {
@@ -361,4 +369,11 @@ test('live: a switch that is where it shall be is left alone; a menu, its open i
   menu = [...bar, { title: 'Center', x: 60, y: 40, w: 100, h: 20 }, { title: 'Table…', x: 60, y: 60, w: 100, h: 20, enabled: false }]; assert.strictEqual((await pc.do('click', { name: 'Center' })).ok, true); assert.deepStrictEqual([pc.calls[3][1].x, pc.calls[3][1].y], [110, 50]);
   menu = bar; const seen = await pc.do('click', { name: 'Read more' }); assert.strictEqual(seen.ok, true); assert.deepStrictEqual([pc.calls[4][1].x, pc.calls[4][1].y], [330, 306], 'the words that stand alone, not those in a sentence');
   const two = await pc.do('click', { name: 'Reply' }); assert.strictEqual(two.ok, false); assert.match(two.reason, /2 times/); assert.ok(asked.length && pc.clicks() === 5); assert.ok(pc.frames.every((f) => f.scale === 1), 'who gets a picture can tell its pixels from points'); await pc.end();
+});
+
+test('on a computer that somebody uses a test leaves the clipboard alone: the helper program declines to paste before it touches it', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'native', 'computer-helper', 'AkronComputerHelper.swift'), 'utf8');
+  const at = src.indexOf('func pasteText('); const body = src.slice(at, at + 600); assert.ok(at > 0);
+  assert.ok(body.indexOf('if leavesClipboard { return') > 0 && body.indexOf('if leavesClipboard { return') < body.indexOf('NSPasteboard.general'), 'asked before the clipboard is touched');
+  assert.match(src, /environment\["SWOOPDIVE_LEAVES_CLIPBOARD"\] != nil/);
 });

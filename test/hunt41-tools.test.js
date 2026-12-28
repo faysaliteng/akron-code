@@ -211,6 +211,8 @@ test('bug 9: Grep kills rg on abort and on its time limit', { skip: process.plat
   fs.writeFileSync(path.join(bin, 'rg'), '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 });
   const oldPath = process.env.PATH;
   const oldT = process.env.AKRON_GREP_TIMEOUT_MS;
+  const oldOff = process.env.AKRON_NATIVE_OFF;
+  process.env.AKRON_NATIVE_OFF = 'files'; // the way through the program rg; the search in Rust has this test in native-files.test.js
   process.env.PATH = bin + path.delimiter + oldPath;
   try {
     const ac = new AbortController();
@@ -226,6 +228,7 @@ test('bug 9: Grep kills rg on abort and on its time limit', { skip: process.plat
     assert.match(String(r2), /timed out/);
   } finally {
     process.env.PATH = oldPath;
+    if (oldOff === undefined) delete process.env.AKRON_NATIVE_OFF; else process.env.AKRON_NATIVE_OFF = oldOff;
     if (oldT === undefined) delete process.env.AKRON_GREP_TIMEOUT_MS; else process.env.AKRON_GREP_TIMEOUT_MS = oldT;
   }
 });

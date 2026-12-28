@@ -30,13 +30,14 @@ const updateDelta = require('./update-delta');
 /**
  * A Mac whose keychain holds the builder's own signing key (scripts/harden-fuses.js uses the same name) signs the new
  * app with it before it is put in place, so that macOS takes it for the same app and keeps its permissions. The
- * releases themselves are signed ad hoc, and on every other Mac these lines do nothing. The signing happens on a copy
+ * releases so far are signed ad hoc, and on every other Mac these lines do nothing. A release with Apple's signature is
+ * never signed over: macOS knows it by its team already, and its notarization would be lost. The signing happens on a copy
  * in the private temp folder ($1): a key that cannot be used (a locked keychain, a question nobody answers within a
  * minute) or a signature that does not verify leaves $APP_SRC the app as it was downloaded.
  */
 const LOCAL_SIGN_IDENTITY = 'Akron Code Local Signing';
 const LOCAL_SIGN_LINES = [
-  `if security find-identity -p codesigning 2>/dev/null | grep -qF '"${LOCAL_SIGN_IDENTITY}"'; then`,
+  `if security find-identity -p codesigning 2>/dev/null | grep -qF '"${LOCAL_SIGN_IDENTITY}"' && ! codesign -dvv "$APP_SRC" 2>&1 | grep -q '^Authority=Developer ID Application: '; then`,
   '  OWN="$1/own/Akron Code.app"; ENT="$1/own/entitlements.plist"; mkdir -p "$1/own"',
   '  if cp -Rc "$APP_SRC" "$OWN" 2>/dev/null && codesign -d --entitlements "$ENT" --xml "$OWN" 2>/dev/null && [ -s "$ENT" ]; then',
   `    codesign --force --sign '${LOCAL_SIGN_IDENTITY}' --entitlements "$ENT" "$OWN" >/dev/null 2>&1 &`,
@@ -47,10 +48,15 @@ const LOCAL_SIGN_LINES = [
   'fi',
 ];
 
-function isStoreInstall(proc = process) { return Boolean(proc && (proc.windowsStore || proc.mas)); }
+// A test build of the Rust version (docs/RUST-PORT.md) is treated the same way: it has another name and identifier than
+// the released app, which every release would put in its place. src-tauri/sidecar/boot.js sets both marks.
+const isTestBuild = (proc = process) => proc.akronTauri === true && proc.akronRelease !== true;
+function isStoreInstall(proc = process) { return Boolean(proc && (proc.windowsStore || proc.mas || isTestBuild(proc))); }
 const STORE_MANAGED_MESSAGE = 'This copy of Akron Code came from the Microsoft Store; updates arrive through the Store.';
-const storeManagedCheck = (currentVersion) => ({ ok: true, updateAvailable: false, storeManaged: true, currentVersion, latestVersion: currentVersion, message: STORE_MANAGED_MESSAGE });
-const storeManagedRefusal = () => ({ ok: false, storeManaged: true, error: STORE_MANAGED_MESSAGE });
+const TEST_BUILD_MESSAGE = 'This is a test build of Akron Code; it does not update itself. Install a newer one by hand.';
+const managedMessage = () => (isTestBuild() ? TEST_BUILD_MESSAGE : STORE_MANAGED_MESSAGE);
+const storeManagedCheck = (currentVersion) => ({ ok: true, updateAvailable: false, storeManaged: true, currentVersion, latestVersion: currentVersion, message: managedMessage() });
+const storeManagedRefusal = () => ({ ok: false, storeManaged: true, error: managedMessage() });
 
 const UPDATE_HOST = 'https://akroncode.dev';
 const DEFAULT_FEED_URL = `${UPDATE_HOST}/api/releases/latest`;
@@ -92,6 +98,7 @@ function parseLatestYml(text) {
   const verMatch = /^version:\s*['"]?([^\s'"]+)/m.exec(src);
   const pathMatch = /^path:\s*['"]?([^\r\n'"]+)/m.exec(src);
   const shaMatch = /^sha512:\s*['"]?([^\r\n'"]+)/m.exec(src);
+  const macMatch = /^minimumMacOS:\s*['"]?(\d+(?:\.\d+)*)/m.exec(src);
   const dateMatch = /^releaseDate:\s*['"]?([^\r\n'"]+)/m.exec(src);
   const urls = [];
   for (const m of src.matchAll(/-\s*url:\s*['"]?([^\r\n'"]+)/g)) {
@@ -102,6 +109,7 @@ function parseLatestYml(text) {
     path: pathMatch ? pathMatch[1].trim() : '',
     sha512: shaMatch ? shaMatch[1].trim() : '',
     releaseDate: dateMatch ? dateMatch[1].trim() : '',
+    minimumMacOS: macMatch ? macMatch[1] : '',
     urls,
   };
 }
@@ -119,12 +127,12 @@ function archMatchesAssetName(nameLower, platform, arch) {
 }
 
 // Linux install kind: 'appimage' (APPIMAGE set), 'deb' or 'rpm' (system package manager present), else 'other'.
-// The .deb and .rpm install the app under /opt/<product>/. A tar.gz unpacked anywhere else (a home folder) on a
-// Debian or Fedora system is not a package install: offering it a .deb told the user to `sudo apt install` a second
-// copy instead of updating the one they run. With `execPath` given, only an app running from /opt counts.
+// The .deb and .rpm install the app under /opt/<product>/, those of the Rust version under /usr/bin and /usr/lib. A tar.gz
+// unpacked anywhere else (a home folder) on a Debian or Fedora system is not a package install: offering it a .deb told the
+// user to `sudo apt install` a second copy instead of updating the one they run. With `execPath` given, only these count.
 function detectLinuxInstallKind(env = process.env, exists = fs.existsSync, execPath) {
   if (env && env.APPIMAGE) return 'appimage';
-  if (typeof execPath === 'string' && execPath && !execPath.startsWith('/opt/')) return 'other';
+  if (typeof execPath === 'string' && execPath && !/^\/(opt|usr\/(bin|lib))\//.test(execPath)) return 'other';
   try {
     if (exists('/usr/bin/dpkg') || exists('/bin/dpkg')) return 'deb';
     if (exists('/usr/bin/rpm') || exists('/bin/rpm')) return 'rpm';
@@ -359,6 +367,7 @@ async function checkViaWebFallback({
     releaseNotes: ymlMeta && ymlMeta.releaseDate ? `Published ${ymlMeta.releaseDate}` : '',
     htmlUrl: `${webBase}/releases/tag/v${latestVersion}`,
     publishedAt: (ymlMeta && ymlMeta.releaseDate) || '',
+    ...(ymlMeta ? { minimumMacOS: ymlMeta.minimumMacOS } : {}),
     asset: installer ? {
       name: installer.name,
       size: installer.size || 0,
@@ -369,7 +378,37 @@ async function checkViaWebFallback({
   };
 }
 
-async function checkForUpdates({
+/** This Mac's macOS ("13.3"); empty elsewhere and when it cannot be asked. */
+function macVersion() {
+  if (process.platform !== 'darwin') return '';
+  try { if (typeof process.getSystemVersion === 'function') return String(process.getSystemVersion() || ''); } catch (_) { /* ask below */ }
+  try { return require('child_process').execFileSync('/usr/bin/sw_vers', ['-productVersion'], { encoding: 'utf8', timeout: 5000 }).trim(); } catch (_) { return ''; }
+}
+
+/**
+ * Nothing is offered that this Mac cannot run. The release says the oldest macOS in its latest-mac.yml. A list that
+ * cannot be read, or without that line, holds nobody up: the new version itself still says it (src-tauri/src/older.rs).
+ */
+async function onlyWhatRuns(found, { platform, feedUrl, headers, fetchImpl, macOS }) {
+  if (platform !== 'darwin' || !found || !found.updateAvailable) return found;
+  const has = macOS === undefined ? macVersion() : macOS; if (!/^\d/.test(has)) return found;
+  let needs = found.minimumMacOS;
+  if (needs === undefined) {
+    try {
+      const r = await fetchImpl(`${repoWebBaseFromFeed(feedUrl)}/releases/download/v${found.latestVersion}/latest-mac.yml`, { redirect: 'follow', headers: { 'User-Agent': 'Akron-Code-Updater/1.5', ...headers }, signal: AbortSignal.timeout(10000) });
+      if (r.ok) needs = parseLatestYml(await r.text()).minimumMacOS;
+    } catch (_) { /* as without the line */ }
+  }
+  if (!needs || compareSemver(has, needs) >= 0) return found;
+  return { ...found, updateAvailable: false, asset: null, needsMacOS: needs, message: `Akron Code ${found.latestVersion} needs macOS ${needs} or later. This Mac has macOS ${has}, so this version stays.` };
+}
+
+async function checkForUpdates(o = {}) {
+  const { platform = process.platform, feedUrl = DEFAULT_FEED_URL, headers = {}, fetchImpl = global.fetch, macOS } = o;
+  return onlyWhatRuns(await findUpdate(o), { platform, feedUrl, headers, fetchImpl, macOS });
+}
+
+async function findUpdate({
   currentVersion = '1.0.0',
   platform = process.platform,
   arch = process.arch,
@@ -843,8 +882,13 @@ function cleanStaleUpdateCopies({ dir = os.tmpdir(), maxAgeMs = 24 * 60 * 60 * 1
   return removed;
 }
 
+// The Rust version is two programs: this Node and the shell that started it, which lives on for a moment and holds the
+// window, the program file and the place of "the one copy that may run". An update has to wait for both.
+const ownPids = (proc = process) => [proc.pid, ...(proc.akronTauri === true && proc.ppid > 1 ? [proc.ppid] : [])].map(String);
+
 // Waits (up to 60 s) for the old process to exit, then runs the new AppImage. Paths are arguments, never interpolated.
-const LINUX_RELAUNCH_SCRIPT = 'i=0; while kill -0 "$1" 2>/dev/null && [ $i -lt 300 ]; do sleep 0.2; i=$((i+1)); done; exec "$2"';
+// $1 and, for the Rust version, $3: what has to be gone first.
+const LINUX_RELAUNCH_SCRIPT = 'i=0; while { kill -0 "$1" 2>/dev/null || { [ -n "$3" ] && kill -0 "$3" 2>/dev/null; }; } && [ $i -lt 300 ]; do sleep 0.2; i=$((i+1)); done; exec "$2"';
 
 function applyLinuxAppImageSwap(stagedPath, currentAppImagePath = process.env.APPIMAGE) {
   if (!stagedPath || !fs.existsSync(stagedPath)) {
@@ -909,7 +953,7 @@ function countRunningWork(deps = {}) {
 
 // Starts the installer and waits briefly: a refused or cancelled start (SmartScreen block, UAC, bad file) must not
 // quit the app. A UAC prompt cancelled later, inside the elevated installer, cannot be seen from here.
-function launchInstaller(file, opts, strategy, extra) {
+function launchInstaller(file, opts, strategy, extra, args = []) {
   const spawnFn = typeof opts.spawn === 'function' ? opts.spawn : spawn;
   const waitMs = Number.isFinite(opts.startCheckMs) ? opts.startCheckMs : 1500;
   const quitApp = typeof opts.quitApp === 'function' ? opts.quitApp : null;
@@ -918,7 +962,7 @@ function launchInstaller(file, opts, strategy, extra) {
     const done = (r) => { if (settled) return; settled = true; resolve(r); };
     const fail = (why) => done({ ok: false, error: `The installer did not start (${why})`, strategy });
     try {
-      child = spawnFn(file, [], { detached: true, stdio: 'ignore', ...extra });
+      child = spawnFn(file, args, { detached: true, stdio: 'ignore', ...extra });
     } catch (e) { return fail(e && e.message ? e.message : String(e)); }
     if (child && typeof child.once === 'function') {
       child.once('error', (e) => { failed = (e && e.message) || 'error'; fail(failed); });
@@ -982,7 +1026,8 @@ function applyUpdate(stagedPath, opts = {}) {
             'set -e',
             'DONE=0',
             // A shell function sees its own arguments, not the script's, so the trap works on copies taken first.
-            'T_EXTRACT="$1"; T_APP="$3"; T_COPY="$4"; PID="$5"',
+            'T_EXTRACT="$1"; T_APP="$3"; T_COPY="$4"; PID="$5"; SHELL_PID="$6"',
+            'alive() { kill -0 "$PID" 2>/dev/null || { [ -n "$SHELL_PID" ] && kill -0 "$SHELL_PID" 2>/dev/null; }; }',
             'finish() {',
             '  if [ "$DONE" != 1 ]; then',
             '    if [ -d "$T_APP.bak" ]; then rm -rf "$T_APP" || true; mv "$T_APP.bak" "$T_APP" || true; fi',
@@ -994,8 +1039,8 @@ function applyUpdate(stagedPath, opts = {}) {
             'trap finish EXIT',
             // Wait for the running app to really exit (it may hold back its quit to close terminals), up to 60 s.
             // If it is still alive then, leave the old app alone: never swap a bundle under a running process.
-            'i=0; while kill -0 "$PID" 2>/dev/null && [ "$i" -lt 300 ]; do sleep 0.2; i=$((i+1)); done',
-            'if kill -0 "$PID" 2>/dev/null; then',
+            'i=0; while alive && [ "$i" -lt 300 ]; do sleep 0.2; i=$((i+1)); done',
+            'if alive; then',
             '  echo "$(date) akron update: the app is still running after 60 s; the update was not installed" >> "${TMPDIR:-/tmp}/akron-update.log" || true',
             '  DONE=1; exit 0',
             'fi',
@@ -1010,9 +1055,10 @@ function applyUpdate(stagedPath, opts = {}) {
             'open "$3" || true',
             'rm -rf "$3.bak" || true',
           ].join('\n');
-          spawn('/bin/zsh', ['-c', sh, 'akron-update', tmpExtract, stagedPath, targetApp, copyDir, String(opts.pid || process.pid)], { detached: true, stdio: 'ignore' }).unref();
+          spawn('/bin/zsh', ['-c', sh, 'akron-update', tmpExtract, stagedPath, targetApp, copyDir, ...(opts.pid ? [String(opts.pid)] : ownPids())], { detached: true, stdio: 'ignore' }).unref();
           handedOff = true;
-          if (quitApp) quitApp();
+          // The script above waits for this app to end. Packages a person added to the Python or Node inside it are kept first.
+          if (quitApp) Promise.race([require('./own-packages').keep(path.join(targetApp, 'Contents', 'Resources')), new Promise((r) => { setTimeout(r, 20000).unref(); })]).then(quitApp, quitApp);
           return { ok: true, launched: targetApp, strategy: 'mac-zip-swap' };
         }
         // Reveal .zip in Finder rather than auto-unzipping beside updates/ (keeps single Spotlight app)
@@ -1033,7 +1079,9 @@ function applyUpdate(stagedPath, opts = {}) {
         return { ok: true, launched: verifiedOriginal, path: verifiedOriginal, strategy: 'win-portable', manualInstall: true, installed: false,
           message: 'Downloaded ' + path.basename(verifiedOriginal) + '. This is the portable Akron Code: quit Akron, then use this file in place of the old portable .exe.' };
       }
-      return launchInstaller(stagedPath, opts, 'win-nsis', { windowsHide: false }).then((r) => { if (!r.ok) dropCopy(); return r; });
+      // The Rust version updates itself without questions: a bar, then the app again (/P /R), the shortcuts as they are.
+      const quiet = process.akronTauri === true ? ['/P', '/R', '/UPDATE'] : [];
+      return launchInstaller(stagedPath, opts, 'win-nsis', { windowsHide: false }, quiet).then((r) => { if (!r.ok) dropCopy(); return r; });
     } else {
       if (/\.tar\.gz$/i.test(stagedPath)) {
         // Extract next to the verified download (the updates folder), never inside the temp copy folder that is deleted later.
@@ -1072,7 +1120,8 @@ function applyUpdate(stagedPath, opts = {}) {
       }
       if (swapped.swapped) {
         // The old app still holds the single-instance lock: start the new copy only once this PID is gone.
-        spawn('/bin/sh', ['-c', LINUX_RELAUNCH_SCRIPT, 'sh', String(process.pid), swapped.target], { detached: true, stdio: 'ignore' }).unref();
+        const [pid, ...shell] = ownPids();
+        spawn('/bin/sh', ['-c', LINUX_RELAUNCH_SCRIPT, 'sh', pid, swapped.target, ...shell], { detached: true, stdio: 'ignore' }).unref();
         if (quitApp) quitApp();
         return swapped;
       }
@@ -1202,6 +1251,7 @@ module.exports = {
   LOCAL_SIGN_LINES,
   isStoreInstall,
   STORE_MANAGED_MESSAGE,
+  TEST_BUILD_MESSAGE,
   LINUX_RELAUNCH_SCRIPT,
   makeSafeFetch,
   isStrictSemver,

@@ -6,7 +6,7 @@
  * short worker thread and gives its answer. The function has to be plain: files in, a plain object out.
  *
  * One after the other for each module, so two calls never write the same files at the same time. On other systems, and where no
- * worker or no module can be had there, it runs on the main thread as before.
+ * worker or no module can be had there, it runs on the main thread as before. The Rust version does it beside on every system.
  */
 const IN_WORKER = `
 const { parentPort, workerData: d } = require('worker_threads');
@@ -18,7 +18,7 @@ parentPort.postMessage(a || { missing: 'no such function' });
 
 const turns = new Map(); // module file -> the call before this one
 
-function beside(file, name, args = [], { worker = process.platform === 'win32' } = {}) {
+function beside(file, name, args = [], { worker = process.platform === 'win32' || require('./app-host').inTauriSidecar() } = {}) {
   const here = () => require(file)[name](...args);
   const run = () => new Promise((resolve, reject) => {
     const direct = () => { try { resolve(here()); } catch (e) { reject(e); } };

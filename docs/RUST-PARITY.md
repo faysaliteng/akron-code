@@ -1,0 +1,325 @@
+# Rust version: parity with the Electron version
+
+Made by `node scripts/tauri/parity.js --write` from the code of version 1.9.0; do not edit by hand. The reasons come from `src-tauri/sidecar/electron-shim/gaps.js`, what was seen from `docs/rust-parity-tried.json` (`scripts/tauri/seen.js`).
+
+- **works**: seen in a running app of that system, by every proof that `scripts/tauri/proofs.js` asks for.
+- **open**: the code is there and reaches no gap, but not everything of it was seen yet. "From the code" has a column of its own.
+- **worse**, **missing**: known to be so.
+
+The Rust version replaces the old one on a system when none of its features is open, worse or missing there.
+
+## Where it was seen
+
+| System | Commit | Where | Proofs |
+|---|---|---|---|
+| macOS | c75427f | GitHub, macOS 26 | over-old |
+| macOS | b9f8d3cebb5b608bd84ad90270bcea40b37527fd | GitHub, macOS, run 52321669533 | calls-proof, extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, self-update, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
+| Windows | c75427f | GitHub, Windows Server 2025 | over-old |
+| Windows | b666b8d5a9e6559152f1d094f5f84c6ed8551606 | GitHub, Windows Server 2025, run 52320448925 | calls-proof, extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, self-update, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
+| Linux | 836cbcf | GitHub, Ubuntu 24.04 | over-old |
+| Linux | 6e1863298b49b9cabe2eb9d1aa9f52c5e2e6bb4a | GitHub, Ubuntu, run 52320458348 | calls-proof, extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, self-update, smoke, tour-atoms, tour-settings, tour, window-proof |
+
+## Summary
+
+|  | lines | macOS: works / open / worse / missing | Windows: works / open / worse / missing | Linux: works / open / worse / missing |
+|---|---|---|---|---|
+| Features | 50 | 50 / 0 / 0 / 0 | 50 / 0 / 0 / 0 | 50 / 0 / 0 / 0 |
+| Channels | 715 | 665 / 50 / 0 / 0 | 661 / 54 / 0 / 0 | 666 / 49 / 0 / 0 |
+| Electron calls and events in use | 199 | 185 / 14 / 0 / 0 | 183 / 16 / 0 / 0 | 172 / 27 / 0 / 0 |
+
+| From the code alone | lines | macOS: works / worse / missing | Windows: works / worse / missing | Linux: works / worse / missing |
+|---|---|---|---|---|
+| Features | 50 | 50 / 0 / 0 | 50 / 0 / 0 | 50 / 0 / 0 |
+| Channels | 715 | 715 / 0 / 0 | 715 / 0 / 0 | 715 / 0 / 0 |
+| Electron calls and events in use | 199 | 199 / 0 / 0 | 199 / 0 / 0 | 199 / 0 / 0 |
+| Pages and views (files) | 192 | 192 / 0 / 0 | 192 / 0 / 0 | 192 / 0 / 0 |
+| Browser abilities the window uses | 20 | 20 / 0 / 0 | 20 / 0 / 0 | 20 / 0 / 0 |
+
+## Features
+
+| Feature | macOS | Windows | Linux | from the code | channels seen | proof | still to be seen |
+|---|---|---|---|---|---|---|---|
+| Chat with every AI (API keys, sign-ins, own servers, free router) | works | works | works | works | 41 / 41 / 41 of 48 | the walk through the app (tour.js): 7; a message and its answer (smoke.js): 1 | - |
+| Command line agents (Claude Code, Codex, Gemini, Copilot, Kimi, Cursor, OpenCode …) | works | works | works | works | 10 / 10 / 10 of 19 | the walk through the app (tour.js): 3 | - |
+| Sub-agents, swarm, teammates | works | works | works | works | 20 / 20 / 20 of 20 | the walk through the app (tour.js): 4 | - |
+| SwoopDive with its button, bar and pointer | works | works | works | works | 11 / 11 / 11 of 12 | the walk through the app (tour.js): 2; it sees a real screen (tour.js --show): 1; macOS: its windows, its sign, Stop (window-proof.js): 8; Windows: its windows, its sign, Stop (window-proof.js): 7; Linux: its windows, its sign, Stop (window-proof.js): 3 | - |
+| Voice: typing, reading aloud, talking | works | works | works | works | 3 / 3 / 3 of 3 | the walk through the app (tour.js): 3; a spoken sentence becomes text (tour.js --show): 1; Bengali is read by a natural voice and written in its own letters (tour.js --show): 1; the microphone, also while the window is hidden (page-proof.js): 1 | - |
+| Browser pane with the agent's own tools | works | works | works | works | 30 / 30 / 30 of 30 | pages, tabs, the agent's hands, what a page may not (guest-check.js): 18; pictures of a page (page-proof.js): 2 | - |
+| Live preview of the user's own app | works | works | works | works | 1 / 1 / 1 of 1 | a dev server in its frame, what goes wrong there, an element picked (guest-check.js): 4 | - |
+| Browser extension in the user's Chrome | works | works | works | works | 3 / 3 / 3 of 4 | the walk through the app (tour.js): 2 | - |
+| VS Code extensions (views, icons, themes) | works | works | works | works | 6 / 6 / 6 of 10 | the walk through the app (tour.js): 2; windows of extensions with their background (extension-proof.js): 7 | - |
+| Terminals | works | works | works | works | 14 / 14 / 14 of 14 | the walk through the app (tour.js): 4; a command typed into the terminal (smoke.js): 1 | - |
+| Editor, files, search, language servers | works | works | works | works | 35 / 35 / 35 of 35 | the walk through the app (tour.js): 7; open a project, change a file, save it (first-steps.js): 9 | - |
+| Debugger and notebooks | works | works | works | works | 11 / 11 / 11 of 11 | the walk through the app (tour.js): 3 | - |
+| Git, pull requests, git accounts | works | works | works | works | 38 / 38 / 38 of 41 | the walk through the app (tour.js): 6 | - |
+| Worktrees | works | works | works | works | 10 / 10 / 10 of 10 | the walk through the app (tour.js): 1 | - |
+| SSH, remote computers, containers, virtual machines | works | works | works | works | 19 / 16 / 21 of 24 | the walk through the app (tour.js): 3 | - |
+| Cloud tasks and sync | works | works | works | works | 29 / 29 / 29 of 30 | the walk through the app (tour.js): 1 | - |
+| MCP servers and connectors | works | works | works | works | 15 / 15 / 15 of 15 | the walk through the app (tour.js): 1 | - |
+| Skills, plugins, agents, hooks | works | works | works | works | 33 / 33 / 33 of 34 | the walk through the app (tour.js): 3 | - |
+| Memory, notebooks, documents, notepads | works | works | works | works | 32 / 32 / 32 of 32 | the walk through the app (tour.js): 6 | - |
+| Automations and schedules | works | works | works | works | 5 / 5 / 5 of 6 | the walk through the app (tour.js): 1 | - |
+| Phone link | works | works | works | works | 8 / 8 / 8 of 8 | the walk through the app (tour.js): 1 | - |
+| Linear, BugBot, Slack relays | works | works | works | works | 11 / 11 / 11 of 12 | the walk through the app (tour.js): 1 | - |
+| Pictures, films, documents, PDF | works | works | works | works | 19 / 19 / 19 of 26 | the walk through the app (tour.js): 4; two sheets with known text (page-proof.js): 1 | - |
+| Check of made pages by eye | works | works | works | works | 1 / 1 / 1 of 1 | pictures, errors, requests, a sign-in flow (page-proof.js): 3 | - |
+| Chats kept on this computer (database, search, trash, archive) | works | works | works | works | 18 / 18 / 18 of 18 | the walk through the app (tour.js): 2; old and new chats, search, a new start (first-steps.js): 8 | - |
+| Usage, plans, storage page | works | works | works | works | 4 / 4 / 4 of 4 | the walk through the app (tour.js): 1 | - |
+| Licence and sign-in to Akron | works | works | works | works | 11 / 11 / 11 of 11 | the walk through the app (tour.js): 1; the first setup of a new person (first-steps.js): 6 | - |
+| Permission questions and safety rules | works | works | works | works | 17 / 17 / 17 of 18 | the walk through the app (tour.js): 3 | - |
+| Settings, backup, repair | works | works | works | works | 9 / 9 / 9 of 13 | the walk through the app (tour.js): 3 | - |
+| Keyboard shortcuts | works | works | works | works | 3 / 3 / 3 of 3 | the walk through the app (tour.js): 2; a key reaches the back end (page-proof.js): 1 | - |
+| Quick Entry (shortcut from anywhere) | works | works | works | works | 2 / 2 / 2 of 2 | the walk through the app (tour.js): 1 | - |
+| Several windows, split view | works | works | works | works | 5 / 5 / 5 of 5 | the walk through the app (tour.js): 2 | - |
+| Clipboard with pictures | works | works | works | works | 0 / 0 / 0 of 4 | the walk through the app (tour.js): 1 | - |
+| Files dropped on the window | works | works | works | works | - | macOS: a file pulled from another window onto the app, with its place on the disk: 1; Windows, Linux: a file pulled from another window onto the app, with its place on the disk: 2 | - |
+| Notifications, with a click that opens the chat | works | works | works | works | 3 / 3 / 3 of 3 | the walk through the app (tour.js): 1; macOS, Windows: a real one, clicked with the mouse (system-proof.js): 1 | - |
+| Tray, menus, dock | works | works | works | works | 1 / 1 / 1 of 1 | the walk through the app (tour.js): 1 | - |
+| Links akron:// and helio:// | works | works | works | works | - | the walk through the app (tour.js): 1; macOS, Windows: entered in the system, opened by another program (system-proof.js): 1 | - |
+| Start at login, keep awake | works | works | works | works | 1 / 1 / 1 of 1 | the walk through the app (tour.js): 1; macOS, Windows: entered in the system and taken out (system-proof.js): 1 | - |
+| Updates of the app | works | works | works | works | 3 / 3 / 3 of 10 | the walk through the app (tour.js): 1; macOS: the version people have today becomes this one, with all that it kept (over-old.js): 3; the running app puts a new version in its own place and is there again (self-update.js): 3; Windows: the version people have today becomes this one, with all that it kept (over-old.js): 5; Linux: the version people have today becomes this one, with all that it kept (over-old.js): 2 | - |
+| Languages of the window | works | works | works | works | - | the walk through the app (tour.js): 1 | - |
+| Right-click menus | works | works | works | works | - | macOS, Windows: links, words, pictures, fields, spelling (page-proof.js): 11; Linux: links, words, pictures, fields, spelling (page-proof.js): 12 | - |
+| Questions of a page wait for their answer | works | works | works | works | - | yes, no, a long wait, a message (page-proof.js): 5 | - |
+| Unsaved work: asked before a window closes, reloads or the app quits | works | works | works | works | - | a changed file in the editor (first-steps.js): 2; what the page kept in its last moment (first-steps.js): 1 | - |
+| Every setting stays after a new start | works | works | works | works | - | each switch, choice and field of every settings page (tour-settings.js): 27 | - |
+| Secrets of an Electron user are taken over | works | works | works | works | - | a saved key is opened (first-steps.js): 1 | - |
+| Settings, chats and projects of an Electron user are taken over | works | works | works | works | - | all that a made-up user had (first-steps.js): 6 | - |
+| Sign-ins of the browser pane are taken over | works | works | works | works | - | the walk through the app (tour.js): 1 | - |
+| Crash reports and stall watch | works | works | works | works | 6 / 6 / 6 of 6 | the walk through the app (tour.js): 2 | - |
+| Download and installation for this system | works | works | works | works | - | macOS, Windows: the package installed and started (self-check.js): 2; Linux: the package installed and started (self-check.js): 1 | - |
+| Everything else (channels in none of the lines above) | works | works | works | works | 0 / 0 / 0 of 197 | the walk through the app (tour.js): 1 | - |
+
+## Known to be worse or missing
+
+Nothing.
+
+## Electron calls and events not seen everywhere
+
+| Call or #event | macOS | Windows | Linux | used in | note |
+|---|---|---|---|---|---|
+| `App#activate` | works | open | open | main.js |  |
+| `App#child-process-gone` | open | open | open | crash-report.js, gpu-safe.js | Windows tells of the drawing and helper processes; WebKit repairs its own by itself and says nothing |
+| `App#open-url` | works | open | open | main.js |  |
+| `App#second-instance` | open | works | works | main.js |  |
+| `App.disableHardwareAcceleration` | open | works | open | gpu-safe.js | Windows: --disable-gpu for the app's pages and the browser pane |
+| `App.dock` | works | open | open | main.js, notifications.js |  |
+| `App.hide` | works | open | open | swoopdive-underneath.js |  |
+| `App.setAppUserModelId` | open | open | open | main.js | toasts carry the app's own id: written, not tried in the app yet |
+| `App.setLoginItemSettings` | works | works | open | app-system.js | macOS 13 and newer, and Windows: written, not tried (a test build must not enter itself) |
+| `BrowserWindow#query-session-end` | open | works | open | last-window-guard.js |  |
+| `BrowserWindow#session-end` | open | works | open | last-window-guard.js, quit-guard.js |  |
+| `BrowserWindow.flashFrame` | open | works | open | notifications.js |  |
+| `BrowserWindow.getOpacity` | works | works | open | swoopdive-underneath.js |  |
+| `BrowserWindow.isContentProtected` | works | open | open | swoopdive-underneath.js |  |
+| `BrowserWindow.isFocusable` | works | open | open | ipc/ipc-swoopdive.js |  |
+| `BrowserWindow.maximize` | works | open | open | window-modes.js, windowstate.js |  |
+| `BrowserWindow.moveTop` | open | works | works | computer-hud.js |  |
+| `BrowserWindow.setShape` | open | works | works | swoopdive-underneath.js | SwoopDive, the hole in the window beneath: Windows written, not yet seen; macOS and Linux never ask for it (swoopdive-underneath.js) |
+| `BrowserWindow.setTitleBarOverlay` | open | works | open | ipc/ipc-features.js, main.js | the window's own strip with its buttons |
+| `BrowserWindow.unmaximize` | works | open | open | window-modes.js |  |
+| `Dock.bounce` | works | open | open | ipc/ipc-phone.js, notifications.js |  |
+| `Dock.setBadge` | works | open | open | notifications.js |  |
+| `PowerMonitor.getSystemIdleTime` | open | open | works | swoopdive-underneath.js | Linux: X11, GNOME and KDE; other Wayland desktops do not say it ("in use"), as with Electron |
+| `SafeStorage.decryptString` | works | works | open | secretstore.js, swoopdive-host.js | with the key above |
+| `SafeStorage.encryptString` | works | works | open | secretstore.js, swoopdive-host.js | with the key above |
+| `Screen.dipToScreenRect` | open | works | open | swoopdive-underneath.js |  |
+| `Screen.screenToDipPoint` | open | works | open | ipc/ipc-swoopdive.js |  |
+| `SystemPreferences.getMediaAccessStatus` | works | open | open | computeruse.js, ipc/ipc-self-heal.js |  |
+| `SystemPreferences.isTrustedAccessibilityClient` | works | open | open | computer.js, computeruse.js, ipc/ipc-self-heal.js, ipc/ipc-swoopdive.js |  |
+| `Tray#click` | open | open | open | main.js |  |
+| `WebContents#did-navigate-in-page` | works | works | open | computer-hud.js |  |
+
+## Channels not seen yet
+
+Their handler is there. One that only refused in the trial (no account, no key) is among them.
+
+| System | channels |
+|---|---|
+| macOS | 50: autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:cu, autobot:depsInstallLsp, autobot:devcontainerStop, autobot:devcontainerUp, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:replyRecap, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:slidesUpload, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
+| Windows | 54: autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:cu, autobot:depsInstallLsp, autobot:devcontainerStop, autobot:devcontainerUp, autobot:envTestSsh, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:replyRecap, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:slidesUpload, autobot:speak, autobot:sshListDir, autobot:sshTrustHostKey, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
+| Linux | 49: autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:cu, autobot:depsInstallLsp, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:replyRecap, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:slidesUpload, autobot:speak, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
+
+## Pages and views
+
+How many of the channels that a file asks for were seen (macOS / Windows / Linux).
+
+| File | channels seen | of |
+|---|---|---|
+| components/AboutSection.jsx | 19 / 18 / 19 | 20 |
+| components/AgentCardStack.jsx | 1 / 1 / 1 | 1 |
+| components/AutomationsView.jsx | 32 / 31 / 32 | 33 |
+| components/CliLoginModal.jsx | 7 / 7 / 7 | 10 |
+| components/CodeReviewPane.jsx | 20 / 19 / 20 | 22 |
+| components/DuetReviewPanel.jsx | 1 / 1 / 1 | 1 |
+| components/EventTriggerFields.jsx | 3 / 3 / 3 | 3 |
+| components/InteractiveTutorialModal.jsx | 4 / 4 / 4 | 4 |
+| components/LicenseGate.jsx | 13 / 12 / 13 | 14 |
+| components/LightSetup.jsx | 13 / 12 / 13 | 14 |
+| components/LiveProgress.jsx | 1 / 1 / 1 | 1 |
+| components/MediaDocCard.jsx | 3 / 3 / 3 | 3 |
+| components/MediaStudioView.jsx | 6 / 6 / 6 | 6 |
+| components/MissionControlPane.jsx | 14 / 13 / 14 | 15 |
+| components/ProactiveDashboard.jsx | 5 / 5 / 5 | 5 |
+| components/ProjectTrustCard.jsx | 1 / 1 / 1 | 1 |
+| components/QuestionDock.jsx | 13 / 12 / 13 | 14 |
+| components/StatusBar.jsx | 28 / 27 / 28 | 29 |
+| components/browser/BrowserPaneView.jsx (has guest pages) | 28 / 27 / 28 | 29 |
+| components/chat/AddDocsDialog.jsx | 1 / 1 / 1 | 1 |
+| components/chat/AgentTerminal.jsx | 32 / 31 / 32 | 35 |
+| components/chat/AgentTerminals.jsx | 2 / 2 / 2 | 2 |
+| components/chat/CacheTimerChip.jsx | 1 / 1 / 1 | 1 |
+| components/chat/ClaudeImportBanner.jsx | 2 / 2 / 2 | 2 |
+| components/chat/ComputerBar.jsx | 1 / 1 / 1 | 1 |
+| components/chat/DocPreviewPane.jsx | 14 / 13 / 14 | 15 |
+| components/chat/EnvExecRows.jsx | 3 / 3 / 4 | 4 |
+| components/chat/EnvPanelRows.jsx | 3 / 3 / 3 | 3 |
+| components/chat/EnvPanelView.jsx | 60 / 56 / 60 | 65 |
+| components/chat/InputBarView.jsx | 277 / 273 / 278 | 297 |
+| components/chat/IssuesPrCard.jsx | 31 / 30 / 31 | 33 |
+| components/chat/LibraryViews.jsx | 31 / 31 / 31 | 33 |
+| components/chat/ModelPickerPopover.jsx | 23 / 22 / 23 | 27 |
+| components/chat/PaneControls.jsx | 14 / 13 / 14 | 15 |
+| components/chat/PlanUsageCard.jsx | 1 / 1 / 1 | 1 |
+| components/chat/PluginsMenu.jsx | 5 / 5 / 5 | 6 |
+| components/chat/PrReviewList.jsx | 27 / 26 / 27 | 29 |
+| components/chat/PromptSuggestions.jsx | 2 / 2 / 2 | 3 |
+| components/chat/ReadAloudButton.jsx | 16 / 15 / 16 | 17 |
+| components/chat/RemoteControlRow.jsx | 7 / 7 / 7 | 7 |
+| components/chat/SideChatPane.jsx | 14 / 13 / 14 | 15 |
+| components/chat/SpecsPane.jsx | 5 / 5 / 5 | 5 |
+| components/chat/SshHostDialog.jsx | 5 / 2 / 5 | 5 |
+| components/chat/StreamingMarkdown.jsx | 13 / 12 / 13 | 14 |
+| components/chat/TokenUsageChip.jsx | 13 / 12 / 13 | 14 |
+| components/chat/VmLiveView.jsx | 1 / 1 / 1 | 3 |
+| components/chat/WorkspaceViews.jsx | 207 / 203 / 207 | 216 |
+| components/chat/WorktreeChip.jsx | 18 / 17 / 18 | 19 |
+| components/common/ErrorBoundary.jsx | 1 / 1 / 1 | 1 |
+| components/customizations/ClaudeMarketplaces.jsx | 18 / 18 / 18 | 18 |
+| components/customizations/CustomizationsHub.jsx | 40 / 40 / 40 | 42 |
+| components/customizations/DesktopRecorderPanel.jsx | 1 / 1 / 1 | 1 |
+| components/customizations/FeaturedPacks.jsx | 5 / 5 / 5 | 6 |
+| components/customizations/OrcaPlugins.jsx | 20 / 20 / 20 | 21 |
+| components/customizations/PluginReviews.jsx | 3 / 3 / 3 | 3 |
+| components/firstrun/FirstRun.jsx | 74 / 71 / 75 | 85 |
+| components/firstrun/FirstRunSettings.jsx | 29 / 29 / 29 | 31 |
+| components/firstrun/LookPicker.jsx | 3 / 3 / 3 | 3 |
+| components/inbox/ActivityInbox.jsx | 2 / 2 / 3 | 3 |
+| components/inbox/AgentHub.jsx | 11 / 11 / 12 | 12 |
+| components/notepads/NotepadsPage.jsx | 20 / 19 / 20 | 21 |
+| components/palette/JumpPalette.jsx | 4 / 4 / 4 | 4 |
+| components/projects/NewWorkspacePanel.jsx | 3 / 3 / 3 | 3 |
+| components/projects/ProjectsPage.jsx | 14 / 14 / 14 | 14 |
+| components/sidebar/AccountMenu.jsx | 17 / 16 / 17 | 18 |
+| components/sidebar/ProjectsSidebar.jsx | 5 / 5 / 6 | 6 |
+| components/sidebar/RecentlyDeleted.jsx | 2 / 2 / 2 | 2 |
+| components/statusbar/Popover.jsx | 13 / 12 / 13 | 14 |
+| components/statusbar/RightSegments.jsx | 13 / 12 / 13 | 14 |
+| components/statusbar/SegmentMenu.jsx | 13 / 12 / 13 | 14 |
+| components/statusbar/SidebarFoot.jsx | 15 / 14 / 15 | 16 |
+| components/statusbar/UsageSegment.jsx | 13 / 12 / 13 | 14 |
+| components/swarm/TeamRoutingBoard.jsx | 13 / 12 / 13 | 14 |
+| components/swoopdive/SwoopDivePanel.jsx | 5 / 5 / 5 | 6 |
+| components/teammates/TeammateHome.jsx | 5 / 5 / 5 | 5 |
+| components/teammates/TeammatesPage.jsx | 9 / 9 / 9 | 9 |
+| components/teammates/TeammatesSidebar.jsx | 5 / 5 / 5 | 5 |
+| components/worktrees/WorktreeActions.jsx | 5 / 5 / 5 | 5 |
+| features/AppModals.jsx | 5 / 5 / 5 | 5 |
+| features/ProjectMemorySection.jsx | 3 / 3 / 3 | 3 |
+| features/WorkspacePanels.jsx | 11 / 11 / 11 | 11 |
+| ide/AgentChangesPanel.jsx | 4 / 4 / 4 | 4 |
+| ide/CloneDialog.jsx | 3 / 3 / 3 | 3 |
+| ide/EmbedModeButton.jsx | 1 / 1 / 1 | 1 |
+| ide/FileTree.jsx | 19 / 18 / 19 | 21 |
+| ide/FimSettingsButton.jsx | 14 / 13 / 14 | 15 |
+| ide/GitPanel.jsx | 22 / 22 / 22 | 22 |
+| ide/IdeStatusBar.jsx | 17 / 16 / 17 | 18 |
+| ide/IdeWorkbench.jsx | 94 / 93 / 94 | 96 |
+| ide/InlineEditWidget.jsx | 4 / 4 / 4 | 4 |
+| ide/MindMapView.jsx | 1 / 1 / 1 | 1 |
+| ide/MonacoPane.jsx | 21 / 20 / 21 | 22 |
+| ide/NotebookPane.jsx | 4 / 4 / 4 | 4 |
+| ide/QuickOpenModal.jsx | 2 / 2 / 2 | 2 |
+| ide/SearchPanel.jsx | 2 / 2 / 2 | 2 |
+| ide/TerminalCmdK.jsx | 2 / 2 / 2 | 2 |
+| ide/TerminalPanel.jsx | 18 / 18 / 18 | 18 |
+| ide/ThemesPanel.jsx | 14 / 13 / 14 | 16 |
+| ide/debug/DebugView.jsx | 1 / 1 / 1 | 1 |
+| ide/lazyViews.jsx | 95 / 94 / 95 | 97 |
+| ide/preview/LivePreviewPane.jsx (has guest pages) | 4 / 4 / 4 | 4 |
+| ide/scm/MergeEditor.jsx | 5 / 5 / 5 | 5 |
+| ide/scm/ScmDiffView.jsx | 3 / 3 / 3 | 3 |
+| ide/scm/ScmEditorHost.jsx | 5 / 5 / 5 | 5 |
+| ide/scm/ScmPanelParts.jsx | 6 / 6 / 6 | 6 |
+| components/settings/AgentsMdSection.jsx | 4 / 4 / 4 | 4 |
+| components/settings/AutoPickCard.jsx | 1 / 1 / 1 | 1 |
+| components/settings/BugBotRelayCard.jsx | 9 / 9 / 9 | 9 |
+| components/settings/DocsIndexCard.jsx | 2 / 2 / 2 | 2 |
+| components/settings/ExecEnvCards.jsx | 2 / 2 / 4 | 4 |
+| components/settings/ExtendedSettingsPanels.jsx | 28 / 28 / 28 | 30 |
+| components/settings/HealthResetPanel.jsx | 28 / 28 / 28 | 30 |
+| components/settings/LinearAgentCard.jsx | 6 / 6 / 6 | 7 |
+| components/settings/LinkOpenRow.jsx | 2 / 2 / 2 | 2 |
+| components/settings/LookLayoutCard.jsx | 3 / 3 / 3 | 3 |
+| components/settings/MigrationWizard.jsx | 5 / 5 / 5 | 5 |
+| components/settings/NetworkPrivacyCard.jsx | 2 / 2 / 2 | 2 |
+| components/settings/OrchPaidProvidersPanel.jsx | 13 / 13 / 13 | 16 |
+| components/settings/OrgSection.jsx | 2 / 2 / 2 | 2 |
+| components/settings/ParadevIntegrationCard.jsx | 3 / 3 / 3 | 5 |
+| components/settings/PartsSection.jsx | 1 / 1 / 1 | 1 |
+| components/settings/PhoneLinkCard.jsx | 6 / 6 / 6 | 6 |
+| components/settings/PlanUsagePanel.jsx | 1 / 1 / 1 | 1 |
+| components/settings/ProjectSettingsPanel.jsx | 1 / 1 / 1 | 1 |
+| components/settings/RemotePairing.jsx | 2 / 2 / 2 | 2 |
+| components/settings/SettingsModalBody.jsx | 332 / 328 / 333 | 360 |
+| components/settings/SettingsSections.jsx | 72 / 69 / 73 | 83 |
+| components/settings/SettingsSyncCard.jsx | 9 / 9 / 9 | 9 |
+| components/settings/SettingsView.jsx | 332 / 328 / 333 | 360 |
+| components/settings/ShortcutsEditor.jsx | 3 / 3 / 3 | 3 |
+| components/settings/StorageSection.jsx | 1 / 1 / 1 | 1 |
+| components/settings/UsageHistorySection.jsx | 13 / 12 / 13 | 14 |
+| components/settings/VoiceSection.jsx | 6 / 6 / 6 | 7 |
+| components/settings/YourServerSection.jsx | 1 / 1 / 1 | 1 |
+| App.jsx (has guest pages) | 84 / 84 / 84 | 85 |
+| main.jsx | 2 / 2 / 2 | 2 |
+| hooks/slashCommands.jsx | 26 / 26 / 26 | 26 |
+| hooks/useAppResilience.js | 9 / 9 / 9 | 9 |
+| hooks/useAutobotEventStream.js | 3 / 3 / 3 | 3 |
+| hooks/useComposerVoice.js | 1 / 1 / 1 | 1 |
+| hooks/useContinueInChat.js | 2 / 2 / 2 | 2 |
+| hooks/usePerConvSessionState.js | 6 / 6 / 6 | 6 |
+| hooks/useRendererReady.js | 1 / 1 / 1 | 1 |
+| hooks/useStoreProjects.js | 2 / 2 / 2 | 2 |
+| hooks/useTeammateFeed.js | 3 / 3 / 3 | 3 |
+| hooks/useVoiceConversation.js | 3 / 2 / 2 | 3 |
+
+## Browser abilities the window uses
+
+From the code.
+
+| Ability | macOS | Windows | Linux | files | note |
+|---|---|---|---|---|---|
+| &lt;webview> guest pages | works | works | works | 5 |  |
+| Paths of dropped files (webUtils.getPathForFile) | works | works | works | 1 |  |
+| Drag and drop inside the window | works | works | works | 5 |  |
+| Microphone (getUserMedia) | works | works | works | 4 |  |
+| Audio worklet | works | works | works | 1 |  |
+| Speech recognition of the browser | works | works | works | 1 | only a last resort; the app has its own |
+| Speech output of the browser | works | works | works | 1 |  |
+| Workers | works | works | works | 2 |  |
+| Clipboard: read by script | works | works | works | 1 |  |
+| Clipboard: write by script | works | works | works | 9 |  |
+| Window dragging by CSS (-webkit-app-region) | works | works | works | 5 |  |
+| Browser storage (localStorage) | works | works | works | 36 |  |
+| requestIdleCallback | works | works | works | 1 |  |
+| OffscreenCanvas | works | works | works | 1 |  |
+| Notifications of the browser | works | works | works | 1 |  |
+| Pop-up windows (window.open) | works | works | works | 6 |  |
+| Right-click menu of the page | works | works | works | 4 |  |
+| Scroll bars drawn by CSS (::-webkit-scrollbar) | works | works | works | 3 |  |
+| Blurred backgrounds (backdrop-filter) | works | works | works | 9 |  |
+| Custom elements zoom (CSS zoom) | works | works | works | 1 |  |
+
+## Settings pages
+
+General, Appearance, Notifications, Shortcuts, Models & Accounts, Orchestrator & Swarm, Images & Video APIs, Usage history, Memory & Notebooks, AGENTS.md, Capabilities & Tools, Skills & Plugins, MCP Connectors, Project & Budget, Worktrees, Environments, Import & Migrate, Git accounts, Browser Extension, Server & Pairing, Voice & Dictation, Reverse Engineering, Permissions & Privacy, Storage, Runtimes & Updates, About & License, Give Feedback

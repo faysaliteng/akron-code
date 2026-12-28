@@ -1,4 +1,4 @@
-'use strict'; require('./win-hide-console').install(); try { require('./env-hygiene').stripInheritedClaudeSession(process.env); } catch (_) {} // Windows: no console window per child process; started from a Claude Code session: its private variables stay out of every CLI and terminal
+'use strict'; require('./win-hide-console').install(); try { require('./env-hygiene').stripInheritedClaudeSession(process.env); } catch (_) {} require('./parts').install(); // Windows: no console window per child process; started from a Claude Code session: its private variables stay out of every CLI and terminal
 const { app, BrowserWindow, ipcMain, shell, dialog, Menu, Tray, globalShortcut, nativeImage, protocol, session, screen, clipboard, nativeTheme } = require('electron');
 const winSec = require('./window-security'); winSec.guardShellOpenExternal(shell); winSec.installPopupBackstop(app, shell); winSec.installWebviewFileGuard(app, { session, net: require('electron').net }); // 46v: one guard on the system opener (file:, smb: and custom schemes can run programs); no pop-up becomes a bare window
 require('./license-guard').install(ipcMain, app); // license enforcement for every IPC channel (see license-guard.js)
@@ -7,7 +7,7 @@ try { require('./light-boot').boot(); } catch (_) {} // item 79: light build onl
 try { require('./stall-monitor').start({ ipcMain }); } catch (_) {} try { require('./crash-report').install(app); } catch (_) {} try { require('./perf-probe').install(app); } catch (_) {} // item 70: stalls over 200 ms → debug log "perf"; Phase 0.2: crashes → opt-in crash reports; Phase 2 perf budgets probe (inert unless AKRON_PERF_PROBE=1)
 try { const dpg = require('./debug-port-guard'); dpg.apply(app); app.once('ready', () => { dpg.verifyClosed(app, process.argv).catch(() => {}); }); } catch (_) {} // a release build never runs with a debugging port open
 const secretstore = require('./secretstore'); try { require('./gpu-safe').apply(app); } catch (_) {} // VMs / no-3D adapters: software rendering, else a blank window
-try { require('./paths').ensureTools(); } catch (_) {} // no usable Git / Python (Windows; a Mac without developer tools): the app's own stand in
+try { require('./paths').ensureTools(); } catch (_) {} // no usable Git / Python (Windows; a Mac without developer tools): the app's own stand in, or are fetched when something needs them (parts.js)
 // Never the real keychain for Chromium (a new build's first start waited on macOS's keychain prompt: black window, 5 Dec); old keychain records move in the background (migrateLegacyFromKeychain).
 if (process.env.AKRON_USE_SAFE_STORAGE !== '1') { try { app.commandLine.appendSwitch('use-mock-keychain'); app.commandLine.appendSwitch('password-store', 'basic'); } catch (_) {} }
 try { require('./app-system').applyWaylandShortcutPortal(app); } catch (_) {} // Linux Wayland: the global Quick Entry shortcut goes through the desktop portal (no X11 key grab there)
@@ -133,7 +133,7 @@ else if (process.env.AKRON_COLD_BOOT_CHECK !== '1') { try { startupGuard.migrate
 const PROTOCOL = 'akron'; // akron://… ; helio:// is the older name, still accepted
 const PROTOCOLS = [PROTOCOL, 'helio'];
 let pendingDeepLink = '';
-let rendererReady = false; // the renderer subscribed to autobot:event (autobot:rendererReady), or the fallback timer fired
+const readyWindows = new WeakSet(); // their page subscribed to autobot:event (autobot:rendererReady), or the fallback timer fired. One flag for all lost a link when a second window opened and closed at once (27 Dec 2026)
 
 function isDeepLink(v) {
   return typeof v === 'string' && PROTOCOLS.some((p) => v.toLowerCase().startsWith(p + '://'));
@@ -170,13 +170,13 @@ const notificationService = createNotificationService({
 function routeDeepLink(url) {
   if (!isDeepLink(url)) return;
   const win = findMainWindow();
-  if (!win || win.webContents.isLoading() || !rendererReady) { pendingDeepLink = url; if (!win && app.isReady()) focusMainWindow(); return; } // no window: open one, it takes the link on load (hunt, 12 Dec 2026)
+  if (!win || win.webContents.isLoading() || !readyWindows.has(win)) { pendingDeepLink = url; if (!win && app.isReady()) focusMainWindow(); return; } // no window: open one, it takes the link on load (hunt, 12 Dec 2026)
   win.webContents.send('autobot:event', { type: 'deeplink', url });
   focusMainWindow();
 }
 
 function flushDeepLink(win) {
-  if (!pendingDeepLink || !win || win.isDestroyed() || !rendererReady) return;
+  if (!pendingDeepLink || !win || win.isDestroyed() || !readyWindows.has(win)) return;
   const url = pendingDeepLink;
   pendingDeepLink = '';
   try { win.webContents.send('autobot:event', { type: 'deeplink', url }); } catch (_) {}
@@ -363,6 +363,9 @@ function readNativeClipboard() {
   return nativeClip.readNativeClipboard();
 }
 
+// Developer mode (Settings) allows DevTools in installed builds: one rule for the keys below and for the Rust version's own way to them (electron-shim/areas/window.js).
+app.developerToolsAllowed = () => Boolean((store.getFeatures() || {}).developerMode);
+
 function attachContextMenu(wc) {
   if (!wc || wc.__akronCtxMenuAttached) return;
   wc.__akronCtxMenuAttached = true;
@@ -372,7 +375,7 @@ function attachContextMenu(wc) {
       if (!input || input.type !== 'keyDown') return;
       const key = String(input.key || '').toLowerCase();
       const isInspect = key === 'f12' || ((input.control || input.meta) && (input.shift || input.alt) && key === 'i');
-      if (isInspect && !(store.getFeatures() || {}).developerMode) event.preventDefault(); // Developer mode (Settings) allows DevTools in installed builds
+      if (isInspect && !app.developerToolsAllowed()) event.preventDefault();
     });
   }
 
@@ -452,30 +455,33 @@ function attachContextMenu(wc) {
   });
 }
 
-ipcMain.handle('autobot:clipboardWrite', (_e, payload) => {
+ipcMain.handle('autobot:clipboardWrite', async (_e, payload) => {
   try {
     const isObj = payload && typeof payload === 'object';
     const str = String(isObj ? (payload.text == null ? '' : payload.text) : (payload == null ? '' : payload));
     const html = isObj && payload.html ? String(payload.html) : '';
     const res = nativeClip.writeNativeClipboard(str, html, { detailed: true });
+    await nativeClip.written();
     return { ok: Boolean(res && res.ok), verified: Boolean(res && res.verified) };
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : String(err) };
   }
 });
 
-ipcMain.handle('autobot:clipboardRead', () => {
+ipcMain.handle('autobot:clipboardRead', async () => {
+  await nativeClip.refresh();
   return readNativeClipboard();
 });
 
-ipcMain.handle('autobot:clipboardReadImage', () => {
+ipcMain.handle('autobot:clipboardReadImage', async () => {
+  await nativeClip.refresh();
   return nativeClip.readClipboardImagePayload();
 });
 
 function createWindow() {
   // Restore the last size/position (Desktop mainWindow.js). Bounds that no
   // longer intersect a display are dropped rather than restoring off-screen.
-  const geo = windowstate.restore(screen.getAllDisplays());
+  const geo = windowstate.restore([screen.getPrimaryDisplay(), ...screen.getAllDisplays()].filter(Boolean));
   const { __maximized, ...bounds } = geo;
   const isMac = process.platform === 'darwin';
   const isWin = process.platform === 'win32';
@@ -516,9 +522,9 @@ function createWindow() {
   win.webContents.on('console-message', (e, lvl, msg) => { // Electron 35+: one event object { level: 'error', message }
     if ((e && e.level !== undefined ? e.level : lvl) === 'error' || Number(e && e.level !== undefined ? e.level : lvl) >= 3) consoleErrors.push(String((e && e.message !== undefined ? e.message : msg) || ''));
   });
-  win.webContents.on('did-start-loading', () => { rendererReady = false; }); // a reload waits for the renderer's ready signal again
+  win.webContents.on('did-start-loading', () => { readyWindows.delete(win); }); // a reload waits for the renderer's ready signal again
   win.webContents.once('did-finish-load', async () => {
-    setTimeout(() => { rendererReady = true; flushDeepLink(win); }, 4000).unref?.(); // fallback if the renderer never signals
+    setTimeout(() => { readyWindows.add(win); flushDeepLink(win); }, 4000).unref?.(); // fallback if the renderer never signals
     try {
       let domRes = null;
       for (let attempt = 0; attempt < 20; attempt++) {
@@ -666,6 +672,7 @@ function applyFeatures(features) {
   try {
     if (features.extensions && extHost && extHost.scan) extHost.scan();
   } catch (_) {}
+  if (typeof app.developerToolsChanged === 'function') app.developerToolsChanged(); // the Rust version: closes them when Developer mode goes off
 }
 
 oauthCtrl = registerOauthModelIpc({ ipcMain, store, secretstore, freellm, providerOauth, providertransport, modelCatalog, orchPool, normalizeReconnectCode, isRetryableLine, winFor, broadcast, poolNoticeDeduper, bundledRuntimeDir: () => (runtimesCtrl ? runtimesCtrl.bundledRuntimeDir() : ''), getRuntimes: () => (runtimesCtrl ? runtimesCtrl.getRuntimes() : null), runtimePathPrefix: () => (runtimesCtrl ? runtimesCtrl.runtimePathPrefix() : '') });
@@ -678,7 +685,7 @@ winExtCtrl = registerWindowsExtensionsIpc({ windows, artifactWindows, extensionW
 const { createAboutWindow, buildMenu, mainWindow } = winExtCtrl; require('./window-modes').register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hud: require('./computer-hud') }); require('./chat-archive').register({ ipcMain, app }); require('./ipc/ipc-desktop-skills').register({ ipcMain, electron: require('electron'), computer, computeruse, pendingComputerUseRef, broadcast, store }); // split view + compact Computer Use; uncapped chat archive; desktop Record & Replay (46j)
 require('./keybindings').register({ ipcMain, rebuildMenu: buildMenu, getWindows: () => BrowserWindow.getAllWindows(), dialog }); // custom keybindings: menu accelerators + Settings › Shortcuts (Cursor parity)
 
-ipcMain.handle('autobot:rendererReady', (e) => { rendererReady = true; const w = BrowserWindow.fromWebContents(e.sender); if (w) { flushDeepLink(w); try { notificationService.deliverPendingClick(w); } catch (_) {} } return true; });
+ipcMain.handle('autobot:rendererReady', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) { readyWindows.add(w); flushDeepLink(w); try { notificationService.deliverPendingClick(w); } catch (_) {} } return true; });
 ipcMain.handle('autobot:run', async (event, payload) => {
   let { runId, messages, provider, cwd, useMemory, maxSteps, orchestrator, permissions, title, convId, swarm, autoCompactWindow } = payload || {};
   permissions = await require('./run-mode-gate').applyToRun(event, payload, { store, winFor, runId }); // a mode looser than the saved one asks first (re-hunt 8)
@@ -1237,6 +1244,7 @@ app.whenReady().then(() => {
   if (!runStartup) return;
   try { secretstore.migrateLegacySafeStorage(); } catch (_) {}
   // Installers for versions older than this one are never needed again (the current one stays as the delta base).
+  require('./user-path').soon(); // the folders where a terminal of the user looks for programs
   setTimeout(() => { try { updater.pruneInstalledUpdates({ currentVersion: app.getVersion() }); } catch (_) {} }, 30000).unref?.();
   if (process.platform === 'darwin') setTimeout(() => { secretstore.migrateLegacyFromKeychain({ service: `${app.getName()} Safe Storage`, account: `${app.getName()} Key` }).catch(() => {}); }, 20000); // never on the main thread
   // Windows: DPAPI-wrap the secrets key (safeStorage is ready now); build the low-integrity sandbox helper.
@@ -1349,7 +1357,7 @@ app.whenReady().then(() => {
           ? await freellm.probeExternalHealth(cfg || {}, {}).catch(() => null)
           : null;
         const routerBase = extHealth || require('./local-router-url').localRouterBase();
-        const paidKey = orchRouter.resolvePaidProviderApiKey
+        const orchRouter = require('./orch-router'); const paidKey = orchRouter.resolvePaidProviderApiKey
           ? orchRouter.resolvePaidProviderApiKey({ baseURL: routerBase }, { settings: store.getSettings(), secretstore })
           : '';
         const routerKey = fbKey || (cfg && cfg.token) || paidKey || '';
@@ -1464,8 +1472,11 @@ app.whenReady().then(() => {
   // of a documented default (a live 16K model would otherwise be sent 128K of
   // history). Deferred past first paint and best-effort.
   {
-    const t = setTimeout(() => { if (require('./net-policy').allowed('modelCatalog')) warmModelCatalogs().catch(() => {}); }, 3000);
+    const warm = () => { if (require('./net-policy').allowed('modelCatalog')) warmModelCatalogs().catch(() => {}); };
+    const t = setTimeout(warm, 3000);
     if (t && typeof t.unref === 'function') t.unref();
+    // CLIs that are scripts could not answer without Node: their sign-in and models are looked up once it is here (parts.js).
+    require('./parts').events.on('part', (ev) => { if (ev.id === 'node' && ev.state === 'ready') warm(); });
   }
   // Built-in REA (263 reverse-engineering tools) is started by the first turn that asks for it
   // (mcp-autoconnect.js), not at launch: it was 200-500 MB of child processes in every session,

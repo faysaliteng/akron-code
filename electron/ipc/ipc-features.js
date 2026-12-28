@@ -812,7 +812,9 @@ ipcMain.handle('autobot:netPolicySet', async (e, patch) => {
     const ic = require('../ipc-confirm');
     const loose = ic.featureLoosenings(store.getFeatures(), next);
     if (loose.length && !(await ic.confirm(e, { lines: loose }))) return { ...np.list(), declined: true };
-    store.setFeatures(next);
+    // Every window learns of it, the asking one too: each keeps a copy of all switches and sends it whole with its next change,
+    // so an old copy would turn Local-only off again (seen on 27 December 2026).
+    const features = store.setFeatures(next); broadcastToOthers(null, { type: 'features', features });
   }
   return np.list();
 });
@@ -1018,13 +1020,10 @@ ipcMain.handle('autobot:listWorkspaceFiles', async (e, cwd, query = '', opts = n
     const withDirs = !!(opts && opts.dirs);
     const dirHits = [];
     const stack = [{ d: dir, depth: 0 }];
-    let visited = 0;
-    while (stack.length && results.length < 250 && visited < LIST_WS_MAX_DIRS) {
-      const { d, depth } = stack.shift();
-      visited += 1;
-      let ents;
-      try { ents = await fs.promises.readdir(d, { withFileTypes: true }); } catch (_) { continue; }
-      for (const ent of ents) {
+    const read = require('../native/files').reader(stack, (x) => x.d);
+    for (let i = 0; i < stack.length && results.length < 250 && i < LIST_WS_MAX_DIRS; i++) {
+      const { d, depth } = stack[i];
+      for (const ent of await read(i)) {
         if (listWsSkipDir(ent.name)) continue;
         const full = path.join(d, ent.name);
         const rel = path.relative(dir, full).replace(/\\/g, '/');
@@ -1875,6 +1874,18 @@ ipcMain.handle('autobot:setWorkspace', (event, convId, dir) => {
   if (ws && ws.refused) return { ok: false, refused: true, error: ws.error || 'That folder cannot be a conversation folder.', dir: ws.dir || '' };
   return ws.dir;
 });
+// Further folders of the project (extra-folders.js). The folder comes from the system's own window, never from the page.
+ipcMain.handle('autobot:extraFolders', (e, cwd) => ({ ok: true, folders: require('../extra-folders').list(cwd) }));
+ipcMain.handle('autobot:extraFolderAdd', async (event, cwd) => {
+  const r = await dialog.showOpenDialog(winFor(event), { properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled) return { ok: true, canceled: true };
+  try { return require('../extra-folders').add(cwd, r.filePaths[0]); } catch (err) { return { ok: false, error: oneLine(err) }; }
+});
+ipcMain.handle('autobot:extraFolderRemove', (e, cwd, dir) => { try { return require('../extra-folders').remove(cwd, dir); } catch (err) { return { ok: false, error: oneLine(err) }; } });
+// What a chat runs in the background (bg.js): the panel shows it as it is now and stops it, one by one or all.
+ipcMain.handle('autobot:bgList', (e, convId) => { const bg = require('../bg'); return convId ? bg.listJobs({ convId: String(convId) }) : []; });
+ipcMain.handle('autobot:bgStop', (e, convId, id) => ({ ok: Boolean(convId) && require('../bg').stopJob(String(id), { convId: String(convId) }) }));
+ipcMain.handle('autobot:bgStopAll', (e, convId) => ({ ok: true, stopped: convId ? require('../bg').stopOwnedBy(String(convId)).length : 0 }));
 ipcMain.handle('autobot:pickFolder', async (event) => {
   const r = await dialog.showOpenDialog(winFor(event), { properties: ['openDirectory', 'createDirectory'] });
   return r.canceled ? null : r.filePaths[0];

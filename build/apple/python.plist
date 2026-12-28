@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The Python that comes with the app (Contents/Resources/runtimes/python/bin/python3.12). -->
+<plist version="1.0">
+<dict>
+  <!-- It loads the packages that the user installs with pip, and their compiled parts (.so) are not signed by us. -->
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+</dict>
+</plist>

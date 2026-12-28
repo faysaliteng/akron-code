@@ -12,7 +12,7 @@ test('NotebookPane parses and wires cancel/interrupt handling', () => {
   const src = fs.readFileSync(require.resolve('../src/ide/NotebookPane.jsx'), 'utf8');
   esbuild.transformSync(src, { loader: 'jsx' });
   assert.match(src, /cancelRef\.current = true/);
-  assert.match(src, /Interrupt isn't supported for JavaScript/);
+  assert.doesNotMatch(src, /Interrupt isn't supported/); // JavaScript cells have a process of their own now, and can be stopped too
 });
 
 test('js interrupt reports not ok', async () => {

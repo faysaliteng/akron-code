@@ -185,7 +185,7 @@ function createClient(deps = {}) {
       let c = await tryConnect();
       if (!c && start) {
         const nodeBin = deps.nodeBin || require('../paths').resolveNodeBinary();
-        if (!nodeBin) throw new Error('No Node runtime to run the terminal host');
+        if (!nodeBin) { require('../parts').want('node'); throw new Error('No Node runtime to run the terminal host'); }
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
         try { fs.unlinkSync(path.join(dir, 'host.json')); } catch (_) {}
         const env = { ...process.env };
@@ -233,6 +233,9 @@ function createClient(deps = {}) {
   const live = () => (conn && !conn.closed ? conn : null);
   function write(id, data) { const c = live(); if (c) c.send('write', { id, data }); }
   function resize(id, cols, rows) { const c = live(); if (c) c.send('resize', { id, cols, rows }); }
+  /** The host stops (starts) reading a terminal whose output the window cannot take. A host from before ignores it. */
+  function pause(id) { const c = live(); if (c) c.send('flow', { id, on: false }); }
+  function resume(id) { const c = live(); if (c) c.send('flow', { id, on: true }); }
   async function kill(id) { handlers.delete(id); const c = live(); if (c) await c.request('kill', { id }, 2000).catch(() => {}); }
   async function detach(id) { handlers.delete(id); const c = live(); if (c) await c.request('detach', { id }, 2000).catch(() => {}); }
   async function setMeta(id, meta) { const c = live(); if (c) await c.request('setMeta', { id, meta }, 2000).catch(() => {}); }
@@ -263,7 +266,7 @@ function createClient(deps = {}) {
     return true;
   }
 
-  return { dir, connect, create, attach, list, write, resize, kill, detach, setMeta, killDetached, disconnect, shutdown, isConnected: () => !!live(), events: ev, hostPid: () => (live() ? live().hostPid : null) };
+  return { dir, connect, create, attach, list, write, resize, pause, resume, kill, detach, setMeta, killDetached, disconnect, shutdown, isConnected: () => !!live(), events: ev, hostPid: () => (live() ? live().hostPid : null) };
 }
 
 let shared = null;

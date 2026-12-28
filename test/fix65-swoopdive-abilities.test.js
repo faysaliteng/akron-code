@@ -153,11 +153,12 @@ test('a card number in an agent\'s job goes the way the user gave it, never put 
 });
 
 test('what is written while the agent\'s own job runs reaches that job, and what it says in between stands in the chat', async () => {
-  const w = mail(); const notes = []; const seen = []; let during; const pause = { drainSteering: () => notes.splice(0), isPaused: () => false, waitIfPaused: async () => {} }; const ai = world.claude([async () => { notes.push('no, press Send'); during = pause.heardNow && pause.heardNow(); await sleep(600); return 'tell I have found two people called Anna. Which one do you mean?\nclick New\n'; }, 'click Send\n', 'done It has gone out | Done.\n']); const h = app(w, ai);
+  const w = mail(); const notes = []; const seen = []; let during; const pause = { drainSteering: () => notes.splice(0), isPaused: () => false, waitIfPaused: async () => {} }; const ai = world.claude([async () => { notes.push('no, press Send'); during = pause.heardNow && pause.heardNow(); await sleep(600); return 'tell I begin a new mail.\nclick New\n'; }, 'tell I have found two people called Anna. Which one do you mean?\nclick Send\n', 'done It has gone out | Done.\n']); const h = app(w, ai);
   try {
     chat.follow({ convId: 'c7', messages: [{ role: 'user', content: 'open a new mail' }], pauseController: pause });
     const out = await tool.execute({ task: 'Open a new mail' }, { convId: 'c7', userWords: 'open a new mail', runAgent: never, provider: CLAUDE, cwd: os.tmpdir(), emit: (e) => seen.push(e) }); assert.match(String(out.content || out), /Done\./);
     assert.ok(ai.asked.some((q) => /no, press Send/.test(q)), 'the job heard it'); assert.equal(during, true, 'and the chat may say so'); assert.equal(pause.heardNow, undefined); assert.ok(seen.some((e) => e.type === 'delta' && /two people called Anna/.test(e.text)));
+    assert.ok(!seen.some((e) => /I begin a new mail/.test(e.text || '')), 'an answer that the user spoke into is let go whole: neither done nor said');
   } finally { await h.done(); }
 });
 

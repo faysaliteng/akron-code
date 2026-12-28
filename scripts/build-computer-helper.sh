@@ -10,7 +10,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$ROOT/native/computer-helper/AkronComputerHelper.swift"
-MORE="$ROOT/native/computer-helper/OneWindow.swift"
+MORE=("$ROOT/native/computer-helper/OneWindow.swift" "$ROOT/native/computer-helper/Record.swift" "$ROOT/native/computer-helper/Shoot.swift" "$ROOT/native/computer-helper/Line.swift")
 PLIST="$ROOT/native/computer-helper/Info.plist" # its own name for macOS (see there); codesign takes the identifier from it
 OUT_DIR="$ROOT/build/computer-helper"
 OUT="$OUT_DIR/akron-computer-helper"
@@ -35,7 +35,7 @@ FLAGS=(-O -whole-module-optimization -swift-version 5 -framework AppKit -framewo
 cp "$SRC" "$TMP/main.swift"
 slices=()
 for arch in arm64 x86_64; do
-  if swiftc "${FLAGS[@]}" -target "${arch}-apple-macos11" "$TMP/main.swift" "$MORE" -o "$TMP/helper-$arch" 2>"$TMP/err-$arch.txt"; then
+  if swiftc "${FLAGS[@]}" -target "${arch}-apple-macos11" "$TMP/main.swift" "${MORE[@]}" -o "$TMP/helper-$arch" 2>"$TMP/err-$arch.txt"; then
     slices+=("$TMP/helper-$arch")
   else
     echo "[computer-helper] $arch slice did not build:"; sed 's/^/  /' "$TMP/err-$arch.txt" | head -20

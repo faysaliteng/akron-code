@@ -53,6 +53,46 @@ and `notarize.js` blanks it out of any error it rethrows).
 Developer ID builds also keep macOS permissions (Screen Recording, Accessibility) across updates,
 because the signature no longer changes every build.
 
+### On a Mac that has the certificate in its Keychain (no secret in GitHub)
+
+`scripts/mac-sign-notarize.sh "release/mac-arm64/Akron Code.app"` (or a finished `.dmg` / `.zip`) takes a build as it
+is made today, signs a copy of it, has Apple notarize it, and puts the `.dmg`, the `.zip` and `latest-mac.yml` of the
+release into `apple/` beside it. What it was given stays as it was. It finds the certificate by its kind, checks every
+program file before and after packing, prints what Apple's log says, and ends with one sentence when something is
+missing. `--rehearse` does the same without a certificate, signed ad hoc and with nothing sent.
+
+- Once: create the "Developer ID Application" certificate in Xcode, then type `xcrun notarytool store-credentials
+  apple-notary` in Terminal. It asks for the app-specific password without showing it and keeps it in the Keychain. The
+  script knows only the name `apple-notary` (`--profile` for another one).
+- The entitlements are the smallest set that works, each with its reason: `build/apple/*.plist`, given out by path in
+  `scripts/mac-sign.config.js`. The files `build/entitlements.mac*.plist` stay for the ad-hoc, local and GitHub builds.
+- Checksums change with the signature: make `SHA256SUMS.txt` and the blockmaps after this script.
+- The updater never signs over a release with Apple's signature, also on the Mac with the builder's own key.
+- The first signed update makes macOS ask once more for Screen Recording, Accessibility and the microphone.
+- Where Python and Node are still inside the app, `pip install` and `npm install -g` with them write into it and break
+  its seal. The app still runs, but `codesign --verify` then says so. The fetched ones (below) lie outside the app.
+
+### Git, Python, Node, language servers and ffmpeg are fetched, not packed
+
+`electron/parts.json` names their files with size and SHA-256; a platform it has no files for is packed as before.
+A new version of one of them, in this order:
+
+1. Change the version in `scripts/vendor-*.js` and start the workflow **Parts** by hand. It makes the files on a
+   computer of each kind, tries every one, and publishes nothing.
+2. Try the upload without uploading: `node scripts/parts/check.js --out <folder of the artifact "parts">` serves the
+   files under the same address on 127.0.0.1, fetches every one, checks its size, SHA-256 and signatures, and uses it.
+3. Upload the `.tar.zst` files and `SHA256SUMS` to a GitHub release of their own (`parts-2`, `parts-3` …; never
+   replace a file there, installed apps look for it by name). It must not become the "latest" release.
+4. Put that release's address into `base` of `electron/parts.json`, take over the artifact's list, commit.
+5. Only then tag a version of the app. `scripts/parts/check.js --app` stops the build when a file is not there.
+
+What makes a fetched file trustworthy is its SHA-256 in `electron/parts.json`, which lies inside the signed app; there is
+no second signature file. On a Mac its programs are also checked with `codesign` before they are put in place.
+Packages a person added with pip or npm go along to a newer part of the same Python 3.x (`electron/own-packages.js`);
+a step to another 3.x would leave them behind, so that needs an answer first.
+
+`AKRON_PARTS_INSIDE=1` packs everything, for a computer without internet.
+
 ## Windows: Azure Trusted Signing or a certificate file
 
 Pick one. Azure Trusted Signing is used when all seven of its settings exist; otherwise a PFX.

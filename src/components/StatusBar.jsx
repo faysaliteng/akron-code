@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon.jsx';
 import { meterRows } from '../utils/statusBar.js';
 import { createLatestGate } from '../utils/r0-hunt59.js';
+import { partLine } from '../utils/partLine.js';
 import { tf } from '../i18n-dom.js';
 import { UsageSegment } from './statusbar/UsageSegment.jsx';
 import { KeepAwakeSegment, ResourcesSegment, PortsSegment, UpdatesSegment } from './statusbar/RightSegments.jsx';
@@ -202,6 +203,20 @@ export function StatusBar({ running = 0, waiting = 0, refreshKey, onOpenUsage, o
   };
   const summary = { ...updatesSummary(upd), checkedAt: upd.checkedAt };
 
+  // Something the app fetches because a job needs it (Git, Python, a language server): one quiet line while it comes.
+  const [part, setPart] = useState('');
+  useEffect(() => {
+    if (!api || !api.onEvent) return undefined;
+    let t = null;
+    const off = api.onEvent((evt) => {
+      if (!evt || evt.type !== 'part') return;
+      clearTimeout(t);
+      setPart(partLine(evt));
+      if (evt.state === 'failed' || evt.state === 'before') t = setTimeout(() => setPart(''), 20000);
+    });
+    return () => { clearTimeout(t); if (off) off(); };
+  }, [api]);
+
   const portN = portCount(ports.groups);
   return (
     <footer className="statusbar" role="contentinfo" aria-label="Status" data-testid="statusbar"
@@ -214,6 +229,7 @@ export function StatusBar({ running = 0, waiting = 0, refreshKey, onOpenUsage, o
         )}
       </div>
       <div className="sb-right">
+        {part && <span className="sb-item" role="status" data-testid="statusbar-part">{part}</span>}
         {waiting > 0 && (
           <button type="button" className="sb-item sb-waiting" onClick={onOpenWaiting} title="Agents waiting for your approval">
             <Icon name="Notification" size={11} />{tf('{n} needs you', { n: waiting })}

@@ -8,9 +8,9 @@ async function load({ dir, model }) {
   tts = await loadEngine(dir).OfflineTts.createAsync({ model: { ...model, numThreads: Math.max(1, Math.min(4, Math.floor(cpus / 2))), provider: 'cpu', debug: 0 }, maxNumSentences: 1 });
 }
 /** An answer comes sentence by sentence. The first one is made in fewer rounds, so that it is heard at once; the others have the time while it is heard. */
-async function say({ id, pieces, lang, sid, speed, first }) {
+async function say({ id, pieces, lang, sid, speed, first, style }) {
   for (let i = 0; i < pieces.length; i++) {
-    if (id < from) return; const a = await tts.generateAsync({ text: pieces[i], sid, speed, enableExternalBuffer: false, generationConfig: { sid, speed, numSteps: first && !i ? 5 : 8, extra: { lang } } }); if (id < from) return;
+    if (id < from) return; const a = await tts.generateAsync({ text: pieces[i], sid, speed, enableExternalBuffer: false, generationConfig: { sid, speed, numSteps: first && !i ? 5 : 8, extra: { lang, ...style } } }); if (id < from) return;
     port.postMessage({ kind: 'sound', id, samples: a.samples, rate: a.sampleRate, last: i === pieces.length - 1 });
   }
 }

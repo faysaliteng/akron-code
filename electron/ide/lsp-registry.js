@@ -406,7 +406,7 @@ function lspRootDirs(lspRoot, platform = process.platform) {
 }
 
 /**
- * The language servers shipped inside the app (scripts/vendor-lsp.js):
+ * The language servers inside the app (scripts/vendor-lsp.js), where a build carries them; else parts.js fetches them:
  * TypeScript/JavaScript, Pyright, HTML/CSS/JSON. Searched after the project's,
  * PATH and ~/.autobot/lsp-servers, so a version the user installed wins; on a
  * new computer they work at once, offline, on the app's own Node.
@@ -416,7 +416,7 @@ function bundledLspRoots() {
   const roots = [];
   if (process.env.AKRON_BUNDLED_LSP_ROOT) roots.push(process.env.AKRON_BUNDLED_LSP_ROOT);
   if (process.resourcesPath) roots.push(path.join(process.resourcesPath, 'lsp-servers'));
-  roots.push(path.join(__dirname, '..', '..', 'vendor', 'lsp-servers')); // running from source
+  roots.push(path.join(require('../paths').sourceVendor(), 'lsp-servers')); // running from source
   return roots;
 }
 
@@ -426,6 +426,12 @@ function bundledLspBinDir() {
     try { if (fs.statSync(d).isDirectory()) return d; } catch (_) {}
   }
   return '';
+}
+
+/** The app's own (above) and the ones fetched on this computer (parts.js), each laid out like an npm install. */
+function shippedLspBinDirs() {
+  const fetched = process.env.AKRON_BUNDLED_LSP_ROOT === '' ? [] : require('../parts').serverRoots();
+  return [bundledLspBinDir(), ...fetched.map((r) => path.join(r, 'node_modules', '.bin'))].filter(Boolean);
 }
 
 /**
@@ -575,7 +581,7 @@ function searchDirs(cwd, opts = {}) {
   out.push(...lspRootDirs(lspRoot, platform));
   if (opts.wellKnown !== false) out.push(...wellKnownDirs(platform, opts.home || os.homedir()));
   if (Array.isArray(opts.extraDirs)) out.push(...opts.extraDirs);
-  if (opts.bundled !== false) out.push(...bundledNativeBinDirs(), bundledLspBinDir());
+  if (opts.bundled !== false) out.push(...bundledNativeBinDirs(), ...shippedLspBinDirs());
   const seen = new Set();
   return out.filter((d) => d && !seen.has(d) && seen.add(d));
 }
@@ -592,7 +598,7 @@ function isFile(p) {
  */
 function createLookup(cwd, opts = {}) {
   const trusted = folderTrusted(cwd, opts);
-  const bundled = [...bundledNativeBinDirs(), bundledLspBinDir()].filter(Boolean);
+  const bundled = [...bundledNativeBinDirs(), ...shippedLspBinDirs()];
   const userDirs = searchDirs(cwd, { ...opts, trusted, bundled: false });
   const allDirs = [...new Set([...userDirs, ...bundled])];
   const projectReal = cwd && !trusted ? realOrSelf(cwd) : '';
@@ -846,7 +852,7 @@ function serverEnv(binPath, opts = {}) {
     try {
       const nodeDir = require('../paths').bundledNodeDir();
       const parts = env[key].split(sep).filter(Boolean);
-      for (const d of [nodeDir, bundledLspBinDir()]) if (d && !parts.includes(d)) parts.push(d);
+      for (const d of [nodeDir, ...shippedLspBinDirs()]) if (d && !parts.includes(d)) parts.push(d);
       env[key] = parts.join(sep);
     } catch (_) {}
   }

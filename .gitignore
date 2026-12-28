@@ -5,6 +5,7 @@ node_modules/
 dist/
 # the macOS Computer Use helper binary (scripts/build-computer-helper.sh)
 build/computer-helper/
+build/computer-helper-linux/
 /release/
 /release-win/
 
@@ -64,3 +65,13 @@ perf-report/
 # Microsoft Store build output (npm run dist:store)
 release-store/
 __pycache__/
+
+# Tauri build (docs/RUST-PORT.md)
+/src-tauri/target/
+/src-tauri/gen/
+/src-tauri/binaries/
+/.tauri-stage/
+
+# The Rust library of the back end (scripts/tauri/native.js)
+electron/native/akron-native.node
+src-tauri/native/target/

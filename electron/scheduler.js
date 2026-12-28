@@ -1329,7 +1329,11 @@ function syncWatchers() {
       };
       const add = (w) => { guardWatcher(entry, w, t.id); if (w && w.unref) w.unref(); entry.watchers.push(w); };
       try {
-        add(fs.watch(realCwd, { recursive: true }, onChange('')));
+        const change = onChange('');
+        // In Rust where it can (macOS), as the workspace watcher: two different users of FSEvents in one process once broke its memory (hunt 58).
+        add(require('./native/files').watch({ root: realCwd, any: [...WATCH_SKIP_SEGMENT], ms: 100 }, (list) => {
+          for (const [rel, kind] of list.sort((a, b) => a[2] - b[2])) change(kind, rel);
+        }) || fs.watch(realCwd, { recursive: true }, change));
       } catch (e) {
         // No recursive watching here (older Linux): one watcher per folder, skipping .git and node_modules.
         const walk = (dir, rel, depth) => {

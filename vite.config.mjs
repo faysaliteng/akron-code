@@ -24,7 +24,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    target: 'chrome126',
+    target: ['chrome126', 'safari16.4'], // WebView2, and the WebKit of macOS 13.3, the oldest one the app opens on (src-tauri/src/older.rs)
     sourcemap: false,
     chunkSizeWarningLimit: 3500,
     rollupOptions: {

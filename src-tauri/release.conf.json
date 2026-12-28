@@ -1,0 +1,16 @@
+{
+  "productName": "Akron Code",
+  "identifier": "com.akronbot.app",
+  "build": { "beforeBuildCommand": "" },
+  "plugins": {
+    "deep-link": { "desktop": { "name": "Akron Code", "schemes": ["akron", "helio"] } }
+  },
+  "bundle": {
+    "windows": {
+      "nsis": { "installerHooks": "release.nsh" }
+    },
+    "linux": {
+      "deb": { "provides": ["akronbot"], "conflicts": ["akronbot"], "replaces": ["akronbot"] }
+    }
+  }
+}

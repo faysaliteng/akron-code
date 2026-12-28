@@ -32,18 +32,36 @@ async function searchFiles({ query, cwd, glob, limit = 80 }) {
   const chk = sandbox.isReadAllowed(root);
   if (chk !== true) return [];
   if (!fs.existsSync(root)) return [];
+  const readOk = sandbox.readChecker();
+  const hits = [];
+  const add = (rel, line, text) => {
+    const file = path.join(root, rel);
+    if (readOk(file) !== true) return false;
+    hits.push({ kind: 'file', file, rel: path.relative(root, file), line, text: text.slice(0, 400) });
+    return true;
+  };
+  const rust = await require('./native/files').search({
+    mode: 'hits', cwd: root, target: root, pattern: String(query), fixed: true, ignoreCase: true, hidden: true,
+    globs: [...(glob ? [String(glob)] : []), '!node_modules', '!.git'], maxCount: 3, maxHits: limit, maxText: 400, trim: true,
+  }, {
+    timeoutMs: 15000,
+    onHits: (list) => {
+      let not = 0;
+      for (const [rel, line, , text] of list) if (hits.length < limit && !add(rel, line, text)) not++;
+      return hits.length >= limit ? false : not;
+    },
+  });
+  if (rust && !rust.big) return hits.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+  hits.length = 0;
   const args = ['--json', '--hidden', '-F', '-i', '-m', '3', '-g', '!node_modules', '-g', '!.git', '--', String(query), '.'];
   if (glob) args.splice(1, 0, '-g', glob);
   const out = await runRg(args, root);
-  const hits = [];
   for (const line of out.split('\n')) {
     if (!line.trim()) continue;
     let j; try { j = JSON.parse(line); } catch (_) { continue; }
     if (j.type !== 'match') continue;
-    const file = path.join(root, j.data.path.text || '');
-    if (sandbox.isReadAllowed(file) !== true) continue;
     const text = (j.data.lines && j.data.lines.text ? j.data.lines.text : '').replace(/\n$/, '');
-    hits.push({ kind: 'file', file, rel: path.relative(root, file), line: j.data.line_number, text: text.trim().slice(0, 400) });
+    add(j.data.path.text || '', j.data.line_number, text.trim());
     if (hits.length >= limit) break;
   }
   return hits;

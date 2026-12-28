@@ -108,9 +108,9 @@ test('4. the JS kernel gets a safe process: exit/kill/chdir throw, read-only par
     assert.equal(ok.result, `string,${process.platform},${process.arch},string,string,true,true,number,object`);
     const env = await runner.executeCell({ notebookPath: nb, kernel: 'javascript', code: 'process.env.H50_SET = "1"; "done"' });
     assert.equal(env.ok, true);
-    // Hunt 51: env is write-through now (so a spawned child sees it).
-    assert.equal(process.env.H50_SET, '1', 'the env is the real one');
-    delete process.env.H50_SET;
+    // Hunt 51: a later cell and a spawned child see it. Since the kernel has a process of its own, the app does not.
+    assert.equal((await runner.executeCell({ notebookPath: nb, kernel: 'javascript', code: 'process.env.H50_SET' })).result, '1');
+    assert.equal(process.env.H50_SET, undefined, 'the app keeps its own');
     const tick = await runner.executeCell({ notebookPath: nb, kernel: 'javascript', code: 'new Promise((r) => process.nextTick(() => r("ticked")))' });
     assert.equal(tick.result, 'ticked');
   } finally { runner.shutdownAllKernels(); }

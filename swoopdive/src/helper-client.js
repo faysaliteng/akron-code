@@ -19,7 +19,7 @@ const path = require('path');
 
 const BIN_NAME = 'akron-computer-helper';
 // Commands that move the mouse, press keys or raise an app.
-const INPUT_CMDS = new Set(['move', 'click', 'down', 'up', 'drag', 'scroll', 'type', 'key', 'paste', 'activate', 'open', 'ax_press', 'ax_node']);
+const INPUT_CMDS = new Set(['move', 'click', 'down', 'up', 'drag', 'scroll', 'type', 'key', 'paste', 'activate', 'open', 'ax_press', 'ax_node', 'hand']);
 
 class HelperUnavailable extends Error {
   /** `sent`: the request had already reached the helper, so it may have partly run. */
@@ -57,6 +57,9 @@ function timeoutFor(cmd, args = {}) {
   return 5000;
 }
 
+/** They only look and may take long; nothing is pressed by them. */
+const LOOKS = new Set(['ax_tree', 'shapes', 'ocr']);
+
 /**
  * @param {object} [o]
  * @param {string} [o.binPath]   helper binary (default: locateHelper())
@@ -75,7 +78,16 @@ function createHelperClient(o = {}) {
   let binPath = o.binPath !== undefined ? o.binPath : undefined;
   let child = null;
   let buf = '';
-  let inflight = null; // { resolve, reject, timer, cmd }
+  /** What a program holds down through this helper (cmd hand): the button, keys. Whoever ends the helper then has to give it the moment to let go of them: killed, it leaves them pressed for good. */
+  const full = new Set(); const holding = (cmd, a) => { if (cmd !== 'hand' || !a) return; const k = a.key === undefined ? 'button' : `key ${a.key}`; if (a.do === 'down' || a.do === 'keydown') full.add(k); else if (a.do === 'up' || a.do === 'keyup') full.delete(k); else if (a.do === 'off') full.clear(); };
+  /**
+   * What is on its way to the helper, by its number. Mostly one thing at a time and in order, but a program that plays (plays.js) has eyes and a hand of its own, and they do not wait while the loop has the list of all
+   * controls read, which takes half a second and more: `eyes` and words read `aside` go beside everything, a `hand` beside a look. A look and whatever acts keep their order.
+   */
+  const lanes = o.lanes !== undefined ? !!o.lanes : platform !== 'linux'; // the Linux one does one thing after the other
+  const flying = new Map(); // id → { resolve, reject, timer, cmd, kind }
+  const kindOf = (cmd, a) => (cmd === 'shoot_cut' ? 'cut' : cmd === 'shoot' || cmd === 'shoot_end' ? 'shoot' : !lanes ? 'main' : cmd === 'eyes' ? 'eyes' : cmd === 'ocr' && a && a.aside ? 'aside' : cmd === 'hand' ? 'hand' : LOOKS.has(cmd) ? 'look' : 'main');
+  const NEXT = { cut: [], shoot: ['shoot'], eyes: ['eyes'], aside: ['aside'], hand: ['hand', 'main'], look: ['look', 'main'], main: ['hand', 'look', 'main'] }; // none of these before it, sent or waiting
   const queue = [];
   let nextId = 1;
   let failures = [];
@@ -100,6 +112,7 @@ function createHelperClient(o = {}) {
   function noteFailure(msg, late = false) {
     slow = late;
     lastError = String(msg || 'helper failed');
+    if (process.env.SWOOPDIVE_APP_TEST) console.log(`## helper: ${lastError}`);
     const now = Date.now();
     failures = failures.filter((t) => now - t < 60000).concat(now);
     if (failures.length >= 3) { disabled = true; disabledAt = now; }
@@ -111,13 +124,11 @@ function createHelperClient(o = {}) {
     buf = '';
     if (c) {
       try { c.stdin.end(); } catch (_) {}
-      if (platform !== 'linux') { try { c.kill('SIGKILL'); } catch (_) {} } else { try { c.kill('SIGTERM'); } catch (_) {} const t = setTimeout(() => { try { c.kill('SIGKILL'); } catch (_) {} }, 700); if (t.unref) t.unref(); } // on X11 a key that is down stays down when its program is killed: it has a moment to let go
+      if (platform !== 'linux' && full.size) { const t = setTimeout(() => { try { c.kill('SIGKILL'); } catch (_) {} }, 700); if (t.unref) t.unref(); } // its input is over: it lets go and ends by itself
+      else if (platform !== 'linux') { try { c.kill('SIGKILL'); } catch (_) {} } else { try { c.kill('SIGTERM'); } catch (_) {} const t = setTimeout(() => { try { c.kill('SIGKILL'); } catch (_) {} }, 700); if (t.unref) t.unref(); } // on X11 a key that is down stays down when its program is killed: it has a moment to let go
     }
-    if (inflight) {
-      const f = inflight; inflight = null;
-      clearTimeout(f.timer);
-      f.reject(new HelperUnavailable(reason || 'helper stopped', { sent: true }));
-    }
+    full.clear();
+    const left = [...flying.values()]; flying.clear(); for (const f of left) { clearTimeout(f.timer); f.reject(new HelperUnavailable(reason || 'helper stopped', { sent: true })); }
   }
 
   function start() {
@@ -154,39 +165,35 @@ function createHelperClient(o = {}) {
       if (!line) continue;
       let msg;
       try { msg = JSON.parse(line); } catch (_) { continue; }
-      if (!inflight) continue;
-      const f = inflight; inflight = null;
+      const id = flying.has(msg.id) ? msg.id : msg.id === undefined || msg.id === null ? flying.keys().next().value : undefined; const f = flying.get(id); if (!f) continue; flying.delete(id);
       clearTimeout(f.timer);
-      if (f.renew && msg.stopped) renew();
+      if (f.renew && msg.stopped && ![...flying.values()].some((x) => x.kind === 'shoot')) renew();
       f.resolve(msg);
       pump();
     }
   }
 
   function pump() {
-    if (inflight || !queue.length) return;
+    if (!queue.length) return;
     if (disabled) { for (const q of queue.splice(0)) q.reject(new HelperUnavailable(`helper disabled after repeated failures (${lastError})`)); return; }
-    const job = queue.shift();
+    const before = new Set(); for (const f of flying.values()) before.add(f.kind);
+    for (let i = 0; i < queue.length;) { const job = queue[i]; const may = !NEXT[job.kind].some((k) => before.has(k)); before.add(job.kind); if (!may) { i++; continue; } queue.splice(i, 1); if (!sends(job)) return; }
+  }
+  function sends(job) {
     let c; const extra = child ? 0 : Number(o.startMs) || 0;
-    try { c = start(); } catch (e) { job.reject(e); pump(); return; }
+    try { c = start(); } catch (e) { job.reject(e); pump(); return false; }
     const id = nextId++;
-    inflight = {
-      resolve: job.resolve,
-      reject: job.reject,
-      cmd: job.cmd,
-      renew: job.renew,
-      timer: setTimeout(() => {
-        noteFailure(`${job.cmd} timed out after ${job.timeoutMs} ms`, true);
-        teardown(`helper timed out on ${job.cmd} after ${job.timeoutMs} ms`);
-        pump();
-      }, job.timeoutMs + extra),
-    };
+    flying.set(id, { resolve: job.resolve, reject: job.reject, cmd: job.cmd, args: job.args, kind: job.kind, renew: job.renew, timer: setTimeout(() => {
+      noteFailure(`${job.cmd} timed out after ${job.timeoutMs} ms`, true);
+      teardown(`helper timed out on ${job.cmd} after ${job.timeoutMs} ms`);
+      pump();
+    }, job.timeoutMs + extra) });
     try {
-      c.stdin.write(`${JSON.stringify({ ...job.args, id, cmd: job.cmd })}\n`);
+      holding(job.cmd, job.args); c.stdin.write(`${JSON.stringify({ ...job.args, id, cmd: job.cmd })}\n`); return true;
     } catch (e) {
       noteFailure(e.message);
       teardown(`helper write failed: ${e.message}`);
-      pump();
+      pump(); return false;
     }
   }
 
@@ -195,14 +202,22 @@ function createHelperClient(o = {}) {
    * app that have recorded the screen, for as long as the other one lives: so a helper goes when its stream has ended.
    */
   function renew() {
-    const c = child; child = null; buf = '';
+    const c = child; child = null; buf = ''; const left = [...flying.values()]; flying.clear(); for (const f of left) { clearTimeout(f.timer); if (f.kind === 'hand') f.reject(new HelperUnavailable('helper renewed', { sent: true })); else f.resolve({ ok: false, code: 'renewed', error: 'the helper was started anew' }); }
     if (c) { try { c.stdin.end(); } catch (_) {} const t = setTimeout(() => { try { c.kill('SIGKILL'); } catch (_) {} }, 1000); if (t.unref) t.unref(); }
     try { start(); } catch (_) {} // ready before it is asked for
   }
 
-  /** Is a click, a drag, a key or a turn of the mouse going on just now? Until it is over nothing else is answered. */
-  const holds = () => !!inflight && /^(?:click|drag|key|turn)$/.test(inflight.cmd);
-  /** Ends a long press, a rest, a held key, a long line or turn that is going on: the helper lets go as soon as anything comes in. An empty line is no request. */
+  /**
+   * A picture or a film for the user (shots.js), by the process that watches the screen: a second one that records it breaks that picture. `onGoing`: the film has its first one.
+   */
+  async function shoot(a, { onGoing = () => {} } = {}) {
+    const r = await request('shoot', a, { timeoutMs: 30000 }); if (!r || !r.ok || !r.going) return r; try { onGoing(); } catch (_) {}
+    return request('shoot_end', {}, { timeoutMs: (Number(a.seconds) || 0) * 1000 + 40000 });
+  }
+
+  /** Is a click, a drag, a key, a text or a turn of the mouse going on just now? Until it is over nothing else is answered. */
+  const holds = () => [...flying.values()].some((f) => /^(?:click|drag|key|turn|type)$/.test(f.cmd));
+  /** Ends a long press, a rest, a held key, a text, a long line or turn that is going on: the helper lets go as soon as anything comes in. An empty line is no request. */
   function letGo() { if (child && holds()) { try { child.stdin.write('\n'); return true; } catch (_) {} } return false; }
 
   /** Raw call: resolves the helper's JSON answer (ok true or false); rejects HelperUnavailable. */
@@ -212,7 +227,7 @@ function createHelperClient(o = {}) {
       return Promise.reject(new Error('Real input is blocked under tests (set AKRON_TEST_REAL_INPUT=1 to allow).'));
     }
     return new Promise((resolve, reject) => {
-      queue.push({ cmd, args, resolve, reject, renew: !!fresh, timeoutMs: Math.max(500, Number(timeoutMs) || timeoutFor(cmd, args)) });
+      queue.push({ cmd, args, kind: kindOf(cmd, args), resolve, reject, renew: !!fresh, timeoutMs: Math.max(500, Number(timeoutMs) || timeoutFor(cmd, args)) });
       pump();
     });
   }
@@ -256,7 +271,7 @@ function createHelperClient(o = {}) {
 
   function stop() { teardown('stopped'); }
 
-  return { available, request, call, tryCall, ping, status, stop, letGo, holds, _reset: () => { disabled = false; failures = []; lastError = ''; } };
+  return { available, request, call, tryCall, shoot, ping, status, stop, letGo, holds, _reset: () => { disabled = false; failures = []; lastError = ''; } };
 }
 
 let shared = null;

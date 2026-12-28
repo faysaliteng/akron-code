@@ -652,6 +652,8 @@ async function startDebug({ cwd = process.cwd(), filePath, args = [], breakpoint
   }
   const sessionId = `dbg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
   const ext = path.extname(abs).toLowerCase();
+  const got = await require('../parts').needAll(ext === '.py' ? ['python'] : /^\.(js|mjs|cjs)$/.test(ext) ? require('../parts').forScripts() : []);
+  if (!got.ok) return got;
   if (ext === '.py') {
     const s = await startPythonDebugger({ sessionId, cwd, filePath: abs, args, breakpoints, watchExpressions, onEvent });
     return { ok: true, sessionId: s.sessionId, language: 'python', adapter: 'pdb', filePath: abs };

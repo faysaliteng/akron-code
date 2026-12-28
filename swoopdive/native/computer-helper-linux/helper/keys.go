@@ -269,7 +269,8 @@ func (s *Screen) giveKeysBack() {
 
 var keyNames = map[string]uint32{"return": 0xff0d, "enter": 0xff0d, "tab": 0xff09, "escape": 0xff1b, "esc": 0xff1b, "space": 0x20, "backspace": 0xff08, "delete": 0xffff, "del": 0xffff, "forwarddelete": 0xffff, "insert": 0xff63,
 	"up": 0xff52, "down": 0xff54, "left": 0xff51, "right": 0xff53, "arrowup": 0xff52, "arrowdown": 0xff54, "arrowleft": 0xff51, "arrowright": 0xff53, "home": 0xff50, "end": 0xff57, "pageup": 0xff55, "pagedown": 0xff56, "page_up": 0xff55, "page_down": 0xff56, "menu": 0xff67, "apps": 0xff67, "printscreen": 0xff61, "capslock": 0xffe5,
-	"numpadmultiply": 0xffaa, "numpadadd": 0xffab, "numpadsubtract": 0xffad, "numpaddecimal": 0xffae, "numpaddivide": 0xffaf, "numpadenter": 0xff8d}
+	"numpadmultiply": 0xffaa, "numpadadd": 0xffab, "numpadsubtract": 0xffad, "numpaddecimal": 0xffae, "numpaddivide": 0xffaf, "numpadenter": 0xff8d,
+	"volumedown": 0x1008ff11, "mute": 0x1008ff12, "volumeup": 0x1008ff13, "playpause": 0x1008ff14, "previoustrack": 0x1008ff16, "nexttrack": 0x1008ff17}
 var modNames = map[string]uint32{"cmd": 0xffe3, "command": 0xffe3, "ctrl": 0xffe3, "control": 0xffe3, "alt": 0xffe9, "option": 0xffe9, "opt": 0xffe9, "shift": 0xffe1, "win": 0xffeb, "windows": 0xffeb, "super": 0xffeb, "meta": 0xffeb}
 var signNames = map[string]string{"comma": ",", "period": ".", "slash": "/", "equals": "=", "equal": "=", "hyphen": "-", "minus": "-", "plus": "+", "numpadequal": "="}
 

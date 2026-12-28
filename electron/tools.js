@@ -30,6 +30,13 @@ const sideEffectsGuard = auditLedger.createIdempotencyGuard();
 const docStudio = require('./doc-studio');
 const { mediaDocToolDefinitions, mediaDocExecutors, mediaDocExecutorsByTool } = require('./tools/media-doc-executors');
 
+const parts = require('./parts');
+/** The quiet line under a running tool: "Fetching Python, 12 of 53 MB". */
+const partNote = (ctx, name, target) => (note) => {
+  if (!ctx || typeof ctx.emit !== 'function') return;
+  try { ctx.emit({ type: 'toolStream', id: ctx.currentToolId || '', name, target: String(target || '').replace(/\s+/g, ' ').trim().slice(0, 80), note, phase: 'quiet' }); } catch (_) {}
+};
+
 function bundledNodePathEnv(extraEnv = {}) {
   const appMods = path.join(__dirname, '..', 'node_modules');
   const existing = String((extraEnv && extraEnv.NODE_PATH) || process.env.NODE_PATH || '').trim();
@@ -421,6 +428,10 @@ const executors = {
       protectCredentials: true,
     });
     if (!canonical.ok) return `Sandbox blocked: ${canonical.reason}`;
+    // What the command starts and this computer lacks is fetched before the command's own time runs (parts.js).
+    const wish = { signal: execCtx && execCtx.signal, onNote: partNote(execCtx, 'Bash', description || command) };
+    await parts.needAll(parts.idsIn(command), wish);
+    await require('./venv-heal').heal(command, resolveDir(cwd), wish).catch(() => {});
     // Example's Bash runs either to completion or detached. A detached job must
     // outlive the tool call and be addressable by TaskOutput / KillShell.
     if (run_in_background) {
@@ -865,11 +876,21 @@ const executors = {
     const matches = [];
     let visits = 0;
     let truncatedWalk = false;
-    const pathOk = (f) => { try { return sandbox.isReadAllowed(f) === true; } catch (_) { return false; } };
+    const readOk = sandbox.readChecker();
+    const pathOk = (f) => { try { return readOk(f) === true; } catch (_) { return false; } };
     const walk = (dir, depth) => {
       if (depth > GLOB_MAX_DEPTH) { truncatedWalk = true; return; }
       let entries;
       try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      const files = new Map(); // the files here that match -> may be read; asked together, at the first one
+      const matching = (name) => { const rel = path.relative(base, path.join(dir, name)).split(path.sep).join('/'); return res.some((re) => re.test(rel)); };
+      const fileOk = (name) => {
+        if (!files.size) {
+          const all = entries.filter((x) => !x.isDirectory() && matching(x.name)).map((x) => x.name);
+          try { readOk.folder(dir, all).forEach((v, i) => files.set(all[i], v === true)); } catch (_) { files.set(name, false); }
+        }
+        return files.get(name) === true;
+      };
       for (const e of entries) {
         if (++visits > GLOB_MAX_VISITS) { truncatedWalk = true; return; }
         const full = path.join(dir, e.name);
@@ -881,15 +902,34 @@ const executors = {
           if (e.name.startsWith('.') && !wantsDot) continue;
           if (!pathOk(full)) continue; // ~/.ssh, ~/.aws, denyRead folders: never descend or list inside
           walk(full, depth + 1);
-        } else if (res.some((re) => re.test(rel)) && pathOk(full)) { // isReadAllowed resolves symlinks
+        } else if (res.some((re) => re.test(rel)) && fileOk(e.name)) { // the check resolves symlinks
           matches.push({ rel, full });
         }
       }
     };
-    walk(base, 0);
+    const files = require('./native/files');
+    const found = await files.walk({ base, skip: [...GLOB_SKIP_DIRS].filter((d) => !named(d)), dots: wantsDot, maxDepth: GLOB_MAX_DEPTH, maxSeen: GLOB_MAX_VISITS });
+    if (found) {
+      truncatedWalk = found.deep;
+      const at = (dir, rel) => (dir.endsWith(path.sep) ? dir : dir + path.sep) + (path.sep === '/' ? rel : rel.replace(/\//g, path.sep));
+      const dirOk = new Map([['', true]]); // a folder counts only when every folder above it does
+      const folderOk = (rel) => {
+        if (!dirOk.has(rel)) dirOk.set(rel, folderOk(rel.slice(0, Math.max(0, rel.lastIndexOf('/')))) && pathOk(at(base, rel)));
+        return dirOk.get(rel);
+      };
+      for (const [dir, list] of found.dirs) {
+        for (const e of list) {
+          const rel = dir ? dir + '/' + e.name : e.name;
+          if (!res.some((re) => re.test(rel)) || !folderOk(dir)) continue;
+          const full = at(base, rel);
+          if (pathOk(full)) matches.push({ rel, full });
+        }
+      }
+    } else walk(base, 0);
     if (!matches.length) return truncatedWalk ? '(no matches — search was cut short; narrow `path` or the pattern)' : '(no matches)';
     // Claude Code orders Glob results by modification time, newest first.
-    for (const m of matches) { try { m.mtime = fs.statSync(m.full).mtimeMs; } catch { m.mtime = 0; } }
+    const times = found && await files.times(matches.map((m) => m.full));
+    matches.forEach((m, i) => { if (times) m.mtime = times[i]; else { try { m.mtime = fs.statSync(m.full).mtimeMs; } catch { m.mtime = 0; } } });
     matches.sort((a, b) => (b.mtime - a.mtime) || (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
     let out = matches.slice(0, GLOB_MAX_RESULTS).map((m) => m.rel).join('\n');
     if (matches.length > GLOB_MAX_RESULTS || truncatedWalk) {
@@ -934,6 +974,7 @@ const executors = {
     // grep is the fallback only when ripgrep is missing. A bad pattern (rg exit 2) used to fall back to
     // grep too, which searched node_modules/.git and read the regex differently (hunt, 12 Dec 2026).
     let rgError = '';
+    const stoppedText = (why) => (why === 'aborted' ? 'Grep was cancelled.' : `Grep timed out after ${Math.round(grepTimeoutMs / 1000)} s and was stopped: narrow the path, glob or pattern.`);
     const runRg = (bin) => new Promise((resolve) => {
       let out = '';
       let err = '';
@@ -956,18 +997,25 @@ const executors = {
       child.on('close', (code) => {
         cleanup();
         if (missing) return;
-        if (killed === 'aborted') { rgError = 'Grep was cancelled.'; resolve(''); return; }
-        if (killed === 'timeout') { rgError = `Grep timed out after ${Math.round(grepTimeoutMs / 1000)} s and was stopped: narrow the path, glob or pattern.`; resolve(''); return; }
+        if (killed) { rgError = stoppedText(killed); resolve(''); return; }
         if (code === 0 || code === 1) resolve(out);
         else if (out) resolve(out);
         else { rgError = err.trim().split('\n').slice(0, 6).join('\n') || `ripgrep exited with code ${code}`; resolve(''); }
       });
     });
-    let out = await runRg('rg');
+    // Rust answers in ripgrep's place, so only where ripgrep is: without it the answer is grep's or that of Akron's own search.
+    const ownRg = require('./ide/search').resolveRipgrep();
+    const hasRg = ownRg || String(process.env.PATH || '').split(path.delimiter).some((d) => d && fs.existsSync(path.join(d, process.platform === 'win32' ? 'rg.exe' : 'rg')));
+    const rust = hasRg && await require('./native/files').grep({
+      mode: mode === 'files_with_matches' ? 'files' : mode, cwd: searchCwd, target: onlyFile || target, pattern: String(pattern), ignoreCase, multiline: !!multiline,
+      context: Math.max(0, parseInt(context, 10) || 0), globs: g ? [String(g)] : [], type: type ? String(type) : undefined, maxOut: 8 * 1024 * 1024,
+    }, { signal: grepSignal, timeoutMs: grepTimeoutMs });
+    if (rust && rust.stopped) rgError = stoppedText(rust.stopped);
+    else if (rust && rust.error) rgError = rust.error;
+    let out = rust ? rust.out || '' : await runRg('rg');
     if (out === null) {
       // Not on PATH: the copy that comes with Akron, when this package has one.
-      const own = require('./ide/search').resolveRipgrep();
-      if (own) out = await runRg(own);
+      if (ownRg) out = await runRg(ownRg);
     }
     if (rgError) return 'Error: ' + rgError;
     let unread = ''; // files Akron's own search left out because of their size
@@ -1002,17 +1050,29 @@ const executors = {
     }
     // The root passing the read check does not make every file under it readable (round 25): a search of `~`
     // with a glob reached ~/.ssh keys and denyRead folders. Every matched file is checked like a Read.
+    const readOk = sandbox.readChecker();
     const okCache = new Map();
-    const fileOk = (f) => {
-      if (!okCache.has(f)) { let ok = false; try { ok = sandbox.isReadAllowed(path.isAbsolute(f) ? f : path.resolve(searchCwd, f)) === true; } catch (_) { ok = false; } okCache.set(f, ok); }
-      return okCache.get(f);
-    };
+    const lines = String(out || '').split(mode === 'files_with_matches' ? /[\0\n]/ : '\n');
+    if (!onlyFile) {
+      const folders = new Map(); // folder -> the files found in it, asked together
+      for (const line of lines) {
+        const i = mode === 'files_with_matches' ? line.length : line.indexOf('\0');
+        if (i < 1 || okCache.has(line.slice(0, i))) continue;
+        const f = line.slice(0, i); const full = path.isAbsolute(f) ? f : path.resolve(searchCwd, f);
+        okCache.set(f, false);
+        const dir = path.dirname(full);
+        if (!folders.has(dir)) folders.set(dir, []);
+        folders.get(dir).push([f, path.basename(full)]);
+      }
+      for (const [dir, found] of folders) try { readOk.folder(dir, found.map((x) => x[1])).forEach((v, i) => okCache.set(found[i][0], v === true)); } catch (_) {}
+    }
+    const fileOk = (f) => okCache.get(f) === true;
     let all;
     if (mode === 'files_with_matches') {
-      all = String(out || '').split(/[\0\n]/).filter(Boolean).filter((f) => onlyFile || fileOk(f));
+      all = lines.filter(Boolean).filter((f) => onlyFile || fileOk(f));
     } else {
       all = [];
-      for (const line of String(out || '').split('\n')) {
+      for (const line of lines) {
         if (!line) continue;
         const i = line.indexOf('\0');
         if (i < 0) { if (onlyFile || line === '--') all.push(line); continue; }
@@ -1694,7 +1754,9 @@ const executors = {
 };
 
 // Run a snippet of code in a language via a local runtime and return output.
-function runCode(lang, code, cwd, timeoutMs) {
+async function runCode(lang, code, cwd, timeoutMs) {
+  const got = await parts.needAll(/^(javascript|js|node)$/.test(lang) ? parts.forScripts() : /^(python3?|py)$/.test(lang) ? ['python'] : /^(bash|sh|shell)$/.test(lang) ? parts.idsIn(code) : []);
+  if (!got.ok && /^(javascript|js|node|python3?|py)$/.test(lang)) return `Error: ${got.error}`;
   return new Promise((resolve) => {
     const t = Math.min(timeoutMs || 60000, 120000);
     const src = String(code == null ? '' : code);

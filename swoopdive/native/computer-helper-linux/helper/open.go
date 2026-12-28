@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // Bringing an app to the front, and starting one by its name.
@@ -209,6 +210,16 @@ func (s *Screen) open(r D) D {
 		fail("bad_target", "apps are opened by name only")
 	}
 	came := ms()
+	// A program only tells about its controls when the accessibility service is there as it starts. Right after signing in, or in SwoopDive's first moment, it may not be yet.
+	up := make(chan bool, 1)
+	go func() {
+		defer func() { recover(); up <- true }()
+		a11yBus()
+	}()
+	select {
+	case <-up:
+	case <-time.After(1500 * time.Millisecond):
+	}
 	if !fresh {
 		if w, ok := s.windowOf(q); ok {
 			was := s.isFront(w.ID) && !w.Hidden

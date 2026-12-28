@@ -84,11 +84,11 @@ function treeStart(root, under) {
   try { return inside(fs.realpathSync(root), fs.realpathSync(start)) ? start : null; } catch (_) { return null; }
 }
 
-/** The walk itself: yields each folder it wants listed (readTree and readTreeAsync list it) and returns the tree.
+/** The walk itself: yields the place in `queue` of each folder it wants listed (readTree and readTreeAsync list it) and returns the tree.
  *  One level after another: in a project with more than maxEntries files the deep folders wait, never the ones at the
  *  top (folder by folder, 20,000 files in ten folders showed two of them). A folder it did not read says `unread`;
  *  the page reads it with `under` when it is opened. `cut` is how many the first folder has beyond maxEntries. */
-function* walkTree(cwd, opts) {
+function* walkTree(cwd, opts, queue) {
   const root = path.resolve(require('../paths').expandPath(cwd || process.cwd()));
   if (!fs.existsSync(root)) return { ok: false, error: 'Workspace path does not exist', nodes: [] };
   const start = treeStart(root, opts.under);
@@ -106,15 +106,17 @@ function* walkTree(cwd, opts) {
   let truncated = false;
   let deeper = false;
   const top = { children: [] };
-  const queue = [{ dir: start, depth: 0, owner: top }];
+  queue.push({ dir: start, rel: path.relative(root, start).replace(/\\/g, '/'), depth: 0, owner: top });
   for (let i = 0; i < queue.length; i++) {
-    const { dir, depth, owner } = queue[i];
+    const { dir, rel: dirRel, depth, owner } = queue[i];
     if (count >= maxEntries) { truncated = true; owner.unread = true; continue; }
-    const dirents = yield dir;
+    const dirents = yield i;
+    const before = dir.endsWith(path.sep) ? dir : dir + path.sep; // put together by hand: path.join and path.relative took most of the time
     let shown = [];
     for (const d of dirents) {
-      const full = path.join(dir, d.name);
-      const rel = path.relative(root, full).replace(/\\/g, '/');
+      const full = before + d.name;
+      const name = d.name.includes('\\') ? d.name.replace(/\\/g, '/') : d.name;
+      const rel = dirRel ? dirRel + '/' + name : name;
       const isDir = d.isDirectory();
       if (!includeIgnored && isIgnored(d.name, rel, rules, isDir)) continue;
       if (excluded && excluded(rel)) continue;
@@ -132,7 +134,7 @@ function* walkTree(cwd, opts) {
     for (const node of shown) {
       if (!node.isDir) continue;
       node.children = [];
-      if (depth < maxDepth) queue.push({ dir: node.path, depth: depth + 1, owner: node });
+      if (depth < maxDepth) queue.push({ dir: node.path, rel: node.relPath, depth: depth + 1, owner: node });
       else { node.unread = true; deeper = true; }
     }
     owner.children = shown;
@@ -151,24 +153,25 @@ function* walkTree(cwd, opts) {
 }
 
 function readTree(cwd, opts = {}) {
-  const it = walkTree(cwd, opts);
+  const queue = [];
+  const it = walkTree(cwd, opts, queue);
   let step = it.next();
   while (!step.done) {
     let dirents = [];
-    try { dirents = fs.readdirSync(step.value, { withFileTypes: true }); } catch (_) {}
+    try { dirents = fs.readdirSync(queue[step.value].dir, { withFileTypes: true }); } catch (_) {}
     step = it.next(dirents);
   }
   return step.value;
 }
 
-/** The same tree without holding the main thread (hunt 65): one folder after another, so maxEntries cuts at the same place. */
+/** The same tree without holding the main thread (hunt 65): one folder after another, so maxEntries cuts at the same place.
+ *  Rust reads the folders that wait in the queue ahead, many at a time; the walk still takes them in their order. */
 async function readTreeAsync(cwd, opts = {}) {
-  const it = walkTree(cwd, opts);
+  const queue = [];
+  const it = walkTree(cwd, opts, queue);
+  const read = require('../native/files').reader(queue, (q) => q.dir);
   let step = it.next();
-  while (!step.done) {
-    const dirents = await fs.promises.readdir(step.value, { withFileTypes: true }).catch(() => []);
-    step = it.next(dirents);
-  }
+  while (!step.done) step = it.next(await read(step.value));
   return step.value;
 }
 
@@ -619,6 +622,20 @@ function watchWorkspace(cwd, onChange, ownerId) {
   const rec = { watcher: null, bootstrapWatchers: [], sub: null, timer: null, pending, backend: 'fs.watch', callbacks: new Map(), listeners: new Set() };
 
   if (typeof onChange === 'function') rec.callbacks.set(ownerKey, onChange);
+
+  if (!parcelWatcher) {
+    // macOS: one stream of the system for all folders, in Rust. Ignored paths and the joining stay there too, so an
+    // install of packages does not wake this thread.
+    rec.watcher = require('../native/files').watch({ root, any: [...WATCH_IGNORE_ANYWHERE], top: [...WATCH_IGNORE_ROOT], temp: '.akron-tmp-', ms: 120, quiet: true }, (changes) => {
+      for (const [rel, eventType] of changes) pending.set(rel, eventType);
+      flush();
+    });
+    if (rec.watcher) {
+      rec.watcher.on('error', () => closeWatcher(root, rec));
+      watchers.set(root, rec);
+      return { ok: true, cwd: root, backend: 'fs.watch' };
+    }
+  }
 
   if (parcelWatcher && typeof parcelWatcher.subscribe === 'function') {
     rec.backend = 'parcel';

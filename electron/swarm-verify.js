@@ -160,7 +160,7 @@ function relatedTests(root, files = []) {
 
 function nodeBinary() {
   try {
-    const b = require('./paths').resolveNodeBinary();
+    const b = require('./paths').resolveNodeBinary({ standIn: true });
     if (b && !/app\.asar(?:[/\\]|$)/i.test(b)) return { bin: b, env: {} };
   } catch (_) {}
   // In the Electron main process execPath is Electron; it runs scripts as Node with this switch.
@@ -198,6 +198,7 @@ function pythonCandidates(root) {
 /** Run the given test files with the project's runner, under a time cap. → check row */
 async function runTests(root, tests = [], { timeoutMs = 90000 } = {}) {
   if (!tests.length) return null;
+  await require('./parts').needAll([...(tests.some((t) => /\.py$/.test(t)) ? ['python'] : []), ...(tests.some((t) => !/\.py$/.test(t)) ? ['node'] : [])]);
   const js = tests.filter((t) => /\.(?:js|jsx|ts|tsx|mjs|cjs)$/.test(t));
   const py = tests.filter((t) => /\.py$/.test(t));
   const rows = [];

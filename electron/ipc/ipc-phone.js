@@ -102,6 +102,8 @@ module.exports = function registerPhoneIpc({ ipcMain, app, permGate, questionGat
   });
   ipcMain.handle('autobot:phoneStart', () => { phoneLink.start(); remoteSignin.start(); return withQr(); });
   ipcMain.handle('autobot:phoneStop', () => { invites.closeAll(); phoneLink.stop(); remoteSignin.stop(); return withQr(); });
+  // Whether the phone may allow what the agent asks for; it may always say no.
+  ipcMain.handle('autobot:phoneApprove', (e, on) => { phoneLink.setApprove(on === true); return withQr(); });
   ipcMain.handle('autobot:phoneReset', () => { invites.closeAll(); phoneLink.reset(); return withQr(); });
   // Reconnect at startup when the user had it on.
   app.whenReady().then(() => setTimeout(() => {

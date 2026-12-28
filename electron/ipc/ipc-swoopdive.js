@@ -175,7 +175,10 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   if (theHud && typeof theHud.onStop === 'function') theHud.onStop(() => { if (starting) starting.why = 'hud'; try { if (agent) agent.stop('hud'); } catch (_) {} stopSteps('hud'); });
   // Akron's windows stay where they are, and SwoopDive sees and works underneath them (swoopdive-underneath.js).
   const underneath = createUnderneath({ platform, electron, rest: (on) => resting(on, 'you are writing'), paused: () => abilities.resting() });
-  const ownBundle = electron && electron.app && electron.app.isPackaged === false ? 'com.github.Electron' : 'com.akronbot.app'; // the name macOS knows this app by: its windows are left out of the picture
+  // The name and number the system knows Akron's windows by: they are left out of the picture, and never worked in. In the Rust version another program than this one has them.
+  const shellProcess = () => (electron && electron.app && electron.app.shellProcess) || {};
+  const ownBundle = () => shellProcess().bundle || (electron && electron.app && electron.app.isPackaged === false ? 'com.github.Electron' : 'com.akronbot.app');
+  const ownPid = () => shellProcess().pid || process.pid;
   /** The window makes itself narrow while it is still the one in front; then the app underneath has the front again. */
   async function goUnder() { try { if (ownSign && theHud && typeof theHud.showAction === 'function') await Promise.race([theHud.showAction({ label: 'SwoopDive' }), new Promise((r) => setTimeout(r, 1000))]); } catch (_) {} await underneath.begin(); }
   function getAgent() {
@@ -187,7 +190,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       monitor: monitorDep !== undefined ? monitorDep : (nat && nat.monitorBin ? swoopdive.createMonitor({ binPath: nat.monitorBin(), ...(nat.monitorSpawn ? { spawnFn: nat.monitorSpawn } : {}) }) : null),
       watcher: watcherDep, judge: judgeDep, realtime,
       web: webDep !== undefined ? webDep : swoopdive.createWebSurface({ browser: (() => { try { return require('../browser'); } catch (_) { return null; } })() }),
-      openApp: theOpenApp(), excludeBundle: ownBundle, ownPid: process.pid, ownName: 'Akron',
+      openApp: theOpenApp(), excludeBundle: ownBundle(), ownPid: ownPid(), ownName: 'Akron',
       speak: (t) => { if (speakReplies) voice.speak(t).catch(() => {}); },
       confirm: (o) => theConfirm({ ...o, title: 'SwoopDive asks' }),
       requestGrant: ({ app, tier, signal }) => theConfirm({ title: 'SwoopDive', signal, lines: grantLines(app, tier) }),
@@ -276,7 +279,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     const app = electron && electron.app;
     if (!cleared.has(which) && app && app.isPackaged) {
       cleared.add(which);
-      await run1('/usr/bin/tccutil', ['reset', which === 'screen' ? 'ScreenCapture' : 'Accessibility', 'com.akronbot.app']);
+      await run1('/usr/bin/tccutil', ['reset', which === 'screen' ? 'ScreenCapture' : 'Accessibility', ownBundle()]);
       auditSoft({ actor: 'user', action: 'macos-permission', decision: 'cleared', detail: { which } });
     }
     askMacos(which);
@@ -320,7 +323,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       createAgent: (o) => {
         const nat = theNative();
         const a = (createStepAgent || swoopdive.createAgent)({
-          ...o, platform, native: nat, enabled: flagOn, systemQuestions: answersSystem, openApp: theOpenApp(), excludeBundle: ownBundle, ownPid: process.pid, ownName: 'Akron', hud: hudHooks, audit: theAudit, mail: theMail(),
+          ...o, platform, native: nat, enabled: flagOn, systemQuestions: answersSystem, openApp: theOpenApp(), excludeBundle: ownBundle(), ownPid: ownPid(), ownName: 'Akron', hud: hudHooks, audit: theAudit, mail: theMail(),
           asksFirst: abilities.asksFirst, saidBefore: abilities.saidBefore,
           emit: (e) => { hand(e); minded(e); sign.emit(e); if (e && e.kind === 'ended' && e.status === 'stopped') { try { require('../swoopdive-drive').stop(); } catch (_) {} } }, // Esc twice: the AI is not waited for
           ...(monitorDep !== undefined ? { monitor: monitorDep } : {}), ...(watcherDep !== undefined ? { watcher: watcherDep } : {}),
@@ -475,7 +478,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
         const a = agent;
         return { ok: true, enabled: flagOn(), platform, supported: SUPPORTED_PLATFORMS.has(platform), helper, engine: dd ? dd.status() : null, loop: loopStatus(), voice: voice.status(), grants: grants.list(), journal: journal.file,
           speeds: SPEEDS, monitor: a && a.monitor ? a.monitor.status() : null, watcher: a && a.watcher ? { on: a.watcher.isOn(), info: a.watcher.info() } : null, web: a && a.web ? { available: a.web.available(), page: a.web.page() } : null,
-          fastTier: !!(a && a.model && a.model.hasFast && a.model.hasFast()), live: liveInfo(), judge: a && a.judge ? a.judge.stats() : null, warmed: !!(a && a.status().warmed) };
+          fastTier: !!(a && a.model && a.model.hasFast && a.model.hasFast()), live: liveInfo(), judge: a && a.judge ? a.judge.stats() : null, answersComputer: answersSystem(), speak: settings().deepdiveSpeak === true, warmed: !!(a && a.status().warmed) };
       }
       // The button at the message box. `only`: this chat works through SwoopDive and nothing else, or not any more.
       if (op === 'only') {

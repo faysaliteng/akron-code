@@ -34,7 +34,7 @@ function createPlanned({ deed, barred = null }) {
     if (password || (cmd === 'type' && focused && focused.secure)) return no('type a password', 'passwords and codes are only given with the user\'s yes at that time.');
     if (['delete', 'quit'].includes(verdict.category) && verdict.verdict !== 'allow') return no(label || verdict.category, 'nothing is deleted or closed for good without the user\'s yes at that time.');
     const line = shut ? shut(cmd, combo, label, command, focused, elements) : ''; if (line) return no(`call ${line.slice(0, 40)}`, 'the line of a public emergency service is never called by a machine on its own.');
-    const out = sending.goesOut({ command, element, app, focused, verdict }); const starts = press && calls(label);
+    const out = sending.goesOut({ command, element, app, focused, verdict, view: { elements } }); const starts = press && calls(label);
     if (deed.kind === 'call') {
       if (cmd === 'type' && people[0].number && /^\s*\+?[\d\s()./-]{3,}\s*$/.test(command.text || '') && String(command.text).replace(/[^\d+]/g, '') !== people[0].number.replace(/[^\d+]/g, '')) return no(`dial ${String(command.text).trim()}`, 'this is not the number the user gave.');
       if (starts) { const c = openChat(elements, people); if (c.field && !c.who) return no(label, `${c.why}, and the call was planned to ${deed.to[0]}.`); if (called && (called > 3 || callState(elements, people).state)) return no(label, 'they were called already, and they are called once.'); called++; where = { app: (app && app.name) || '', page: page || (app && app.url) || '' }; }

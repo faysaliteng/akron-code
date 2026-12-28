@@ -33,14 +33,14 @@ function register({ ipcMain, electron = {}, broadcast = () => {}, note, create =
 
   function build() {
     if (create) return create({ emit, mic, note: log });
-    const { createShelf } = require('../voice/shelf'); const { engineDir } = require('../voice/engine'); const { createMouth } = require('../voice/lib/mouth'); const { createVoiceService } = require('../voice/service');
+    const { createShelf } = require('../voice/shelf'); const { engineDir, fetcher } = require('../voice/engine'); const { createMouth } = require('../voice/lib/mouth'); const { createVoiceService } = require('../voice/service');
     const packaged = !!(app && app.isPackaged); const test = packaged ? '' : process.env.AKRON_VOICE_MODELS || '';
-    const own = test || path.join(app.getPath('userData'), 'voice'); const also = test ? [] : [path.join(app.getPath('appData'), 'SwoopDive', 'voice')];
+    const own = test || path.join(app.getPath('userData'), 'voice'); const also = test ? [] : ['SwoopDive App', 'SwoopDive'].map((d) => path.join(app.getPath('appData'), d, 'voice'));
     const shelf = createShelf({ dir: own, also, fetch: (url, o) => (net && net.fetch ? net.fetch(url, o) : fetch(url, o)) });
     const engine = () => engineDir({ packaged });
     const child = (file, serviceName) => { const p = utilityProcess.fork(path.join(__dirname, '..', 'voice', file), [], { serviceName, stdio: 'ignore' }); return { postMessage: (m) => p.postMessage(m), on: (what, f) => p.on(what, f), kill: () => p.kill() }; };
     return createVoiceService({
-      shelf, engine, emit, mic, note: log, tmp: app.getPath('temp'), spawn: () => child('voice-worker.js', 'Akron Code listens'),
+      shelf, engine, fetcher: fetcher(), emit, mic, note: log, tmp: app.getPath('temp'), spawn: () => child('voice-worker.js', 'Akron Code listens'),
       mouth: ({ settings, emit: tell }) => createMouth({ store: { settings }, models: shelf, emit: tell, spawn: () => { const p = child('talk-worker.js', 'Akron Code reads aloud'); return { ...p, postMessage: (m) => p.postMessage(m.op === 'load' ? { ...m, dir: engine() } : m) }; } }),
     });
   }
@@ -65,7 +65,7 @@ function register({ ipcMain, electron = {}, broadcast = () => {}, note, create =
     warm: () => the().warm(), say: (p, wc) => the().say(p, wc), over: (p) => { if (!service) return { ok: true, reading: '' }; service.over(p); return { ok: true, ...service.now() }; }, hush: () => (service ? service.hush() : { ok: true, stopped: false }), spoken: (p) => (service ? service.spoken({ n: p.n }) : { ok: true }),
     micClosed: (p, wc) => { closed(wc); return { ok: true }; }, micFailed: (p, wc) => { if (service) service.micFailed(p.error, wc); return { ok: true }; }, devices: () => { if (service) service.reopen(); return { ok: true }; },
     ear: (p, wc) => the().ear(!!p.on, wc),
-    once: async (p) => { const s = p.samples; if (!(s instanceof Float32Array) || s.length < 1600 || s.length > 16000 * 300) return { ok: false }; const v = the(); return v.able() ? { ok: true, text: await v.once(s, p.lang) } : { ok: false, none: true }; },
+    once: async (p) => { const s = p.samples; if (!(s instanceof Float32Array) || s.length < 1600 || s.length > 16000 * 300) return { ok: false }; const v = the(); return await v.here() ? { ok: true, text: await v.once(s, p.lang) } : { ok: false, none: true }; },
     get: async (p, wc) => { const id = String(p.id || ''); const r = await the().get(id, (part) => emit({ kind: 'get', id, part }, wc)); return r; }, stopGet: () => (service ? service.stopGet() : { ok: true }),
     drop: (p) => the().drop(String(p.id || '')),
   };

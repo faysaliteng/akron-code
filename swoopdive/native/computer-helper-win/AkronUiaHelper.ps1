@@ -1,6 +1,6 @@
 # SwoopDive: starts the Windows helper (AkronWinHelper.cs, next to this file). Windows brings the compiler for it
 # along, so nothing is installed and no program file is needed. Windows PowerShell 5.1, no admin rights.
-# Arguments: none (answers requests on stdin), --monitor, --badge, --ask, --version. See AkronWinHelper.cs.
+# Arguments: none (answers requests on stdin), --monitor, --record, --badge, --ask, --version. See AkronWinHelper.cs.
 $ErrorActionPreference = 'Stop'
 try {
   Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase, System.Drawing, System.Windows.Forms, System.Web.Extensions

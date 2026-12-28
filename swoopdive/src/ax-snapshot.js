@@ -1,5 +1,5 @@
 'use strict';
-const { siteOf } = require('./vault'); const { cardFields, SAID } = require('./card-fields');
+const { siteOf } = require('./vault'); const { cardFields, SAID } = require('./card-fields'); const { framesOf } = require('./human-check');
 /**
  * SwoopDive phase 1: a snapshot of one app's accessibility tree with short element ids.
  *
@@ -80,6 +80,30 @@ function readingOrder(a, b) {
 }
 
 /**
+ * A table whose rows nobody names: Edge on Windows gives the cells of a simple one loose, all in the page itself, in reading order.
+ * Three lines of cells with the same columns are a table, and its lines are its rows. A cell that is scrolled out of sight has its words
+ * but no place there: its row is counted off by the columns. Cells that can be pressed (a calendar, a board) keep a place of their own each.
+ * @returns {Map<number,{row:number,side:string}>} the cells by their number; `side`: out of sight, 'up' or 'down'
+ */
+function looseRows(nodes, inPage) {
+  const out = new Map(); const by = new Map(); const cell = (n) => /^AX(?:Group|Cell)$/.test(n.role) && !isPressable(n) && !n.focused;
+  for (const n of nodes) if (n.p >= 0) { if (!by.has(n.p)) by.set(n.p, []); by.get(n.p).push(n); }
+  for (const kids of by.values()) {
+    if (kids.length < 6 || !kids.some(cell) || !inPage(kids[0])) continue; const lines = [];
+    for (let k = 0; k < kids.length; k++) { const n = kids[k]; if (!cell(n) || !hasFrame(n) || n.off) continue; const l = lines[lines.length - 1]; const z = l && l.to === k - 1 && kids[l.to]; if (z && Math.abs(center(z).y - center(n).y) <= 4 && n.x > z.x) { l.to = k; l.x.push(n.x); } else lines.push({ from: k, to: k, x: [n.x] }); }
+    const like = (a, b) => b.from === a.to + 1 && a.x.length === b.x.length && a.x.every((x, i) => Math.abs(x - b.x[i]) <= 3);
+    for (let a = 0; a < lines.length;) {
+      let b = a; while (b + 1 < lines.length && like(lines[b], lines[b + 1])) b++; const many = lines[a].x.length; const named = kids.slice(lines[a].from, lines[b].to + 1).filter((n) => labelOf(n)).length;
+      if (b - a >= 2 && many >= 2 && named >= (b - a + 1) * 2) {
+        const gone = (k) => kids[k] && cell(kids[k]) && !hasFrame(kids[k]) && !out.has(kids[k].i); const line = (k, side) => { for (let i = 0; i < many; i++) out.set(kids[k + i].i, { row: kids[k].i, side }); }; const whole = (k) => k >= 0 && Array.from({ length: many }, (_, i) => gone(k + i)).every(Boolean);
+        for (let l = a; l <= b; l++) line(lines[l].from, ''); for (let k = lines[a].from - many; whole(k); k -= many) line(k, 'up'); for (let k = lines[b].to + 1; whole(k); k += many) line(k, 'down');
+      }
+      a = b + 1;
+    }
+  }
+  return out;
+}
+/**
  * Build a snapshot from a native answer.
  * @param {object} raw   `{snap, nodes, app, focusedWindow, inspected, timedOut, truncated, elapsedMs}`
  * @param {object} [o]   `{maxElements=150, now=Date.now()}`
@@ -101,6 +125,8 @@ function buildSnapshot(raw, o = {}) {
   const pageOf = (n) => { for (let q = n, k = 0; q && k < 200; q = byIndex.get(q.p), k++) if (q.role === 'AXWebArea' || q.url) return q; return null; }; const cardy = cardFields(nodes, { windowOf, frameOf: (n) => { const p = pageOf(n); return p && pageOf(byIndex.get(p.p)) ? p : null; } });
   if (cardy.size) for (const n of nodes) { if (cardy.has(n.i) || !(n.p >= 0)) continue; for (let q = byIndex.get(n.p), k = 0; q && k < 6; q = byIndex.get(q.p), k++) if (cardy.has(q.i)) { cardy.set(n.i, { inner: true }); break; } }
   const known = String((o && o.covers) || '').split('\n').filter(Boolean); const tellsCard = known.length ? (n) => { const t = [n.title, n.desc, n.value, n.placeholder].join(' ').replace(/[\s-]+/g, ''); return known.some((k) => t.includes(k)); } : () => false; // the number that was typed, shown once more by the page
+  // The frames of a check that a person is there ("I am not a robot"), and what lies in them: it is the user's part, and nothing in the list below would tell of it (human-check.js).
+  const checks = framesOf(nodes, (n) => !!pageOf(byIndex.get(n.p))); const inCheck = (n) => { if (!checks.length) return false; for (let q = n, k = 0; q && k < 200; q = byIndex.get(q.p), k++) if (checks.includes(q)) return true; return false; };
   // Reading order inside a window; the focused window's elements come first, then the others in order.
   const focusedWin = windows.find((w) => w.title && w.title === String((raw && raw.focusedWindow) || '')) || windows[0] || null;
   const winRank = (n) => { const w = windowOf(n); if (!w) return windows.length + 1; return w === focusedWin ? 0 : windows.indexOf(w) + 1; };
@@ -111,7 +137,7 @@ function buildSnapshot(raw, o = {}) {
   const quiet = (n) => !!(cardy.get(n.i) || {}).inner || (!cardy.has(n.i) && tellsCard(n));
   const picked = nodes.filter((n) => isMarkable(n) && !doubled.has(n) && !quiet(n)).sort((a, b) => (winRank(a) - winRank(b)) || (a.off ? 1 : 0) - (b.off ? 1 : 0) || readingOrder(a, b));
   const inPage = (n) => { for (let q = n, k = 0; q && k < 200; q = byIndex.get(q.p), k++) if (q.role === 'AXWebArea' || q.url || q.nativeRole === 'Document') return true; return false; }; // of the page, not of the browser around it
-  const rowOf = (n) => { for (let q = n, k = 0; q && k < 12; q = byIndex.get(q.p), k++) if (/^AX(Row|OutlineRow)$/.test(q.role)) return q.i; return -1; }; // the cells of one row belong together
+  const loose = looseRows(nodes, inPage); const rowOf = (n) => { for (let q = n, k = 0; q && k < 12; q = byIndex.get(q.p), k++) { if (/^AX(Row|OutlineRow)$/.test(q.role)) return q.i; if (loose.has(q.i)) return loose.get(q.i).row; } return -1; }; // the cells of one row belong together
   // Controls that are there, but scrolled out of view: nobody can click them now, but their app can bring them into view. Of a password field its name is told, never what is in it. A field is called a field, or nobody could tell it from the caption beside it.
   // What can be seen of something: the part inside every list or page that scrolls round it, and inside its window. A sheet or a popover may be larger than the window it hangs on.
   const seenParts = new Map(); const seenOf = (n) => { if (seenParts.has(n)) return seenParts.get(n); const r = { x: Number(n.x), y: Number(n.y), x2: Number(n.x) + Number(n.w), y2: Number(n.y) + Number(n.h), all: true }; const c = center(n);
@@ -125,6 +151,7 @@ function buildSnapshot(raw, o = {}) {
   const partly = (n) => { const r = seenOf(n); return !r.all && r.x2 - r.x >= 40 && r.y2 - r.y >= 40 ? { x: Math.round((r.x + r.x2) / 2), y: Math.round((r.y + r.y2) / 2) } : null; };
   const outside = (n) => n.off || !hasFrame(n) || (!seenOf(n).all && !partly(n));
   const away = nodes.filter((n) => n.role !== 'AXWindow' && !doubled.has(n) && !quiet(n) && (INTERACTIVE_ROLES.has(n.role) || TEXT_ROLES.has(n.role) || isPressable(n)) && (labelOf(n) || (n.value && !isSecureNode(n))) && outside(n)).slice(0, 600).map((n) => { const w = windowOf(n); return { index: n.i, kind: TEXT_ROLES.has(n.role) && !/^AXText(?:Field|Area)$/.test(n.role) ? 'text' : roleWord(n.role, n.subrole), label: labelOf(n) || (isSecureNode(n) || cardy.has(n.i) ? '' : clip(n.value, 60)), windowIndex: w ? windows.indexOf(w) + 1 : 0, center: hasFrame(n) ? center(n) : null, row: rowOf(n) }; });
+  for (const [i, c] of loose) { const n = byIndex.get(i); if (!c.side || quiet(n) || cardy.has(i) || away.length >= 600) continue; const w = windowOf(n); away.push({ index: i, kind: 'text', label: labelOf(n), windowIndex: w ? windows.indexOf(w) + 1 : 0, center: null, row: c.row, side: c.side }); }
   // What lies on top (a sheet, a dialog of the page, an open list) and what has the keyboard is never what is left out when there is too much.
   const over = new Map(); const onTop = (n) => { if (!n) return false; if (over.has(n.i)) return over.get(n.i); over.set(n.i, false); const is = n.popup === true || (n.role !== 'AXWindow' && OVER.test(`${n.role} ${n.subrole || ''}`)) || (n.p >= 0 && onTop(byIndex.get(n.p))); over.set(n.i, is); return is; };
   let must = picked.length > maxElements ? picked.filter((n) => n.focused === true || onTop(n)).slice(0, maxElements) : []; const keep = new Set(must); must = must.length;
@@ -158,7 +185,7 @@ function buildSnapshot(raw, o = {}) {
       frame: { x: Number(n.x), y: Number(n.y), w: Number(n.w), h: Number(n.h) },
       center: partly(n) || center(n), ...(outside(n) ? { off: true } : {}),
       enabled: n.enabled !== false,
-      focused: n.focused === true, ...(onTop(n) ? { over: true } : {}), ...(inPage(n) ? { page: true } : {}),
+      focused: n.focused === true, ...(onTop(n) ? { over: true } : {}), ...(inPage(n) ? { page: true } : {}), ...(inCheck(n) ? { check: true } : {}),
       secure,
       ...(secure ? { filled: isFilled(n), ...dotsOf(n) } : {}), ...(card ? { ...card, ...contentOf(n) } : {}),
       actions: Array.isArray(n.actions) ? n.actions.slice() : [],
@@ -223,7 +250,7 @@ function buildSnapshot(raw, o = {}) {
     // The front window's rectangle in screen points (the live capture is cropped to it when a target app is named).
     windowFrame: focusedWin && Number(focusedWin.w) > 0 ? { x: Number(focusedWin.x), y: Number(focusedWin.y), w: Number(focusedWin.w), h: Number(focusedWin.h) } : null,
     elements, page: outer ? String(outer.url) : '',
-    ...(pictures.length ? { pictures } : {}),
+    ...(pictures.length ? { pictures } : {}), ...(checks.length ? { checks: checks.map((n) => ({ x: Number(n.x), y: Number(n.y), w: Number(n.w), h: Number(n.h) })) } : {}),
     away,
     secureFrames, ...(cardFrames.length ? { cardFrames } : {}),
     webSoon: Number(raw && raw.webSoon) || 0, // ms until this browser shows what is on its pages

@@ -838,6 +838,7 @@ function setFeatures(patch) {
 }
 
 module.exports = {
+  BUNDLED_SKILLS_DIR,
   SYNCED_SETTINGS_KEYS,
   DATA_DIR,
   DEFAULT_SETTINGS,

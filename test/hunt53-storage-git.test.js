@@ -53,6 +53,10 @@ test('1. autoCheckpoint fsyncs the new file before the rename and empties the WA
     fs.promises.writeFile = async (...a) => { if (String(a[0]).startsWith(dbPath + '.tmp.')) events.push('plain-writeFile'); return realPromisesWriteFile(...a); };
     fs.renameSync = (a, b) => { if (b === dbPath) events.push('rename'); return realRename(a, b); };
     fs.writeFileSync = (f, data, ...rest) => { if (f === sdb.walPathFor(dbPath) && data === '') events.push('wal-empty'); return realWriteFileSync(f, data, ...rest); };
+    if (inst.db.rust) { // Rust writes and syncs the file itself, unseen by Node: here its answer counts (docs/RUST-PORT.md, section 6)
+      const snapshot = inst.db.snapshot.bind(inst.db);
+      inst.db.snapshot = () => { const s = snapshot(); const writeTo = s.writeTo.bind(s); s.writeTo = async (f) => { const r = await writeTo(f); events.push('fsync:file'); return r; }; return s; };
+    }
     inst.lastCheckpointAt = 0;
     assert.strictEqual(sdb._autoCheckpoint(inst), true, 'started');
     for (let i = 0; i < 300 && inst.checkpointing; i++) await sleep(10);

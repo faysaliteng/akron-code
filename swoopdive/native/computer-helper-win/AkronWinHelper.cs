@@ -11,6 +11,7 @@
 //   react_start/_stop/_status, turn        acts by itself the moment something happens on the screen; the mouse without a place
 //   activity, signal
 //   --monitor   the user's own keyboard and mouse, as it happens (what SwoopDive sends carries a mark and is left out)
+//   --record    what the user does by hand, by the names of the controls, for as long as they show a job once
 //   --badge     the sign at the top of the screen and SwoopDive's pointer; both stay out of every screen capture
 //   --ask       an approval window: No unless the user presses Allow
 //
@@ -167,7 +168,7 @@ public static class Native {
 }
 
 public static class Helper {
-  public const string VERSION = "2.6.0"; // 2.6.0: which screen; a question of Windows for a permission or a password is a window like any other, unless a request says `leave`. 2.4.0: a locked screen, or one on which Windows asks for a permission, is told as that, and no picture of before is given; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture. 2.3.0: `paste`, a long text at once; the keys of a program that draws itself; Enter and the slash of the number pad
+  public const string VERSION = "2.9.0"; // 2.9.0: the sign draws on top of the screen (`draw`), and takes a picture or a film for the user (`shoot`); 2.8.0: a program of the AI looks at every picture and acts by itself (`eyes`, `hand`), and what moves is told with its speed (`moving`). `--record` tells what the user does by hand, by the names of the controls, so that it can be repeated as steps. 2.7.0: before every letter of a text it is looked whether the window and the field are still those of the first one, and `type` says how much went out (`sent`, `left`, `into`). 2.6.0: which screen; a question of Windows for a permission or a password is a window like any other, unless a request says `leave`. 2.4.0: a locked screen, or one on which Windows asks for a permission, is told as that, and no picture of before is given; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture. 2.3.0: `paste`, a long text at once; the keys of a program that draws itself; Enter and the slash of the number pad
   // Every event SwoopDive sends carries this mark, so that its own monitor never takes it for the user.
   static readonly IntPtr MARK = new IntPtr(0x414B524E);
   static readonly object outLock = new object();
@@ -205,7 +206,7 @@ public static class Helper {
     // UI Automation wants a thread without windows of its own; windows want a single-threaded one.
     Thread t = new Thread(delegate () {
       Dpi();
-      try { if (mode == "--badge") Badge(); else if (mode == "--monitor") code = Monitor(); else if (mode == "--ask") code = Ask(); else Serve(); }
+      try { if (mode == "--badge") Badge(); else if (mode == "--monitor") code = Monitor(); else if (mode == "--record") code = Recording.Start(args.Length > 1 ? args[1] : ""); else if (mode == "--ask") code = Ask(); else Serve(); }
       catch (Exception e) { Send(D("evt", "error", "code", "crash", "error", e.Message)); code = 1; }
     });
     t.SetApartmentState(mode == "" ? ApartmentState.MTA : ApartmentState.STA);
@@ -214,21 +215,66 @@ public static class Helper {
   }
   static StreamReader Input() { return new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false), false, 65536); }
 
-  static void Serve() {
-    ReadMenu();
-    StreamReader input = Input(); string line; JavaScriptSerializer json = Json();
-    while ((line = input.ReadLine()) != null) {
-      if (line.Trim().Length == 0) continue;
-      Dictionary<string, object> req = null, res;
-      try { req = json.DeserializeObject(line) as Dictionary<string, object>; } catch (Exception) { }
-      if (req == null) { Send(D("ok", false, "code", "bad_json", "error", "request is not a JSON object")); continue; }
-      try { if (Array.IndexOf(ACTS, Str(req, "cmd")) >= 0) { lock (acting) res = Handle(req); } else res = Handle(req); }
-      catch (HelperError e) { res = D("ok", false, "code", e.Code, "error", e.Message); }
-      catch (ElementNotAvailableException) { res = D("ok", false, "code", "stale", "error", "the element is gone"); }
-      catch (Exception e) { res = D("ok", false, "code", "error", "error", e.Message); }
-      res["id"] = Get(req, "id");
-      Send(res);
+  /// What comes in, read by a thread of its own. The eyes of a program (`eyes`) are answered beside everything else, and a look that takes long goes aside too, so that the hand of a program does not wait for it.
+  /// All the rest keeps its order, and so does a look with what acts before and after it.
+  sealed class Inbox {
+    static readonly string[] LOOKS = { "ax_tree", "shapes" };
+    [ThreadStatic] static bool aside;
+    readonly object gate = new object(); bool over, byHand; int rings, hands, seen, seenHands, looking;
+    readonly List<Dictionary<string, object>> main = new List<Dictionary<string, object>>(), eyes = new List<Dictionary<string, object>>(), looks = new List<Dictionary<string, object>>();
+    static bool IsLook(Dictionary<string, object> r) { return Array.IndexOf(LOOKS, Str(r, "cmd")) >= 0; }
+    static void Begin(ThreadStart what) { Thread t = new Thread(what); t.SetApartmentState(ApartmentState.MTA); t.IsBackground = true; t.Start(); }
+    public Inbox() {
+      StreamReader input = Input(); SetStdHandle(-10, IntPtr.Zero); // a program that is opened from here must not get this pipe as its own: it would wait for as long as it is being read
+      Begin(delegate () { Lane(eyes, false); }); Begin(delegate () { Lane(looks, true); });
+      Begin(delegate () {
+        JavaScriptSerializer json = Json(); try { string line; while ((line = input.ReadLine()) != null) Came(line, json); } catch (IOException) { }
+        lock (gate) { over = true; System.Threading.Monitor.PulseAll(gate); }
+      });
     }
+    void Lane(List<Dictionary<string, object>> list, bool counted) {
+      Dpi(); aside = true;
+      for (;;) {
+        Dictionary<string, object> r; lock (gate) { while (list.Count == 0) System.Threading.Monitor.Wait(gate); r = list[0]; list.RemoveAt(0); }
+        Answer(r); if (counted) lock (gate) { looking--; System.Threading.Monitor.PulseAll(gate); }
+      }
+    }
+    /// One line. An empty one is no request: it only calls off what is going on.
+    void Came(string line, JavaScriptSerializer json) {
+      if (line.Trim().Length == 0) { lock (gate) { rings++; hands++; } return; }
+      Dictionary<string, object> r = null; try { r = json.DeserializeObject(line) as Dictionary<string, object>; } catch (Exception) { }
+      if (r == null) { Send(D("ok", false, "code", "bad_json", "error", "request is not a JSON object")); return; }
+      string cmd = Str(r, "cmd"); lock (gate) { if (cmd == "eyes") eyes.Add(r); else { main.Add(r); if (!IsLook(r)) rings++; if (cmd == "hand") hands++; } System.Threading.Monitor.PulseAll(gate); }
+    }
+    /// The next one for this thread, or null: whoever started this program is gone.
+    public Dictionary<string, object> Next() {
+      lock (gate) {
+        for (;;) {
+          while (main.Count == 0 && !over) System.Threading.Monitor.Wait(gate); if (main.Count == 0) return null;
+          Dictionary<string, object> r = main[0]; bool look = IsLook(r), hand = Str(r, "cmd") == "hand"; if (!hand) while (looking > 0) System.Threading.Monitor.Wait(gate);
+          main.RemoveAt(0); if (look) { looking++; looks.Add(r); System.Threading.Monitor.PulseAll(gate); continue; }
+          byHand = hand; seen = rings; seenHands = hands; foreach (Dictionary<string, object> w in main) { if (!IsLook(w)) seen--; if (Str(w, "cmd") == "hand") seenHands--; } return r;
+        }
+      }
+    }
+    public bool Calls { get { lock (gate) { return over || (!aside && (byHand ? hands > seenHands : rings > seen)); } } }
+  }
+  static Inbox post;
+  [DllImport("kernel32.dll")] static extern bool SetStdHandle(int n, IntPtr h);
+
+  static void Answer(Dictionary<string, object> req) {
+    Dictionary<string, object> res;
+    try { if (Array.IndexOf(ACTS, Str(req, "cmd")) >= 0) { lock (acting) res = Handle(req); } else res = Handle(req); }
+    catch (HelperError e) { res = D("ok", false, "code", e.Code, "error", e.Message); }
+    catch (ElementNotAvailableException) { res = D("ok", false, "code", "stale", "error", "the element is gone"); }
+    catch (Exception e) { res = D("ok", false, "code", "error", "error", e.Message); }
+    res["id"] = Get(req, "id");
+    Send(res);
+  }
+
+  static void Serve() {
+    ReadMenu(); post = new Inbox();
+    for (Dictionary<string, object> req; (req = post.Next()) != null; ) Answer(req);
     WatchStop(); lock (acting) { } // a click that a reflex has begun is brought to its end: no button stays down
     // A pointer that was cut off (see Badge) must not leave its arrow behind.
     Native.SystemParametersInfo(0x57, 0, IntPtr.Zero, 0);
@@ -256,10 +302,13 @@ public static class Helper {
       case "move": lock (hand) { Borrow(); MoveTo((int)Math.Round(Num(r, "x", 0)), (int)Math.Round(Num(r, "y", 0))); Native.GetCursorPos(out seen); Mark(); } return D("ok", true); // it stays there: what opens under it needs it
       case "hush": if (AskKeys()) return D("ok", true, "silent", true); lock (hand) { int[] ctrl = HoldKeys("ctrl"); Hold(ctrl, false); Thread.Sleep(20); Hold(ctrl, true); } return D("ok", true); // the key by which every screen reader falls silent
       case "scroll": return Scroll(r);
-      case "shapes": return r.ContainsKey("boxes") ? Inks(r) : r.ContainsKey("cuts") ? Cuts(r) : Shapes(Is(Get(r, "all")), Is(Get(r, "marks")));
+      case "shapes": return r.ContainsKey("boxes") ? Inks(r) : r.ContainsKey("cuts") ? Cuts(r) : Shapes(Is(Get(r, "all")), Is(Get(r, "marks")), Get(r, "area") as Dictionary<string, object>);
       case "react_start": return ReactStart(r);
       case "react_status": return ReactStatus();
       case "react_stop": return ReactStop();
+      case "eyes": return Eyes(r);
+      case "hand": return Hand(r);
+      case "moving": return Movers.Tell(r);
       case "turn": return Turn(r);
       case "type": return TypeText(r);
       case "key": return Key(r);
@@ -649,7 +698,8 @@ public static class Helper {
     IntPtr o = h; for (int i = 0; i < 6 && (o = Native.GetWindow(o, 4)) != IntPtr.Zero; i++) if (o == front) return true; // 4: the window it belongs to
     return false;
   }
-  static Dictionary<string, object> Tree(Dictionary<string, object> r) {
+  static Dictionary<string, object> Tree(Dictionary<string, object> r) { Names.Reads(true); try { return TreeNow(r); } finally { Names.Reads(false); } }
+  static Dictionary<string, object> TreeNow(Dictionary<string, object> r) {
     long t0 = clock.ElapsedMilliseconds;
     string name = Str(r, "app"); double pidAsked = Num(r, "pid", 0);
     IntPtr top = WindowOf(name.Length > 0 ? name : pidAsked > 0 ? ((int)pidAsked).ToString() : "");
@@ -702,6 +752,7 @@ public static class Helper {
       if (head == 0) deadline = clock.ElapsedMilliseconds + budget;
     }
     if (!timedOut && !truncated) for (int k = 0; k < count.Length && k < wins.Count; k++) if (count[k] > 0) sizes[wins[k]] = count[k];
+    Names.Read(els, t0);
     Dictionary<string, object> res = D("ok", true, "snap", Keep(els), "nodes", nodes, "inspected", head, "timedOut", timedOut, "truncated", truncated, "elapsedMs", (int)(clock.ElapsedMilliseconds - t0),
       "app", app, "secureFrames", secure, "focusKnown", fe != null, "focusedWindow", focusedWindow);
     if (silent.Contains(wins[0])) res["silent"] = true;
@@ -852,6 +903,7 @@ public static class Helper {
       lock (hand) {
         if (run != handRun) return;
         Native.POINT p; if (!Native.GetCursorPos(out p)) continue;
+        if (gripped) { if (p.X != handX || p.Y != handY) { movedAt = clock.ElapsedMilliseconds; try { MoveTo(handX, handY); } catch (HelperError) { } Native.GetCursorPos(out seen); } continue; } // a program holds the button there
         int dx = p.X - seen.X, dy = p.Y - seen.Y; if (dx == 0 && dy == 0 && (lent || !Slipped(p))) continue;
         if (!lent && Slipped(p)) { Native.SetCursorPos(goal.X, goal.Y); Native.GetCursorPos(out seen); movedAt = clock.ElapsedMilliseconds; continue; }
         movedAt = clock.ElapsedMilliseconds; if (lent) GiveBack(dx, dy); else seen = p;
@@ -918,7 +970,7 @@ public static class Helper {
   [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int n);
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool PeekNamedPipe(IntPtr h, IntPtr b, uint n, IntPtr read, out uint there, IntPtr left);
   /// Something came in (the user has stopped it), or the program that started this one is gone.
-  static bool Called() { uint n; IntPtr h = GetStdHandle(-10); if (PeekNamedPipe(h, IntPtr.Zero, 0, IntPtr.Zero, out n, IntPtr.Zero)) return n > 0; int e = Marshal.GetLastWin32Error(); return e == 109 || e == 233; }
+  static bool Called() { if (post != null) return post.Calls; uint n; IntPtr h = GetStdHandle(-10); if (PeekNamedPipe(h, IntPtr.Zero, 0, IntPtr.Zero, out n, IntPtr.Zero)) return n > 0; int e = Marshal.GetLastWin32Error(); return e == 109 || e == 233; }
   /// The wait of a long press or a rest: the mouse stays where it is, also when the person's hand moves it, and it ends early when it is called off.
   static void Stay(int x, int y, int ms, bool hold) {
     for (long end = clock.ElapsedMilliseconds + ms, left; (left = end - clock.ElapsedMilliseconds) > 0 && !Called();) {
@@ -991,7 +1043,7 @@ public static class Helper {
     }
     return D("ok", true, "via", "send-input");
   }
-  static readonly HashSet<int> EXTENDED = new HashSet<int>(new int[] { 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0x6F, PAD_ENTER });
+  static readonly HashSet<int> EXTENDED = new HashSet<int>(new int[] { 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0x6F, 0xAD, 0xAE, 0xAF, 0xB0, 0xB1, 0xB3, PAD_ENTER });
   const int PAD_ENTER = 0x10D; // Enter of the number pad: the same key code as Return, told apart by the mark of an extended key alone
   static Native.INPUT KeyInput(int vk, bool up) {
     Native.INPUT a = new Native.INPUT(); a.type = 1; a.u.ki.wVk = (ushort)(vk & 0xFF); a.u.ki.wScan = (ushort)Native.MapVirtualKey((uint)(vk & 0xFF), 0); a.u.ki.dwFlags = (up ? 2u : 0u) | (EXTENDED.Contains(vk) ? 1u : 0u); a.u.ki.dwExtraInfo = MARK; return a;
@@ -1074,17 +1126,74 @@ public static class Helper {
     IntPtr res; if (Native.SendText(g.focus, 0xC2, new IntPtr(1), s.Replace("\n", "\r\n"), 2, 3000, out res) == IntPtr.Zero) throw new HelperError("busy", "the app does not answer; look before typing again"); // it may still take the text: typing it again would write it twice
     return WholeText(g.focus) != before || (marked && !Marked(g.focus)); // the same text typed over itself: only the marking is gone
   }
+  // ---------------------------------------------------------------- letters stay where they began
+  /// Typing takes a while, and meanwhile a window opens by itself, the person changes to another one, or the job is stopped. So before every letter it is asked whether the window in front and the
+  /// part of it with the keyboard are still those of the first letter, and whether something came in. With the first doubt nothing more is sent; windows that change places for a moment get a
+  /// short while to come back. The answer says how much really went out (`sent`, counted as the text of the request is), why it ended (`left`: stop, window, field) and where it went (`into`),
+  /// so that the caller can come back there (`back`) and type the rest. `secret`: only into a field for passwords.
+  sealed class SamePlace {
+    static IntPtr lastFront, lastFocus; static long lastTurned = -9999; static bool lastMarked, lastEnded;
+    public string left = ""; public int sent = 0;
+    readonly string raw; readonly bool posted, secret; IntPtr front, focus; long turned = -9999; bool ended; string why = "";
+    public SamePlace(Dictionary<string, object> r, bool toOne) { raw = Str(r, "text"); posted = toOne; secret = Yes(r, "secret"); front = Native.GetForegroundWindow(); focus = KeysGo(); }
+    static bool Edit(IntPtr h) { string c = ClassOf(h).ToLowerInvariant(); return c == "edit" || c.StartsWith("richedit") || c.StartsWith("windowsforms10.edit") || c.StartsWith("windowsforms10.richedit"); }
+    static bool Near(IntPtr a, IntPtr b) { Native.RECT x = RectOf(a), y = RectOf(b); return Native.GetAncestor(a, 1) == Native.GetAncestor(b, 1) && ClassOf(a) == ClassOf(b) && x.R - x.L < 160 && Math.Abs((x.R - x.L) - (y.R - y.L)) < 4 && Math.Abs(x.T - y.T) < 4; } // the next small box of a code or a serial number
+    /// What is typed into the Start menu goes on in the window for searching, which takes its place.
+    static bool Search(IntPtr h) { string n = ProcOf(PidOf(h))[1]; return n == "startmenuexperiencehost.exe" || n == "searchhost.exe" || n == "searchapp.exe" || n == "searchui.exe" || n == "shellexperiencehost.exe"; }
+    /// Is this a field for passwords? 1 yes, 0 no, -1 it does not say.
+    static int Secret(IntPtr k) {
+      if (Edit(k)) return (Native.GetWindowLong(k, -16) & 0x20) != 0 ? 1 : 0; if (Mute(Native.GetForegroundWindow())) return -1;
+      try { AutomationElement e = AutomationElement.FocusedElement; return e == null ? -1 : e.Current.IsPassword ? 1 : 0; } catch (Exception) { return -1; }
+    }
+    static void Split(string into, out long a, out long b) { a = b = 0; string[] p = into.Split(':'); if (p.Length == 2 && long.TryParse(p[0], out a)) long.TryParse(p[1], out b); }
+    /// Before the first letter. False: nothing may be typed, and `left` says why.
+    public bool Begin(Dictionary<string, object> r) {
+      if (posted) return true; long a, b; Split(Str(r, "into"), out a, out b);
+      if (a != 0) { front = new IntPtr(a); focus = new IntPtr(b); turned = lastEnded ? clock.ElapsedMilliseconds : lastTurned; if (!GoesOn()) return false; }
+      if (secret) for (long end = clock.ElapsedMilliseconds + 300; Secret(KeysGo()) == 0; Thread.Sleep(20)) if (clock.ElapsedMilliseconds > end) { left = "field"; return false; }
+      if (a == 0) focus = KeysGo(); return true;
+    }
+    bool Same() {
+      IntPtr f = Native.GetForegroundWindow(), k = KeysGo();
+      if (f != front) { if (f != IntPtr.Zero && Search(front) && Search(f)) { front = f; focus = k; return true; } why = "window"; return false; }
+      if (k == focus || focus == IntPtr.Zero) { if (secret && !Edit(k) && Secret(k) == 0) { why = "field"; return false; } return true; } // a page has one window for all of its fields
+      why = "field"; if (k == IntPtr.Zero) return false; if (secret) { if (Secret(k) != 1 || !Near(focus, k)) return false; }
+      else if (Edit(focus) && !Near(focus, k) && clock.ElapsedMilliseconds - turned > 600) return false; // out of a list into a field, or a cell that opens for writing: that is how it goes on by itself
+      focus = k; return true;
+    }
+    /// Before every letter.
+    public bool GoesOn() {
+      if (left.Length > 0) return false;
+      for (long end = clock.ElapsedMilliseconds + 180;; Thread.Sleep(4)) {
+        if (Called()) { left = "stop"; return false; } if (posted || Same()) return true;
+        if (clock.ElapsedMilliseconds > end) { left = why; return false; }
+      }
+    }
+    public void Went(int n, bool turn) { sent += n; ended = turn; if (turn) turned = clock.ElapsedMilliseconds; }
+    public Dictionary<string, object> End(Dictionary<string, object> d) {
+      int n = 0; for (int k = 0; n < raw.Length && k < sent; k++) n += raw[n] == '\r' && n + 1 < raw.Length && raw[n + 1] == '\n' ? 2 : 1; // a line end of two signs was typed as one
+      d["sent"] = n; if (posted) { if (left.Length > 0) d["left"] = left; return d; }
+      d["into"] = front.ToInt64() + ":" + focus.ToInt64(); lastFront = front; lastFocus = focus; lastTurned = turned; lastEnded = ended; if (left.Length == 0) return d;
+      d["left"] = left; lastMarked = !secret && Edit(focus) && Marked(focus); if (left == "window") d["by"] = TextOf(Native.GetForegroundWindow()); return d;
+    }
+    /// Back to the window that was typed into, after another one has come up by itself.
+    public static void GoBack(string into) {
+      long a, b; Split(into, out a, out b); IntPtr f = new IntPtr(a), k = new IntPtr(b), res; if (a == 0 || !Native.IsWindowVisible(f)) return;
+      if (Native.GetForegroundWindow() != f) Raise(f); for (int i = 0; i < 40 && b != 0 && KeysGo() != k; i++) Thread.Sleep(10);
+      if (f == lastFront && k == lastFocus && !lastMarked && b != 0 && KeysGo() == k && Edit(k) && Marked(k)) Native.Nudge(k, 0xB1, new IntPtr(-1), new IntPtr(-1), 2, 400, out res); // some mark all of their text when they get the keyboard: the next letter would take its place
+    }
+  }
   /// A long text, up to 32 characters handed to Windows at a time, which keeps them in order; line ends and tabs stay real keys.
-  static Dictionary<string, object> TypeChunks(string s) {
+  static Dictionary<string, object> TypeChunks(string s, SamePlace stay) {
     List<Native.INPUT> part = new List<Native.INPUT>();
     for (int i = 0; i <= s.Length; i++) {
       char c = i < s.Length ? s[i] : '\0'; bool end = i == s.Length, key = !end && (c == '\n' || c == '\r' || c == '\t');
-      if (part.Count > 0 && (end || key || (part.Count >= 64 && !char.IsLowSurrogate(c)))) { Press(part.ToArray()); part.Clear(); lastPost = Native.GetTickCount(); posted = true; Thread.Sleep(8); Taken(); }
+      if (part.Count > 0 && (end || key || (part.Count >= 64 && !char.IsLowSurrogate(c)))) { if (!stay.GoesOn()) break; Press(part.ToArray()); stay.Went(part.Count / 2, false); part.Clear(); lastPost = Native.GetTickCount(); posted = true; Thread.Sleep(8); Taken(); }
       if (end) break;
-      if (key) { int vk = c == '\t' ? 0x09 : 0x0D; Press(KeyInput(vk, false), KeyInput(vk, true)); Thread.Sleep(12); }
+      if (key) { if (!stay.GoesOn()) break; int vk = c == '\t' ? 0x09 : 0x0D; Press(KeyInput(vk, false), KeyInput(vk, true)); stay.Went(1, true); Thread.Sleep(12); }
       else { part.Add(CharInput(c, false)); part.Add(CharInput(c, true)); }
     }
-    Mark(); return D("ok", true, "via", "send-input", "chars", s.Length, "chunks", true);
+    Mark(); return stay.End(D("ok", true, "via", "send-input", "chars", stay.sent, "chunks", true));
   }
   /// One key, down for so long, with Shift where the letter needs it. What went down comes up, whatever happens in between.
   static void Tap(int vk, bool shift, int ms) {
@@ -1093,16 +1202,18 @@ public static class Helper {
   }
   static Dictionary<string, object> TypeText(Dictionary<string, object> r) {
     string s = Str(r, "text").Replace("\r\n", "\n"); int pid = (int)Num(r, "pid", 0), delay = (int)Clamp(Num(r, "keyDelayMs", 8), 0, 200), hold = (int)Clamp(Num(r, "holdMs", 0), 0, 200); bool keys = pid <= 0 && Yes(r, "keys");
-    IntPtr h = pid > 0 ? Focused(pid) : IntPtr.Zero;
+    IntPtr h = pid > 0 ? Focused(pid) : IntPtr.Zero; if (pid <= 0 && Yes(r, "back")) SamePlace.GoBack(Str(r, "into"));
     if (pid <= 0) { Reachable(Native.GetForegroundWindow()); Awake(); }
+    SamePlace stay = new SamePlace(r, pid > 0); if (!stay.Begin(r) || s.Length == 0) return stay.End(D("ok", true, "via", "send-input", "chars", 0));
     bool whole = Yes(r, "chunks"); if (pid <= 0 && !whole && !keys && s != "\n" && s != "\t") whole = ClassOf(KeysGo()).StartsWith("RichEditD2D", StringComparison.OrdinalIgnoreCase); // Notepad of Windows 11: 5 ms for a sentence instead of a second
-    if (pid <= 0 && whole) { try { if (Insert(s)) { Mark(); return D("ok", true, "via", "insert", "chars", s.Length); } } finally { allMarked = false; } if (Yes(r, "chunks")) return TypeChunks(s); }
+    if (pid <= 0 && whole) { try { if (Insert(s)) { Mark(); stay.Went(s.Length, false); return stay.End(D("ok", true, "via", "insert", "chars", s.Length)); } } finally { allMarked = false; } if (Yes(r, "chunks")) return TypeChunks(s, stay); }
     // PowerShell throws letters away that come without a key of their own: a terminal gets the real keys. So does a program that draws itself (`keys`: a
     // 3D program, a game), which counts keys and not letters; there each one is down for `holdMs`, as many look only now and then at what is pressed.
     IntPtr layout = IntPtr.Zero; bool caps = false, real = false;
     if (pid <= 0) { uint p; IntPtr f = Native.GetForegroundWindow(); string kind = ClassOf(f); real = kind == "ConsoleWindowClass" || kind == "CASCADIA_HOSTING_WINDOW_CLASS" || keys; if (real) { layout = Native.GetKeyboardLayout(Native.GetWindowThreadProcessId(f, out p)); caps = Caps(); } }
     allMarked = false; if (pid <= 0) Native.timeBeginPeriod(1); try {
     foreach (char c in s) {
+      if (!char.IsLowSurrogate(c) && !stay.GoesOn()) break;
       int vk = c == '\n' || c == '\r' ? 0x0D : c == '\t' ? 0x09 : 0; int[] own = null;
       if (pid > 0) { if (vk != 0) { Native.PostMessage(h, 0x100, new IntPtr(vk), IntPtr.Zero); Native.PostMessage(h, 0x101, new IntPtr(vk), IntPtr.Zero); } else Native.PostMessage(h, 0x102, new IntPtr(c), IntPtr.Zero); }
       else if (vk != 0) { if (hold > 0) Tap(vk, false, hold); else Press(KeyInput(vk, false), KeyInput(vk, true)); }
@@ -1111,11 +1222,11 @@ public static class Helper {
         Native.INPUT d = new Native.INPUT(), u = new Native.INPUT(); d.type = u.type = 1; d.u.ki.wScan = u.u.ki.wScan = c; d.u.ki.dwFlags = 4; u.u.ki.dwFlags = 6; d.u.ki.dwExtraInfo = u.u.ki.dwExtraInfo = MARK;
         Press(d, u);
       }
-      lastPost = Native.GetTickCount(); posted = true;
+      lastPost = Native.GetTickCount(); posted = true; stay.Went(1, vk != 0);
       if (delay > 0) Thread.Sleep(delay); if (pid <= 0 && !(keys && (vk != 0 || own != null))) Taken(); // real keys keep their order, and a program that draws sixty pictures a second would answer only three pictures later
     }
     } finally { if (pid <= 0) Native.timeEndPeriod(1); }
-    Mark(); return D("ok", true, "via", pid > 0 ? "post-message" : "send-input", "chars", s.Length);
+    Mark(); return stay.End(D("ok", true, "via", pid > 0 ? "post-message" : "send-input", "chars", stay.sent));
   }
 
   // ---------------------------------------------------------------- a long text at once
@@ -1182,6 +1293,7 @@ public static class Helper {
     if (Num(r, "pid", 0) > 0) return D("ok", true, "pasted", false, "why", "not in front"); if (s.Length == 0 || s.IndexOf('\0') >= 0) return D("ok", true, "pasted", false, "why", "text");
     Reachable(Native.GetForegroundWindow()); Awake();
     try { if (Insert(s)) { Mark(); return D("ok", true, "pasted", true, "via", "insert", "typed", s.Length, "why", "", "ms", clock.ElapsedMilliseconds - began); } } finally { allMarked = false; } // Windows' own text fields take it without the clipboard
+    IntPtr front = Native.GetForegroundWindow(); // reading the clipboard takes a moment: whatever came to the front in it does not get the text
     Dictionary<string, object> res = null; Exception bad = null; int stage = 0; // 0: the clipboard is read; 1: it is ours; 2: the reading was given up
     Thread t = new Thread(delegate () {
       Dpi(); Handover hand = null; List<Held> kept = new List<Held>(); string not = null; bool open = false;
@@ -1191,6 +1303,7 @@ public static class Helper {
         if (not != null) { res = D("ok", true, "pasted", false, "why", "clipboard", "detail", not); return; }
         Native.EmptyClipboard(); Native.SetClipboardData(TEXT, IntPtr.Zero); Unseen(null); Native.CloseClipboard(); open = false;
         hand.Pump(25); if (hand.Open(300)) Native.CloseClipboard(); // who watches the clipboard looks at it now: a program that finds it open at its paste does not ask a second time
+        if (Native.GetForegroundWindow() != front) { PutBack(hand, kept); res = D("ok", true, "pasted", false, "why", "window"); return; }
         long pressed = clock.ElapsedMilliseconds, free = -1, look = 200, gone = 0; IntPtr to = KeysGo(); hand.since = pressed;
         try { Key(D("combo", "ctrl+v")); } catch (Exception) { PutBack(hand, kept); throw; }
         // A program that is busy comes to the keys later, and must not find then what the person had copied: only one that answers and still does not ask does not take it.
@@ -1214,7 +1327,8 @@ public static class Helper {
     { "return", 0x0D }, { "enter", 0x0D }, { "tab", 0x09 }, { "escape", 0x1B }, { "esc", 0x1B }, { "space", 0x20 }, { "backspace", 0x08 }, { "delete", 0x2E }, { "del", 0x2E }, { "forwarddelete", 0x2E }, { "insert", 0x2D },
     { "up", 0x26 }, { "down", 0x28 }, { "left", 0x25 }, { "right", 0x27 }, { "home", 0x24 }, { "end", 0x23 }, { "pageup", 0x21 }, { "pagedown", 0x22 }, { "page_up", 0x21 }, { "page_down", 0x22 }, { "menu", 0x5D }, { "apps", 0x5D }, { "printscreen", 0x2C }, { "capslock", 0x14 },
     { "numpad0", 0x60 }, { "numpad1", 0x61 }, { "numpad2", 0x62 }, { "numpad3", 0x63 }, { "numpad4", 0x64 }, { "numpad5", 0x65 }, { "numpad6", 0x66 }, { "numpad7", 0x67 }, { "numpad8", 0x68 }, { "numpad9", 0x69 },
-    { "numpadmultiply", 0x6A }, { "numpadadd", 0x6B }, { "numpadsubtract", 0x6D }, { "numpaddecimal", 0x6E }, { "numpaddivide", 0x6F }, { "numpadenter", PAD_ENTER } };
+    { "numpadmultiply", 0x6A }, { "numpadadd", 0x6B }, { "numpadsubtract", 0x6D }, { "numpaddecimal", 0x6E }, { "numpaddivide", 0x6F }, { "numpadenter", PAD_ENTER },
+    { "mute", 0xAD }, { "volumedown", 0xAE }, { "volumeup", 0xAF }, { "nexttrack", 0xB0 }, { "previoustrack", 0xB1 }, { "playpause", 0xB3 } }; // sound and music: they belong to the whole computer
   static readonly Dictionary<string, int> MODS = new Dictionary<string, int> {
     // A Mac shortcut from the model means the same thing here: cmd is Ctrl, option is Alt.
     { "cmd", 0x11 }, { "command", 0x11 }, { "ctrl", 0x11 }, { "control", 0x11 }, { "alt", 0x12 }, { "option", 0x12 }, { "opt", 0x12 }, { "shift", 0x10 }, { "win", 0x5B }, { "windows", 0x5B }, { "super", 0x5B }, { "meta", 0x5B } };
@@ -1353,8 +1467,10 @@ public static class Helper {
     }
     public static bool Touches(Rectangle r) { foreach (Rectangle p in places) if (p.IntersectsWith(r)) return true; return false; }
     /// Does most of it lie in a window that stays hidden?
-    public static bool Holds(Rectangle r) { long a = 0; foreach (Rectangle p in places) { Rectangle i = Rectangle.Intersect(p, r); if (i.Width > 0 && i.Height > 0) a += (long)i.Width * i.Height; } return a * 2 > (long)r.Width * r.Height; }
-    public static bool Holds(object shape) { Dictionary<string, object> d = shape as Dictionary<string, object>; return places.Count > 0 && d != null && Holds(new Rectangle((int)Num(d, "x", 0), (int)Num(d, "y", 0), (int)Num(d, "w", 0), (int)Num(d, "h", 0))); }
+    public static bool Holds(Rectangle r) { return Holds(r, places); }
+    static bool Holds(Rectangle r, List<Rectangle> places) { long a = 0; foreach (Rectangle p in places) { Rectangle i = Rectangle.Intersect(p, r); if (i.Width > 0 && i.Height > 0) a += (long)i.Width * i.Height; } return a * 2 > (long)r.Width * r.Height; }
+    public static bool Holds(object shape) { return Holds(shape, places); }
+    public static bool Holds(object shape, List<Rectangle> places) { Dictionary<string, object> d = shape as Dictionary<string, object>; return places.Count > 0 && d != null && Holds(new Rectangle((int)Num(d, "x", 0), (int)Num(d, "y", 0), (int)Num(d, "w", 0), (int)Num(d, "h", 0)), places); }
   }
   // ---------------------------------------------------------------- which screen
   // With two or more displays the person can give SwoopDive one of them. `screens` tells which there are; `display` of `watch_start` names one by its
@@ -1440,7 +1556,7 @@ public static class Helper {
     ulong h = 14695981039346656037UL; int pairs = a.Width / 2; byte* p0 = (byte*)bits; int stride = a.Width * 4;
     for (int y = 0; y < a.Height; y++) { ulong* q = (ulong*)(p0 + (long)y * stride); for (int x = 0; x < pairs; x++) h = (h ^ q[x]) * 1099511628211UL; if ((a.Width & 1) != 0) h = (h ^ *(uint*)(p0 + (long)y * stride + stride - 4)) * 1099511628211UL; }
     if (h == hash && luma != null && !elsewhere) return;
-    hash = h; frames++; frameAt = now; keptAt = NowMs(); if (Diary.on) Diary.See(p0, a.Width, a.Height, now);
+    hash = h; frames++; frameAt = now; keptAt = NowMs(); if (Diary.on) Diary.See(p0, a.Width, a.Height, now); Movers.See(p0, a, Ms());
     // A coarse look says how much of the screen moved: a blinking text cursor is a new picture, not a change.
     const int GW = 32, GH = 18; long[] sum = new long[GW * GH]; int[] cnt = new int[GW * GH]; int step = Math.Max(1, Math.Min(a.Width / GW, a.Height / GH) / 6);
     for (int y = 0; y < a.Height; y += step) { byte* row = p0 + (long)y * stride; int gy = Math.Min(GH - 1, y * GH / a.Height) * GW; for (int x = 0; x < a.Width; x += step) { byte* c = row + x * 4; int g = gy + Math.Min(GW - 1, x * GW / a.Width); sum[g] += (114 * c[0] + 587 * c[1] + 299 * c[2]) / 1000; cnt[g]++; } }
@@ -1460,13 +1576,13 @@ public static class Helper {
         int run = ++watchRun;
         try { Grab(0); } catch (Exception) { watching = false; throw; }
         if (frames == 0) { watching = false; throw new HelperError(Dark().Length > 0 ? "locked" : "capture", watchError); }
-        Thread t = new Thread(delegate () { Dpi(); while (true) { bool asked = soon.WaitOne((int)(1000 / Math.Min(fps, 8))); lock (watch) { if (!watching || run != watchRun) return; try { Grab(asked ? 16 : 60); } catch (Exception e) { watchError = e.Message; } } } });
+        Thread t = new Thread(delegate () { Dpi(); while (true) { bool asked = soon.WaitOne((int)(1000 / Math.Min(fps, 8))); lock (watch) { if (!watching || run != watchRun) return; if (!asked && clock.ElapsedMilliseconds - pieceAt < 400) continue; /* a part is followed: the whole can wait */ try { Grab(asked ? 16 : 60); } catch (Exception e) { watchError = e.Message; } } } });
         t.IsBackground = true; t.Start();
       }
       return D("ok", true, "fps", fps, "width", area.Width, "height", area.Height, "pointsWidth", area.Width, "pointsHeight", area.Height, "originX", area.X, "originY", area.Y, "scope", hasCrop ? "window" : "display");
     }
   }
-  static void WatchStop() { ReactEnd("the job ended"); lock (watch) { if (watching) Native.timeEndPeriod(1); watching = false; goodUntil = 0; watchRun++; FreeBits(); takenAt = 0; looks.Clear(); given.Clear(); Diary.Off(); } }
+  static void WatchStop() { ReactEnd("the job ended"); HandOff(); lock (watch) { if (eye != null) eye.Dispose(); eye = null; Movers.Clear(); if (watching) Native.timeEndPeriod(1); watching = false; goodUntil = 0; watchRun++; FreeBits(); NoPiece(); takenAt = 0; looks.Clear(); given.Clear(); Diary.Off(); } }
   /// What the last pictures handed out looked like, every second pixel in grey: enough to tell whether a spot still looks the same.
   class Seen { public long id; public byte[] grey; public Rectangle area; }
   static readonly List<Seen> looks = new List<Seen>();
@@ -1493,15 +1609,15 @@ public static class Helper {
   // ---------------------------------------------------------------- the diary
   // Between two looks of the AI the screen goes on: a light goes on and off, a color stands there for a second. Each small cell of the
   // screen remembers when it changed last, so when something changes it is known how long that which stood there had stood. `diary` tells
-  // what came and went since the last screen that was told, oldest first. The same as on the Mac, but without the words: Windows PowerShell
-  // has no reader of pictures. In memory only, for a moment only; everything here is under the lock of `watch`.
+  // what came and went since the last screen that was told, oldest first. The same as on the Mac, only that the words come
+  // from the programs themselves (`Names`): Windows PowerShell has no reader of pictures. In memory only, for a moment only; everything here is under the lock of `watch`.
   class Came { public int x0, y0, x1, y1; public long began, ended; public int[] color; public bool told; }
   static class Diary {
     public static bool on = false; static byte[] cells, old; static long[] last; static int gw = 0, gh = 0, pw = 0, ph = 0; static long since = 0; static List<Came> events = new List<Came>(); static Rectangle home = Rectangle.Empty; // home: the window it is about; old: the picture before this one
     const int SHORT = 120; // what stands for less than that is a movement, nothing that came and went
     public static void Forget(long t) { if (on) { cells = null; old = null; Clear(t); } }
-    static void Clear(long t) { events.Clear(); since = t; if (last != null) for (int i = 0; i < last.Length; i++) last[i] = t; }
-    public static void Off() { on = false; events.Clear(); cells = null; old = null; last = null; home = Rectangle.Empty; }
+    static void Clear(long t) { events.Clear(); Names.Forget(); since = t; if (last != null) for (int i = 0; i < last.Length; i++) last[i] = t; }
+    public static void Off() { on = false; events.Clear(); Names.Forget(); cells = null; old = null; last = null; home = Rectangle.Empty; }
     /// What most of a box looks like.
     static unsafe int[] Ground(byte* p, int stride, int x0, int y0, int x1, int y1) {
       Dictionary<int, int[]> many = new Dictionary<int, int[]>(); int sx = Math.Max(1, (x1 - x0) / 24), sy = Math.Max(1, (y1 - y0) / 16); int[] top = null;
@@ -1532,7 +1648,8 @@ public static class Helper {
           for (int dy = -1; dy <= 1; dy++) for (int dx = -2; dx <= 2; dx++) { int a = x + dx, b = y + dy; if (a >= 0 && b >= 0 && a < gw && b < gh && mark[b * gw + a]) { mark[b * gw + a] = false; todo.Push(b * gw + a); } }
         }
         List<long> times = new List<long>(); foreach (int i in mine) { times.Add(last[i]); last[i] = t; } times.Sort(); long stood = times[times.Count / 2];
-        if (++found <= 60 && t - stood >= SHORT) fixed (byte* o = old) Note(p, o, w, Math.Max(0, x0 * c - 2), Math.Max(0, y0 * c - 2), Math.Min(w - 1, (x1 + 1) * c + 1), Math.Min(h - 1, (y1 + 1) * c + 1), stood, t);
+        if (++found <= 60 && (x1 - x0 + 1) * (y1 - y0 + 1) * 8 < mark.Length) { Rectangle part = new Rectangle(area.X + x0 * c, area.Y + y0 * c, (x1 - x0 + 1) * c, (y1 - y0 + 1) * c); if ((home.Width <= 0 || home.IntersectsWith(new Rectangle(x0 * c, y0 * c, part.Width, part.Height))) && !Veil.Touches(part)) Names.Want(part, t); }
+        if (found <= 60 && t - stood >= SHORT) fixed (byte* o = old) Note(p, o, w, Math.Max(0, x0 * c - 2), Math.Max(0, y0 * c - 2), Math.Min(w - 1, (x1 + 1) * c + 1), Math.Min(h - 1, (y1 + 1) * c + 1), stood, t);
       }
     }
     static unsafe void Note(byte* p, byte* o, int w, int a0, int b0, int a1, int b1, long began, long t) {
@@ -1553,8 +1670,130 @@ public static class Helper {
           Rectangle b = new Rectangle(area.X + e.x0, area.Y + e.y0, e.x1 - e.x0, e.y1 - e.y0); if (masks.Exists(delegate (Rectangle m) { return m.IntersectsWith(b); }) || (about.Width > 0 && !about.Contains(b.X + b.Width / 2, b.Y + b.Height / 2))) continue;
           Dictionary<string, object> d = D("x", b.X, "y", b.Y, "w", b.Width, "h", b.Height, "ms", e.ended - e.began, "ago", t - e.ended, "color", e.color, "now", Ground(p, pw * 4, e.x0, e.y0, Math.Min(pw - 1, e.x1), Math.Min(ph - 1, e.y1))); if (e.told) d["told"] = true; res.Add(d);
         }
-        if (res.Count > 80) res.RemoveRange(0, res.Count - 80); if (Yes(r, "mark")) { events.Clear(); since = t - (long)Clamp(Num(r, "ago", 0), 0, 3000); }
+        long now = Yes(r, "mark") ? t - (long)Clamp(Num(r, "ago", 0), 0, 3000) : 0;
+        if (old != null) fixed (byte* p = old) foreach (Word e in Names.Gone(since, now)) {
+          Rectangle b = e.at, q = Rectangle.Intersect(b, area); if (q.Width <= 0 || q.Height <= 0 || masks.Exists(delegate (Rectangle m) { return m.IntersectsWith(b); }) || (about.Width > 0 && !about.Contains(b.X + b.Width / 2, b.Y + b.Height / 2))) continue;
+          int[] ground = Ground(p, pw * 4, q.X - area.X, q.Y - area.Y, Math.Min(pw, q.Right - area.X) - 1, Math.Min(ph, q.Bottom - area.Y) - 1); Dictionary<string, object> d = D("x", b.X, "y", b.Y, "w", b.Width, "h", b.Height, "ms", e.over - e.first, "ago", Math.Max(0, t - e.over), "color", ground, "now", ground, "text", e.said); if (e.told) d["told"] = true; res.Add(d);
+        }
+        if (res.Count > 80) res.RemoveRange(0, res.Count - 80); if (now > 0) { events.Clear(); since = now; }
         return D("ok", true, "events", res.ToArray());
+      }
+    }
+  }
+  // ---------------------------------------------------------------- what stood there for a moment, in words
+  // To the diary a card that turns back, or a message that flashes up, is a change of color. So where something small has changed, the things
+  // that stand there are asked for their names, a few times from then on: those the last reading knew, and whatever lies in the middle, which may
+  // be new. When a name has gone before anybody read the screen, it is still known. A thread of its own does that, nobody waits for it, and it
+  // makes way for a reading. Only names, never what stands in a field; in memory only, for a moment only.
+  class Word { public Rectangle at; public string said; public long first, last, over; public bool told; } // over: when something else stood there; told: it was there when the screen was told
+  static class Names {
+    sealed class Known { public Rectangle at; public AutomationElement e; public string said; }
+    class Place { public Rectangle at; public AutomationElement e; public int asks, turns; public long since, due, begun; }
+    static readonly int[] PACE = { 25, 90, 200, 400, 800 }; // ms after a change: a program has its names ready a little later than its picture
+    const int MOST = 12, SHORT = 120, LATE = 1600;
+    static readonly System.Text.RegularExpressions.Regex HOLDS = new System.Text.RegularExpressions.Regex("^(Document|Window|Pane|Edit|ComboBox|ScrollBar|Thumb|Slider|Spinner|TitleBar|Menu|MenuBar|ToolBar|Tab|List|Tree|Table|DataGrid|Separator)$");
+    static readonly List<Place> places = new List<Place>(); static readonly List<Word> words = new List<Word>(); static readonly List<KeyValuePair<Rectangle, long>> fresh = new List<KeyValuePair<Rectangle, long>>();
+    static readonly AutoResetEvent some = new AutoResetEvent(false); static bool runs = false; static int reading = 0;
+    static List<AutomationElement> read = null, told = null; static long readAt = 0; // the last reading, and the one of the screen that was told last
+    static readonly List<KeyValuePair<List<AutomationElement>, long>> reads = new List<KeyValuePair<List<AutomationElement>, long>>(); static readonly List<Rectangle> moved = new List<Rectangle>(); // the readings since the screen was told, that one first; and what has changed since then
+    public static void Forget() { lock (places) { places.Clear(); words.Clear(); fresh.Clear(); reads.Clear(); moved.Clear(); read = told = null; } }
+    /// A reading begins, and is over: what it found is what stands there.
+    public static void Reads(bool on) { if (on) Interlocked.Increment(ref reading); else Interlocked.Decrement(ref reading); }
+    public static void Read(List<AutomationElement> els, long t) { if (Diary.on) lock (places) { read = els; readAt = t; reads.Add(new KeyValuePair<List<AutomationElement>, long>(els, t)); if (reads.Count > 6) reads.RemoveAt(1); } }
+    /// Something has changed in this part of the screen.
+    public static void Want(Rectangle box, long t) {
+      lock (places) { if (moved.Count < 60) moved.Add(box); if (fresh.Count >= 24) return; fresh.Add(new KeyValuePair<Rectangle, long>(box, t)); if (!runs) { runs = true; Thread h = new Thread(Ask); h.SetApartmentState(ApartmentState.MTA); h.IsBackground = true; h.Start(); } }
+      some.Set();
+    }
+    static Point Mid(Rectangle r) { return new Point(r.X + r.Width / 2, r.Y + r.Height / 2); }
+    static long Area(Rectangle r) { return r.Width <= 0 || r.Height <= 0 ? 0 : (long)r.Width * r.Height; }
+    static Rectangle BoxOf(AutomationElement e) { Dictionary<string, object> f = new Dictionary<string, object>(); return Frame(e, f) ? new Rectangle((int)f["x"], (int)f["y"], (int)f["w"], (int)f["h"]) : Rectangle.Empty; }
+    static string NameOf(AutomationElement e) { return Is(Cached(e, AutomationElement.IsPasswordProperty)) ? "" : Clip((Cached(e, AutomationElement.NameProperty) as string ?? "").Trim(), 120); }
+    static List<Known> Sorted(List<AutomationElement> els) {
+      List<Known> l = new List<Known>(); if (els == null) return l; long most = Area(area) / 6;
+      foreach (AutomationElement e in els) { if (e == null) continue; Rectangle r = BoxOf(e); if (Area(r) == 0 || Area(r) > most || HOLDS.IsMatch(RoleOf(e))) continue; Known k = new Known(); k.at = r; k.e = e; k.said = NameOf(e); if (k.said.Length > 0) l.Add(k); if (l.Count >= 1500) break; }
+      return l;
+    }
+    /// Which things a changed part is about. What changes all the time is a film or a clock: it is left alone until it rests.
+    static void Sort(Rectangle box, long t, List<Known> known, List<Known> before, long at) {
+      List<Known> there = known.FindAll(delegate (Known k) { return Area(Rectangle.Intersect(k.at, box)) * 10 >= Math.Min(Area(k.at), Area(box)) * 4; }); bool middle = false; int n = 0;
+      there.Sort(delegate (Known a, Known b) { return Area(Rectangle.Intersect(b.at, box)).CompareTo(Area(Rectangle.Intersect(a.at, box))); });
+      foreach (Known k in there) {
+        if (n++ >= 6) break; if (k.at.Contains(Mid(box))) middle = true; Point c = Mid(k.at); Word w = words.FindLast(delegate (Word q) { return q.over == 0 && q.at.Contains(c); });
+        if (w == null || (w.said != k.said && w.last < at)) { w = new Word(); w.at = k.at; w.said = k.said; w.first = w.last = at; w.told = before.Exists(delegate (Known q) { return q.said == k.said && q.at.Contains(c); }); Add(w); } // what it was called until now
+        Take(k.at, k.e, t);
+      }
+      if (!middle) Take(new Rectangle(Mid(box).X - 2, Mid(box).Y - 2, 4, 4), null, t);
+    }
+    static void Take(Rectangle at, AutomationElement e, long t) {
+      Place p = places.Find(delegate (Place q) { return Math.Abs(q.at.X - at.X) <= 4 && Math.Abs(q.at.Y - at.Y) <= 4 && Math.Abs(q.at.Width - at.Width) <= 6 && Math.Abs(q.at.Height - at.Height) <= 6; });
+      if (p == null) { if (places.Count >= MOST) { p = places.Find(delegate (Place q) { return q.asks >= PACE.Length; }); if (p == null) return; places.Remove(p); } p = new Place(); p.at = at; p.begun = t; places.Add(p); }
+      if (e != null) p.e = e; if (t - p.begun > 2000) { p.begun = t; p.turns = 0; } p.turns++; p.since = t; p.asks = p.turns > 10 ? PACE.Length : 0; p.due = t + PACE[0];
+    }
+    static void Add(Word w) { foreach (Word q in words) if (q.over == 0 && q.at.Contains(Mid(w.at))) q.over = w.first; words.Add(w); if (words.Count > 300) words.RemoveRange(0, 100); }
+    static void Ask() {
+      Dpi(); long idle = clock.ElapsedMilliseconds; List<AutomationElement> a = null, b = null; List<Known> known = new List<Known>(), before = known;
+      while (true) {
+        long at0 = 0; bool more; List<AutomationElement> a1, b1; lock (places) { a1 = read; b1 = told; at0 = readAt; more = fresh.Count > 0; } if (more && b1 != b) { before = b1 == a ? known : Sorted(b1); b = b1; } if (more && a1 != a) { known = a1 == b ? before : Sorted(a1); a = a1; }
+        Place p = null; AutomationElement e = null; long t = clock.ElapsedMilliseconds, since = 0; int wait = 1000;
+        lock (places) {
+          if (more) { foreach (KeyValuePair<Rectangle, long> f in fresh) Sort(f.Key, f.Value, known, before, at0); fresh.Clear(); }
+          foreach (Place q in places) { // first what nobody has asked about yet; and on a slow computer a second question that comes late is of no use any more
+            if (q.asks > 0 && t - q.since > LATE) q.asks = PACE.Length; if (q.asks < PACE.Length && (p == null || (q.asks == 0) != (p.asks == 0) ? p == null || q.asks == 0 : q.due < p.due)) p = q;
+          }
+          if (p != null) { idle = t; if (p.due > t) { wait = (int)Math.Min(1000, p.due - t); p = null; } else { e = p.e; since = p.since; } }
+          else if (fresh.Count == 0 && (t - idle > 20000 || !watching)) { runs = false; return; }
+        }
+        if (p == null) { some.WaitOne(wait); continue; }
+        for (int i = 0; i < 10 && Thread.VolatileRead(ref reading) > 0; i++) Thread.Sleep(6);
+        t = clock.ElapsedMilliseconds; Rectangle at = p.at; string said = null;
+        if (e != null) try { e = e.GetUpdatedCache(Wants(TreeScope.Element)); at = BoxOf(e); said = at.IsEmpty ? null : NameOf(e); } catch (Exception) { said = null; }
+        if (said == null) { e = null; at = p.at; try { said = Said(Mid(p.at).X, Mid(p.at).Y, ref at); } catch (Exception) { } } // it is no longer there, or nobody knew it: what is there now?
+        long end = clock.ElapsedMilliseconds; if (said != null) lock (watch) if (Veil.Holds(at) || Veil.Touches(new Rectangle(Mid(at).X - 1, Mid(at).Y - 1, 2, 2))) said = null;
+        lock (places) {
+          if (e == null) p.e = null; if (p.since == since) { p.asks++; if (p.asks < PACE.Length) p.due = Math.Max(end + 10, p.since + PACE[p.asks]); }
+          if (said != null) { Word w = words.FindLast(delegate (Word q) { return q.over == 0 && q.at.Contains(Mid(at)); }); if (w != null && w.said == said) w.last = end; else { w = new Word(); w.at = at; w.said = said; w.first = t; w.last = end; Add(w); } }
+        }
+        Thread.Sleep((int)Math.Max(4, Math.Min(100, (end - t) * 2))); // on a busy computer it asks less often
+      }
+    }
+    static CacheRequest Wants(TreeScope scope) {
+      CacheRequest q = new CacheRequest(); q.TreeScope = scope; q.TreeFilter = Automation.ControlViewCondition; q.AutomationElementMode = AutomationElementMode.Full;
+      foreach (AutomationProperty p in new AutomationProperty[] { AutomationElement.NameProperty, AutomationElement.ControlTypeProperty, AutomationElement.BoundingRectangleProperty, AutomationElement.IsPasswordProperty }) q.Add(p); return q;
+    }
+    /// What stands at a point, by its name; "" for a place where nothing stands but the window or the page itself, null when nobody can tell.
+    static string Said(int x, int y, ref Rectangle at) {
+      IntPtr h = RootAt(x, y), root = h == IntPtr.Zero ? h : Native.GetAncestor(h, 2); if (root == IntPtr.Zero || Mute(root) || AskAt(x, y)) return null;
+      AutomationElement e = AutomationElement.FromPoint(new System.Windows.Point(x, y)); if (e == null) return null; e = e.GetUpdatedCache(Wants(TreeScope.Element | TreeScope.Children)); if (Is(Cached(e, AutomationElement.IsPasswordProperty))) return null;
+      string role = RoleOf(e), name = NameOf(e); Rectangle r = BoxOf(e); if (r.IsEmpty) return null; if (HOLDS.IsMatch(role) && role != "Pane") return ""; if (name.Length > 0 && role != "Pane") { at = r; return name; }
+      // A box without a name of its own says what the texts in it say.
+      StringBuilder b = new StringBuilder(); int n = 0, others = 0; if (e.CachedChildren != null) foreach (AutomationElement c in e.CachedChildren) { if (n++ >= 12 || others > 2 || b.Length > 120) break; string s = NameOf(c); if (RoleOf(c) != "Text") others++; else if (s.Length > 0) b.Append(b.Length > 0 ? " " : "").Append(s); }
+      if (n > 12 || others > 2 || b.Length == 0) return ""; at = r; return Clip(b.ToString(), 120);
+    }
+    /// The things of a reading that lie where something has changed.
+    static List<Known> Moved(List<AutomationElement> els) {
+      List<Known> l = new List<Known>(); long most = Area(area) / 6;
+      foreach (AutomationElement e in els) { if (e == null) continue; Rectangle r = BoxOf(e); if (Area(r) == 0 || Area(r) > most || !moved.Exists(delegate (Rectangle m) { return m.IntersectsWith(r); }) || HOLDS.IsMatch(RoleOf(e))) continue; Known k = new Known(); k.at = r; k.said = NameOf(e); if (k.said.Length > 0) l.Add(k); if (l.Count >= 200) break; }
+      return l;
+    }
+    /// A step reads the screen several times and tells the last reading. What an earlier one has seen and the last one has not is known
+    /// without asking anybody, also when the picture was busy and nobody could notice that it had changed again.
+    static void Between() {
+      if (reads.Count < 2 || moved.Count == 0) return; List<List<Known>> all = new List<List<Known>>(); foreach (KeyValuePair<List<AutomationElement>, long> q in reads) all.Add(Moved(q.Key));
+      int n = reads.Count - 1; long end = reads[n].Value;
+      foreach (Word w in words) if (w.over == 0 && w.last < end) { Known k = all[n].Find(delegate (Known q) { return q.at.Contains(Mid(w.at)) && w.at.Contains(Mid(q.at)); }); if (k != null && k.said != w.said) w.over = end; }
+      for (int i = reads[0].Key == told ? 1 : 0; i < n; i++) foreach (Known k in all[i]) {
+        Known c = all[i + 1].Find(delegate (Known q) { return q.at == k.at; }); long t = reads[i].Value; if (c == null || c.said == k.said || words.Exists(delegate (Word q) { return q.said == k.said && q.at.Contains(Mid(k.at)) && (q.over == 0 || q.over >= t); })) continue;
+        Word w = new Word(); w.at = k.at; w.said = k.said; w.first = w.last = t; w.over = reads[i + 1].Value; w.told = reads[0].Key == told && all[0].Exists(delegate (Known q) { return q.said == k.said && q.at == k.at; }); words.Add(w);
+      }
+    }
+    /// What has gone since then, oldest first. `now`: this screen is told, and its reading began then: what stands there has been told with it, unless something has just changed there.
+    public static List<Word> Gone(long since, long now) {
+      lock (places) {
+        Between(); List<Word> l = words.FindAll(delegate (Word w) { return w.over >= since && w.over > 0 && w.said.Length > 0 && w.over - w.first >= SHORT; }); List<Word> res = new List<Word>();
+        foreach (Word w in l) { Word c = new Word(); c.at = w.at; c.said = w.said; c.first = w.first; c.over = w.over; c.told = w.told; res.Add(c); }
+        if (now > 0) { told = read; moved.Clear(); if (reads.Count > 1) reads.RemoveRange(0, reads.Count - 1); } if (now > 0) foreach (Word w in words) if (w.over > 0 || (w.first < now && !places.Exists(delegate (Place p) { return p.since > w.last && w.at.IntersectsWith(p.at); }) && !fresh.Exists(delegate (KeyValuePair<Rectangle, long> f) { return f.Key.IntersectsWith(w.at); }))) w.told = true;
+        return res;
       }
     }
   }
@@ -1630,27 +1869,65 @@ public static class Helper {
     }
     return D("ok", true, "inks", res.ToArray());
   }
-  static unsafe Dictionary<string, object> Shapes(bool all, bool marks) { // all: also the ground that things stand on; marks: also small drawings that stand alone
-    lock (watch) {
-      if (!watching) throw new HelperError("no_frame", "no frame yet"); Grab(16); if (frames == 0 || watchError.Length > 0) throw new HelperError("no_frame", watchError.Length > 0 ? watchError : "no frame yet");
-      int w = area.Width, h = area.Height, s = Math.Max(1, w / 1100), gw = w / s, gh = h / s; byte* p = (byte*)bits; int[] m = new int[gw * gh];
-      for (int y = 0; y < gh; y++) for (int x = 0; x < gw; x++) { byte* c = p + ((long)y * s * w + x * s) * 4; m[y * gw + x] = c[2] << 16 | c[1] << 8 | c[0]; }
-      List<KeyValuePair<int, object>> found = new List<KeyValuePair<int, object>>(); Stack<int> todo = new Stack<int>(4096); int[] to = new int[4]; List<int> sizes = new List<int>(); // how large each area is; what was seen carries the number of its area, below zero
-      for (int k = 0; k < m.Length; k++) {
-        if (m[k] < 0) continue; int r = m[k] >> 16, g = (m[k] >> 8) & 255, b = m[k] & 255, x0 = k % gw, x1 = x0, y0 = k / gw, y1 = y0, n = 0, part = -1 - sizes.Count; m[k] = part; todo.Push(k);
-        while (todo.Count > 0) {
-          int q = todo.Pop(), x = q % gw, y = q / gw; n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-          to[0] = x > 0 ? q - 1 : -1; to[1] = x + 1 < gw ? q + 1 : -1; to[2] = y > 0 ? q - gw : -1; to[3] = y + 1 < gh ? q + gw : -1;
-          for (int i = 0; i < 4; i++) { int o = to[i]; if (o < 0) continue; int v = m[o]; if (v >= 0 && Math.Abs((v >> 16) - r) + Math.Abs(((v >> 8) & 255) - g) + Math.Abs((v & 255) - b) <= 48) { m[o] = part; todo.Push(o); } }
-        }
-        sizes.Add(n);
-        int bw = (x1 - x0 + 1) * s, bh = (y1 - y0 + 1) * s; double fill = (double)n / ((x1 - x0 + 1) * (y1 - y0 + 1)); if (n < 24 || bw < 9 || bh < 9 || fill < 0.4 || (!all && n > m.Length / 5)) continue;
-        found.Add(new KeyValuePair<int, object>(n, D("x", area.X + x0 * s, "y", area.Y + y0 * s, "w", bw, "h", bh, "fill", Math.Round(fill, 2), "color", new int[] { r, g, b })));
+  static Look piece; static long pieceAt = -10000; // `area` of `shapes`, and when it was looked at last. Under the lock of `watch`
+  static void NoPiece() { if (piece != null) piece.Dispose(); piece = null; pieceAt = -10000; }
+  /// all: also the ground that things stand on; marks: also small drawings that stand alone. part: only this part of the screen, for something that is followed picture by picture;
+  /// it is copied by itself, which takes a small part of the time, and the picture for the AI stays as it is.
+  static Dictionary<string, object> Shapes(bool all, bool marks, Dictionary<string, object> part) {
+    int[] m; Rectangle place; long frame; List<Rectangle> hid; // hid: the windows that stay hidden, as they stood in this very picture
+    lock (watch) { // only the copy is made here: while it is gone through new pictures come, and what changes meanwhile is noticed
+      if (!watching) throw new HelperError("no_frame", "no frame yet"); Rectangle a = part == null ? Rectangle.Empty : Rectangle.Intersect(new Rectangle((int)Num(part, "x", 0), (int)Num(part, "y", 0), (int)Num(part, "w", 0), (int)Num(part, "h", 0)), WhereNow()); frame = frames;
+      if (a.Width < 40 || a.Height < 40) { Grab(16); if (frames == 0 || watchError.Length > 0) throw new HelperError("no_frame", watchError.Length > 0 ? watchError : "no frame yet"); m = Points(bits, area); place = area; frame = frames; hid = new List<Rectangle>(Veil.places); }
+      else {
+        if (Dark().Length > 0) throw new HelperError("no_frame", "there is no picture of the screen right now"); List<Rectangle> kept = Veil.places; List<string> named = Veil.names;
+        try {
+          long now = clock.ElapsedMilliseconds; Veil.Look(now); List<Rectangle> before = Veil.places; if (piece == null || piece.X != a.X || piece.Y != a.Y || piece.W != a.Width || piece.H != a.Height) { NoPiece(); piece = new Look(a); }
+          if (!piece.Take()) throw new HelperError("no_frame", "Windows gives no picture of the screen right now"); pieceAt = now; Veil.Look(clock.ElapsedMilliseconds); foreach (Rectangle q in before) if (!Veil.places.Contains(q)) Veil.places.Add(q);
+          m = Points(piece.Mem, a); place = a; hid = new List<Rectangle>(Veil.places);
+        } finally { Veil.places = kept; Veil.names = named; } // those belong to the picture that is kept
       }
-      found.Sort(delegate (KeyValuePair<int, object> one, KeyValuePair<int, object> other) { return other.Key.CompareTo(one.Key); }); List<object> res = new List<object>(); for (int i = 0; i < found.Count && i < 700; i++) res.Add(found[i].Value);
-      res.RemoveAll(Veil.Holds); Dictionary<string, object> said = D("ok", true, "frameId", frames, "shapes", res.ToArray()); if (!marks) return said;
-      List<object> alone = new List<object>(); foreach (Thing b in MarksOn(m, sizes, gw, gh, Dots() / s)) alone.Add(D("x", area.X + b.x0 * s, "y", area.Y + b.y0 * s, "w", (b.x1 - b.x0 + 1) * s, "h", (b.y1 - b.y0 + 1) * s)); alone.RemoveAll(Veil.Holds); said["marks"] = alone.ToArray(); return said;
     }
+    return ShapesOn(m, place, frame, hid, all, marks);
+  }
+  static unsafe int[] Points(IntPtr from, Rectangle area) { // the picture as `shapes` goes through it: every point, or every second one of a large screen
+    int w = area.Width, s = Math.Max(1, w / 1100), gw = w / s, gh = area.Height / s; byte* p = (byte*)from; int[] m = new int[gw * gh];
+    for (int y = 0; y < gh; y++) { int* c = (int*)(p + (long)y * s * w * 4); for (int x = 0, o = y * gw; x < gw; x++, o++) m[o] = c[x * s] & 0xffffff; } return m;
+  }
+  static bool Near(int v, int seed, int r, int g, int b) { return v == seed || (v >= 0 && Math.Abs((v >> 16) - r) + Math.Abs(((v >> 8) & 255) - g) + Math.Abs((v & 255) - b) <= 48); }
+  static unsafe Dictionary<string, object> ShapesOn(int[] m, Rectangle area, long frame, List<Rectangle> hid, bool all, bool marks) {
+    int s = Math.Max(1, area.Width / 1100), gw = area.Width / s, gh = area.Height / s;
+    List<KeyValuePair<int, object>> found = new List<KeyValuePair<int, object>>(); int[] todo = new int[4096]; List<int> sizes = new List<int>(); // how large each area is; what was seen carries the number of its area, below zero
+    double unit = marks ? Dots() / s : 1; List<int[]> bent = new List<int[]>();
+    fixed (int* at = m) for (int k = 0; k < m.Length; k++) {
+      if (at[k] < 0) continue; int seed = at[k], r = seed >> 16, g = (seed >> 8) & 255, b = seed & 255, x0 = k % gw, x1 = x0, y0 = k / gw, y1 = y0, n = 0, part = -1 - sizes.Count, count = 0; todo[count++] = k;
+      while (count > 0) { // a whole stretch of a row at a time: the same points as one by one, several times as fast
+        int q = todo[--count]; if (!Near(at[q], seed, r, g, b)) continue; int y = q / gw, row = y * gw, end = row + gw - 1, a = q, z = q; while (a > row && Near(at[a - 1], seed, r, g, b)) a--; while (z < end && Near(at[z + 1], seed, r, g, b)) z++;
+        for (int i = a; i <= z; i++) at[i] = part; n += z - a + 1; if (a - row < x0) x0 = a - row; if (z - row > x1) x1 = z - row; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        for (int side = -1; side <= 1; side += 2) {
+          if (side < 0 ? y == 0 : y + 1 == gh) continue; int d = side * gw; bool on = false;
+          for (int i = a + d; i <= z + d; i++) { bool near = Near(at[i], seed, r, g, b); if (near && !on) { if (count == todo.Length) Array.Resize(ref todo, count * 2); todo[count++] = i; } on = near; }
+        }
+      }
+      sizes.Add(n);
+      int bw = (x1 - x0 + 1) * s, bh = (y1 - y0 + 1) * s; double fill = (double)n / ((x1 - x0 + 1) * (y1 - y0 + 1)); if (marks && fill < 0.72 && n >= 1200 * unit * unit && n <= m.Length / 5 && Math.Max(x1 - x0, y1 - y0) >= 90 * unit) bent.Add(new int[] { part, n, x0, y0, x1, y1, r, g, b }); if (n < 24 || bw < 9 || bh < 9 || fill < 0.4 || (!all && n > m.Length / 5)) continue;
+      found.Add(new KeyValuePair<int, object>(n, D("x", area.X + x0 * s, "y", area.Y + y0 * s, "w", bw, "h", bh, "fill", Math.Round(fill, 2), "color", new int[] { r, g, b })));
+    }
+    found.Sort(delegate (KeyValuePair<int, object> one, KeyValuePair<int, object> other) { return other.Key.CompareTo(one.Key); }); List<object> res = new List<object>(); for (int i = 0; i < found.Count && i < 700; i++) res.Add(found[i].Value);
+    res.RemoveAll(delegate (object q) { return Veil.Holds(q, hid); }); Dictionary<string, object> said = D("ok", true, "frameId", frame, "shapes", res.ToArray()); if (!marks) return said;
+    object[] bands = Bands(m, gw, bent, area, s, unit, hid); if (bands.Length > 0) said["bands"] = bands;
+    List<object> alone = new List<object>(); foreach (Thing b in MarksOn(m, sizes, gw, gh, unit)) alone.Add(D("x", area.X + b.x0 * s, "y", area.Y + b.y0 * s, "w", (b.x1 - b.x0 + 1) * s, "h", (b.y1 - b.y0 + 1) * s)); alone.RemoveAll(delegate (object q) { return Veil.Holds(q, hid); }); said["marks"] = alone.ToArray(); return said;
+  }
+  /// `bands` of `shapes`: a long area that bends says nothing with its box, so it comes as rows, one for every few points: from, to, from, to.
+  /// What it is, a way between walls or only the frame of a window, is worked out in ways.js, the same for every computer.
+  static object[] Bands(int[] m, int gw, List<int[]> bent, Rectangle area, int s, double unit, List<Rectangle> hid) {
+    bent.Sort(delegate (int[] one, int[] other) { return other[1].CompareTo(one[1]); }); List<object> res = new List<object>(); int step = Math.Max(1, (int)Math.Round(3 * unit));
+    for (int i = 0; i < bent.Count && i < 6; i++) {
+      int[] a = bent[i]; List<object> rows = new List<object>(); int cuts = 0;
+      for (int y = a[3]; y <= a[5]; y += step) { List<int> row = new List<int>(); bool on = false; for (int x = a[2]; x <= a[4] + 1; x++) { bool here = x <= a[4] && m[y * gw + x] == a[0]; if (here != on) { row.Add(area.X + x * s); on = here; } } cuts += row.Count; rows.Add(row.ToArray()); }
+      Dictionary<string, object> one = D("x", area.X + a[2] * s, "y", area.Y + a[3] * s, "w", (a[4] - a[2] + 1) * s, "h", (a[5] - a[3] + 1) * s, "color", new int[] { a[6], a[7], a[8] }, "step", step * s, "rows", rows.ToArray());
+      if (cuts <= rows.Count * 12 && !Veil.Holds(one, hid)) res.Add(one);
+    }
+    return res.ToArray();
   }
   /// `marks` of `shapes`: small drawings that stand alone, an icon of thin lines for example. Whatever is no large even ground is drawn
   /// on it, and what lies close together is one drawing. A word is none: its letters follow each other closely.
@@ -1734,8 +2011,10 @@ public static class Helper {
   class Look : IDisposable {
     public readonly int X, Y, W, H; IntPtr dc, old, mem; readonly IntPtr picture;
     public Look(Rectangle r) { X = r.X; Y = r.Y; W = r.Width; H = r.Height; picture = Surface(W, H, out dc, out old, out mem); }
-    public unsafe byte* Px { get { return (byte*)mem; } }
+    public unsafe byte* Px { get { return (byte*)mem; } } public IntPtr Mem { get { return mem; } }
     public bool Take() { IntPtr screen = Native.GetDC(IntPtr.Zero); try { return Native.BitBlt(dc, 0, 0, W, H, screen, X, Y, 0x00CC0020); } finally { Native.ReleaseDC(IntPtr.Zero, screen); } }
+    /// Only this part of it, in points of the screen.
+    public bool Take(Rectangle r) { IntPtr screen = Native.GetDC(IntPtr.Zero); try { return Native.BitBlt(dc, r.X - X, r.Y - Y, r.Width, r.Height, screen, r.X, r.Y, 0x00CC0020); } finally { Native.ReleaseDC(IntPtr.Zero, screen); } }
     public void Dispose() { Native.SelectObject(dc, old); Native.DeleteObject(picture); Native.DeleteDC(dc); }
   }
   static bool Fits(Reflex f, Thing b) {
@@ -1932,6 +2211,169 @@ public static class Helper {
     lock (f) { List<int> l = new List<int>(f.lags); l.Sort(); int from = Math.Max(0, f.spots.Count - 40); return D("ok", true, "on", f.on, "done", f.done, "why", f.why, "page", f.page != null, "missed", f.missed, "lagMs", l.Count == 0 ? 0 : l[l.Count / 2], "lagMax", l.Count == 0 ? 0 : l[l.Count - 1], "spots", f.spots.GetRange(from, f.spots.Count - from).ToArray()); }
   }
   static Dictionary<string, object> ReactStop() { ReactEnd("stopped"); return ReactStatus(); }
+  // ---------------------------------------------------------------- the eyes and hands of a small program
+  // One that the AI has written (plays.js) for a stretch in which everything goes by the hundredth of a second. `eyes` tells where the areas of a color are right now, what color stands at
+  // a point, and when that was seen; `hand` presses, moves and lets go, at a moment of the clock when one is given. Only the part of the screen that is asked for is copied.
+  static Look eye; static long eyeFrame = 0, eyeSeen = 0; static double eyeTaken = -1000; static Rectangle eyePart; static List<Rectangle> eyeHid = new List<Rectangle>(); static byte[] eyeMask = new byte[0]; // under the lock of `watch`
+  static bool Within(List<Rectangle> l, double x, double y) { foreach (Rectangle q in l) if (q.Contains((int)Math.Floor(x), (int)Math.Floor(y))) return true; return false; }
+  /// `after`: a newer picture than this one is wanted; it is there when Windows has put the screen together once more.
+  static unsafe Dictionary<string, object> Eyes(Dictionary<string, object> r) {
+    object[] asks = Get(r, "ask") as object[]; if (asks == null) asks = new object[0]; bool next = Get(r, "after") != null && Num(r, "after", -1) >= eyeFrame;
+    if (next && Num(r, "after", -1) > eyeFrame + 1e9) { // only a wait, to the millisecond: the last bit of a longer one, where the clock is exact
+      double end = Ms() + Clamp(Num(r, "wait", 0), 0, 100); for (double left; (left = end - Ms()) > 0.3 && !Called(); ) { if (left > 3) Thread.Sleep(1); else Thread.SpinWait(500); } return D("ok", true, "frame", eyeFrame, "at", eyeSeen, "now", NowMs(), "saw", new object[0]);
+    }
+    if (next) { double was = eyeTaken; long until = clock.ElapsedMilliseconds + (long)Clamp(Num(r, "wait", 0), 0, 100); do { if (Native.DwmFlush() != 0) Thread.Sleep(8); } while (Ms() - was < 3 && clock.ElapsedMilliseconds < until); }
+    lock (watch) {
+      if (!watching) throw new HelperError("no_frame", "no frame yet"); if (Dark().Length > 0) throw new HelperError("no_frame", "there is no picture of the screen right now");
+      Rectangle all = WhereNow(), part = Rectangle.Empty; int many = Math.Min(12, asks.Length); Rectangle[] where = new Rectangle[many]; bool pieces = false; double old = Clamp(Num(r, "old", 6), 6, 40);
+      for (int i = 0; i < many; i++) {
+        Dictionary<string, object> q = asks[i] as Dictionary<string, object>; if (q == null) continue; Dictionary<string, object> g = Get(q, "within") as Dictionary<string, object>, piece = Get(q, "part") as Dictionary<string, object>;
+        if (piece != null) pieces = true; Rectangle a = piece != null ? Piece(piece) : Get(q, "color") == null ? new Rectangle((int)Math.Floor(Num(q, "x", 0)) - 2, (int)Math.Floor(Num(q, "y", 0)) - 2, 5, 5) : g == null ? all
+          : Rectangle.FromLTRB((int)Math.Floor(Num(g, "x", 0)), (int)Math.Floor(Num(g, "y", 0)), (int)Math.Ceiling(Num(g, "x", 0) + Num(g, "w", 0)), (int)Math.Ceiling(Num(g, "y", 0) + Num(g, "h", 0)));
+        a.Intersect(all); if (a.Width < 1 || a.Height < 1) continue; where[i] = a; part = part.IsEmpty ? a : Rectangle.Union(part, a);
+      }
+      if (pieces && !part.IsEmpty) part = all; // whoever asks for one piece asks for its neighbours next: one picture for all of them
+      if (eye == null || eye.X != all.X || eye.Y != all.Y || eye.W != all.Width || eye.H != all.Height) { if (eye != null) eye.Dispose(); eye = new Look(all); eyePart = Rectangle.Empty; }
+      if (part.IsEmpty) { if (next) { eyeFrame++; eyeTaken = Ms(); eyeSeen = NowMs(); eyePart = Rectangle.Empty; } }
+      else if (next || Ms() - eyeTaken > old || !eyePart.Contains(part)) {
+        List<Rectangle> kept = Veil.places; List<string> named = Veil.names;
+        try {
+          Veil.Look(clock.ElapsedMilliseconds); List<Rectangle> before = Veil.places; if (!eye.Take(part)) throw new HelperError("no_frame", "Windows gives no picture of the screen right now");
+          eyeTaken = Ms(); eyeSeen = NowMs(); eyePart = part; eyeFrame++; Veil.Look(clock.ElapsedMilliseconds); eyeHid = new List<Rectangle>(Veil.places); foreach (Rectangle q in before) if (!eyeHid.Contains(q)) eyeHid.Add(q);
+        } finally { Veil.places = kept; Veil.names = named; } // those belong to the picture that is kept
+      }
+      List<Rectangle> hid = new List<Rectangle>(eyeHid); hid.AddRange(Rects(Get(r, "mask"))); List<object> saw = new List<object>();
+      for (int i = 0; i < many; i++) {
+        Dictionary<string, object> q = asks[i] as Dictionary<string, object>; if (q == null) { saw.Add(null); continue; } object[] c = Get(q, "color") as object[]; Rectangle a = where[i]; bool none = a.Width < 1 || a.Height < 1;
+        if ((Get(q, "part") as Dictionary<string, object>) != null) { // every point of a small part at once, three bytes each: whoever follows an edge asks for hundreds of them
+          Rectangle g = Piece((Dictionary<string, object>)Get(q, "part")); bool covered = none || g.Width < 1 || g.Height < 1 || (long)g.Width * g.Height > 20000; foreach (Rectangle h in hid) if (h.IntersectsWith(g)) covered = true; if (covered) { saw.Add(null); continue; }
+          byte[] d = new byte[g.Width * g.Height * 3]; int k = 0; for (int y = 0; y < g.Height; y++) for (int x = 0; x < g.Width; x++) { int[] m = Mean(eye.Px, eye.W, eye.H, Math.Min(all.Right - 1, Math.Max(all.X, g.X + x)) - eye.X, Math.Min(all.Bottom - 1, Math.Max(all.Y, g.Y + y)) - eye.Y, 1); d[k++] = (byte)m[0]; d[k++] = (byte)m[1]; d[k++] = (byte)m[2]; }
+          saw.Add(D("x", g.X, "y", g.Y, "w", g.Width, "h", g.Height, "rgb", Convert.ToBase64String(d))); continue;
+        }
+        if (c == null) { double x = Num(q, "x", 0), y = Num(q, "y", 0); saw.Add(none || !all.Contains((int)Math.Floor(x), (int)Math.Floor(y)) || Within(hid, x, y) ? null : Mean(eye.Px, eye.W, eye.H, (int)Math.Floor(x) - eye.X, (int)Math.Floor(y) - eye.Y, 2)); continue; }
+        if (none || c.Length < 3) { saw.Add(new object[0]); continue; } a.Offset(-eye.X, -eye.Y);
+        saw.Add(Areas(eye.Px, eye.W, new int[] { (int)Num(c[0], 0), (int)Num(c[1], 0), (int)Num(c[2], 0) }, Num(q, "wide", 0), a, hid));
+      }
+      return D("ok", true, "frame", eyeFrame, "at", eyeSeen, "now", NowMs(), "saw", saw.ToArray());
+    }
+  }
+  static Rectangle Piece(Dictionary<string, object> g) { return new Rectangle((int)Math.Floor(Num(g, "x", 0)), (int)Math.Floor(Num(g, "y", 0)), (int)Num(g, "w", 0), (int)Num(g, "h", 0)); }
+  /// Is it a shade of the same color, lighter, darker or paler? `wide`: how many degrees apart they may stand on the wheel of colors.
+  static bool Shade(int c0, int c1, int c2, int[] w, double wide) {
+    int m1, d1, m2, d2; double a = Hue(c0, c1, c2, out d1, out m1), b = Hue(w[0], w[1], w[2], out d2, out m2), off = Math.Abs(a - b); return d1 >= 40 && m1 >= m2 - 40 && Math.Min(off, 360 - off) <= wide;
+  }
+  static double Hue(int r, int g, int b, out int d, out int most) {
+    most = Math.Max(r, Math.Max(g, b)); d = most - Math.Min(r, Math.Min(g, b)); if (d == 0) return 0; double k = d, h = most == r ? (g - b) / k : most == g ? (b - r) / k + 2 : (r - g) / k + 4; return (h < 0 ? h + 6 : h) * 60;
+  }
+  /// The areas of a color in a part `a` of the picture that is `w` wide, the largest first: x and y of the middle, left, top, right, bottom, size, in points of the screen. Every second point where the part is large.
+  static unsafe object[] Areas(byte* p, int w, int[] want, double wide, Rectangle a, List<Rectangle> hid) {
+    double dots = Dots(); long size = (long)a.Width * a.Height; int s = size > 6000000 ? 3 : size > 90000 * dots * dots ? 2 : 1, gw = a.Width / s, gh = a.Height / s; if (gw < 1 || gh < 1) return new object[0];
+    int n = gw * gh; if (eyeMask.Length < n) eyeMask = new byte[n]; else Array.Clear(eyeMask, 0, n); byte[] m = eyeMask; int c0 = want[0], c1 = want[1], c2 = want[2];
+    for (int y = 0; y < gh; y++) { byte* q = p + ((long)(a.Y + y * s) * w + a.X) * 4; int row = y * gw; for (int x = 0; x < gw; x++, q += s * 4) if (Math.Abs(q[2] - c0) + Math.Abs(q[1] - c1) + Math.Abs(q[0] - c2) <= 90 || (wide > 0 && Shade(q[2], q[1], q[0], want, wide))) m[row + x] = 1; }
+    List<double[]> found = new List<double[]>(); Stack<int> todo = new Stack<int>();
+    for (int k = 0; k < n; k++) {
+      if (m[k] != 1) continue; int many = 0, x0 = gw, x1 = 0, y0 = gh, y1 = 0; long sx = 0, sy = 0; m[k] = 2; todo.Push(k);
+      while (todo.Count > 0) {
+        int q = todo.Pop(), x = q % gw, y = q / gw; many++; sx += x; sy += y; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        for (int v = Math.Max(0, y - 1); v <= Math.Min(gh - 1, y + 1); v++) for (int u = Math.Max(0, x - 1); u <= Math.Min(gw - 1, x + 1); u++) { int o = v * gw + u; if (m[o] == 1) { m[o] = 2; todo.Push(o); } }
+      }
+      if (many < 3) continue; int ox = eye.X + a.X, oy = eye.Y + a.Y;
+      found.Add(new double[] { Math.Round(ox + ((double)sx / many + 0.5) * s, 1), Math.Round(oy + ((double)sy / many + 0.5) * s, 1), ox + x0 * s, oy + y0 * s, ox + (x1 + 1) * s, oy + (y1 + 1) * s, (double)many * s * s });
+    }
+    found.Sort(delegate (double[] one, double[] other) { return other[6].CompareTo(one[6]); }); List<object> res = new List<object>(); foreach (double[] f in found) { if (res.Count >= 40) break; if (!Within(hid, f[0], f[1])) res.Add(f); }
+    return res.ToArray();
+  }
+  // What the hand of a program holds: the button, and the keys by their names. Under the lock of `hand` for the button, of `acting` for the keys.
+  static bool gripped = false, handKnown = false; static int handX, handY; static readonly Dictionary<string, List<int>> pressed = new Dictionary<string, List<int>>();
+  static uint MainButton() { return Native.GetSystemMetrics(23) != 0 ? 0x08u : 0x02u; } // 23: the user has swapped the buttons
+  static void Lift() { lock (hand) { if (!gripped) return; gripped = false; try { Mouse(MainButton() * 2, 0, 0, 0); } finally { Used(); Mark(); } } }
+  static void KeyOff(string name) { List<int> k; lock (acting) { if (!pressed.TryGetValue(name, out k)) return; pressed.Remove(name); for (int i = k.Count - 1; i >= 0; i--) LetGo(k[i]); Mark(); } }
+  /// Nothing stays pressed: at the end of a program, and when whoever started it is gone.
+  static void HandOff() { try { Lift(); } catch (HelperError) { } foreach (string k in new List<string>(pressed.Keys)) try { KeyOff(k); } catch (HelperError) { } handKnown = false; }
+  /// Has that moment come? It is waited for; when something comes in meanwhile, it is asked for again.
+  static bool TooEarly(Dictionary<string, object> r) {
+    if (Get(r, "when") == null) return false; double t = Num(r, "when", 0); long end = clock.ElapsedMilliseconds + 4000;
+    for (double left; (left = t - NowMs()) > 1 && clock.ElapsedMilliseconds < end && !Called(); ) { if (left > 3) Thread.Sleep(1); else Thread.SpinWait(2000); } return t - NowMs() > 2;
+  }
+  /// One deed. Another program in front, a question of the computer, or something with a name that is never pressed unasked stands in the way of it, and is said.
+  static Dictionary<string, object> Hand(Dictionary<string, object> r) {
+    string what = Str(r, "do"); int x = (int)Math.Round(Num(r, "x", 0)), y = (int)Math.Round(Num(r, "y", 0)); uint pid = (uint)Math.Max(0.0, Num(r, "pid", 0)); if (what == "off") { HandOff(); return D("ok", true); }
+    if (what == "keyup") { TooEarly(r); KeyOff(Str(r, "key").ToLowerInvariant()); return D("ok", true); } if (what == "up" && !gripped) return D("ok", true, "did", NowMs());
+    if (what != "up" && Dark() == "locked") { HandOff(); throw new HelperError("locked", "the screen is locked"); } if (TooEarly(r)) return D("ok", true, "early", true);
+    if (what == "keydown") {
+      string name = Str(r, "key").ToLowerInvariant(); if (pressed.ContainsKey(name)) return D("ok", true); uint front = RealPid(Native.GetForegroundWindow());
+      if (pid != 0 && front != 0 && front != pid) { HandOff(); throw new HelperError("elsewhere", "another app came to the front"); } if (AskKeys()) throw new HelperError("system_asks", ASKS);
+      List<int> keys = new List<int>(); int key; Combo(name, keys, out key); keys.Add(key); Reachable(Native.GetForegroundWindow());
+      lock (acting) { pressed[name] = keys; try { foreach (int k in keys) Press(KeyInput(k, false)); } catch (HelperError) { KeyOff(name); throw; } Mark(); } return D("ok", true, "did", NowMs());
+    }
+    if (what != "click" && what != "down" && what != "move" && what != "up") throw new HelperError("bad_request", "this is no deed of the hand: " + what);
+    if (what == "click" || what == "down") {
+      IntPtr h = RootAt(x, y); if (h == IntPtr.Zero) throw new HelperError("in_the_way", "there is no window at that point"); if (AskAt(x, y)) { HandOff(); throw new HelperError("system_asks", ASKS); }
+      if (pid != 0 && PidOf(h) != pid && RealPid(Native.GetAncestor(h, 2)) != pid) { HandOff(); throw new HelperError("elsewhere", "another window lies over that place"); } Reachable(h); string never = Str(r, "never");
+      if (never.Length > 0) { string n = NameAt(x, y); try { if (n.Length > 0 && System.Text.RegularExpressions.Regex.IsMatch(n, never, System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)) throw new HelperError("never", "there is \"" + Clip(n, 60) + "\" at that place"); } catch (ArgumentException) { throw new HelperError("bad_never", "the words to stay away from could not be read"); } }
+    }
+    if (what == "click") { Lift(); lock (acting) QuickClick(x, y); }
+    else if (what == "down") { if (!gripped) lock (hand) { Borrow(); MoveTo(x, y); Thread.Sleep(3); Mouse(MainButton(), 0, 0, 0); handX = x; handY = y; gripped = true; Native.GetCursorPos(out seen); Mark(); } }
+    else if (what == "up") { lock (hand) { MoveTo(x, y); handX = x; handY = y; } Thread.Sleep(4); Lift(); }
+    else { // over: as evenly as a hand, in so many ms
+      Native.POINT c; int fx = handX, fy = handY; if (!handKnown && !gripped && Native.GetCursorPos(out c)) { fx = c.X; fy = c.Y; } int n = Math.Max(1, (int)(Clamp(Num(r, "ms", 0), 0, 3000) / 8));
+      for (int i = 1; i <= n && (i == 1 || !Called()); i++) { lock (hand) { if (i == 1) Borrow(); int px = fx + (int)Math.Round((x - fx) * (double)i / n), py = fy + (int)Math.Round((y - fy) * (double)i / n); MoveTo(px, py); handX = px; handY = py; Native.GetCursorPos(out seen); Mark(); } if (n > 1) Thread.Sleep(8); }
+      handKnown = true; return D("ok", true, "did", NowMs());
+    }
+    handX = x; handY = y; handKnown = true; return D("ok", true, "did", NowMs());
+  }
+  // What moves: the AI gets a picture now and then, and in one picture nothing moves. So a few pictures of the last second are kept, small, and when it is asked the areas of one color in them are compared:
+  // the same thing, a little further in each of them, moves. Its place and its speed are told in numbers, which any AI can use, also one that cannot see. In memory only; under the lock of `watch`.
+  static class Movers {
+    class Small { public double at; public int w, h, s; public int[] px; public Rectangle area; }
+    class Blob { public double x, y; public int w, h, n, r, g, b; public bool edge; }
+    static readonly List<Small> kept = new List<Small>();
+    public static void Clear() { kept.Clear(); }
+    static unsafe Small Shrunk(byte* p, Rectangle a, double now) {
+      Small s = new Small(); s.s = Math.Max(2, (int)Math.Round(a.Width / 900.0)); s.w = a.Width / s.s; s.h = a.Height / s.s; s.area = a; s.at = now; s.px = new int[s.w * s.h]; long line = (long)a.Width * 4; int half = s.s / 2;
+      for (int y = 0; y < s.h; y++) { byte* q = p + (long)y * s.s * line; int o = y * s.w; for (int x = 0; x < s.w; x++, q += s.s * 4) { byte* b = q + half * 4, c = q + half * line, d = c + half * 4; s.px[o + x] = ((q[2] + b[2] + c[2] + d[2]) >> 2) << 16 | ((q[1] + b[1] + c[1] + d[1]) >> 2) << 8 | ((q[0] + b[0] + c[0] + d[0]) >> 2); } } return s;
+    }
+    public static unsafe void See(byte* p, Rectangle a, double now) {
+      if (kept.Count > 0 && kept[kept.Count - 1].area != a) kept.Clear(); if (kept.Count > 0 && now - kept[kept.Count - 1].at < 190) return;
+      kept.Add(Shrunk(p, a, now)); while (kept.Count > 7 || (kept.Count > 1 && now - kept[0].at > 1400)) kept.RemoveAt(0);
+    }
+    /// The areas of about one color, but for the large ones that things stand on.
+    static List<Blob> Blobs(Small s) {
+      int w = s.w, h = s.h; int[] m = (int[])s.px.Clone(); List<Blob> res = new List<Blob>(); Stack<int> todo = new Stack<int>(4096);
+      for (int k = 0; k < m.Length; k++) {
+        if (m[k] < 0) continue; int c = m[k], r = c >> 16, g = (c >> 8) & 255, b = c & 255, n = 0, x0 = w, x1 = 0, y0 = h, y1 = 0; long sx = 0, sy = 0; m[k] = -1; todo.Push(k);
+        while (todo.Count > 0) {
+          int q = todo.Pop(), x = q % w, y = q / w; n++; sx += x; sy += y; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+          for (int side = 0; side < 4; side++) { int o = side == 0 ? (x > 0 ? q - 1 : -1) : side == 1 ? (x + 1 < w ? q + 1 : -1) : side == 2 ? (y > 0 ? q - w : -1) : (y + 1 < h ? q + w : -1); if (o < 0) continue; int v = m[o]; if (v >= 0 && Math.Abs((v >> 16) - r) + Math.Abs(((v >> 8) & 255) - g) + Math.Abs((v & 255) - b) <= 60) { m[o] = -1; todo.Push(o); } }
+        }
+        int bw = x1 - x0 + 1, bh = y1 - y0 + 1; if (n < 20 || bw < 4 || bh < 4 || bw > w / 3 || bh > h / 2 || n < 0.35 * bw * bh) continue;
+        Blob f = new Blob(); f.x = (double)sx / n; f.y = (double)sy / n; f.w = bw; f.h = bh; f.n = n; f.r = r; f.g = g; f.b = b; f.edge = x0 == 0 || y0 == 0 || x1 == w - 1 || y1 == h - 1; res.Add(f);
+      }
+      return res;
+    }
+    static bool Same(Blob a, Blob b) { return Math.Abs(a.r - b.r) + Math.Abs(a.g - b.g) + Math.Abs(a.b - b.b) <= 70 && Math.Abs(a.w - b.w) <= Math.Max(2, b.w / 4) && Math.Abs(a.h - b.h) <= Math.Max(2, b.h / 4) && a.n * 10 <= b.n * 14 && b.n * 10 <= a.n * 14; }
+    static double Far(Blob a, double x, double y) { return Math.Sqrt((a.x - x) * (a.x - x) + (a.y - y) * (a.y - y)); }
+    static bool Any(List<Blob> l, Blob like, double x, double y, double within) { foreach (Blob o in l) if (Same(o, like) && Far(o, x, y) < within) return true; return false; }
+    /// What was a little further back in each of the last pictures, in points of the screen and points a second; the largest first.
+    public static unsafe Dictionary<string, object> Tell(Dictionary<string, object> r) {
+      Small last, first = null, mid = null; List<Rectangle> hid; double t;
+      lock (watch) {
+        if (!watching) throw new HelperError("no_frame", "no frame yet"); Grab(16); if (frames == 0 || watchError.Length > 0) return D("ok", true, "moves", new object[0]); t = Ms(); last = Shrunk((byte*)bits, area, t); hid = new List<Rectangle>(Veil.places); hid.AddRange(Rects(Get(r, "mask")));
+        foreach (Small s in kept) if (first == null && t - s.at >= 350 && t - s.at <= 1400 && s.area == area) first = s; if (first == null) return D("ok", true, "moves", new object[0]); double half = (t - first.at) / 2;
+        foreach (Small s in kept) if (s.at > first.at && s.area == area && t - s.at >= half / 2 && (mid == null || Math.Abs(t - s.at - half) < Math.Abs(t - mid.at - half))) mid = s;
+      }
+      double span = t - first.at; List<Blob> a = Blobs(first), b = Blobs(last), c = mid == null ? null : Blobs(mid); List<KeyValuePair<int, object>> found = new List<KeyValuePair<int, object>>();
+      foreach (Blob q0 in b) {
+        Blob q = q0; if (q.edge || Any(a, q, q.x, q.y, 1.2)) continue; // it stands there as before
+        List<Blob> from = a.FindAll(delegate (Blob p) { return Same(p, q) && Far(p, q.x, q.y) <= last.w * 0.5 && !Any(b, p, p.x, p.y, 1.2); }); from.Sort(delegate (Blob one, Blob other) { return Far(one, q.x, q.y).CompareTo(Far(other, q.x, q.y)); }); Blob was = null;
+        // Of several of one kind each is the one that was halfway there in between.
+        foreach (Blob p in from) { double way = Far(p, q.x, q.y); if (c == null) { if (way < q.w + q.h) was = p; } else { double f = (mid.at - first.at) / span; if (Any(c, q, p.x + (q.x - p.x) * f, p.y + (q.y - p.y) * f, 2 + 0.2 * way)) was = p; } if (was != null) break; }
+        if (was == null) continue; double x = last.area.X + (q.x + 0.5) * last.s, y = last.area.Y + (q.y + 0.5) * last.s; if (Within(hid, x, y)) continue;
+        found.Add(new KeyValuePair<int, object>(q.n, D("x", Math.Round(x), "y", Math.Round(y), "w", q.w * last.s, "h", q.h * last.s, "vx", Math.Round((q.x - was.x) * last.s * 1000 / span), "vy", Math.Round((q.y - was.y) * last.s * 1000 / span), "color", new int[] { q.r, q.g, q.b })));
+      }
+      found.Sort(delegate (KeyValuePair<int, object> one, KeyValuePair<int, object> other) { return other.Key.CompareTo(one.Key); }); List<object> res = new List<object>(); for (int i = 0; i < found.Count && i < 16; i++) res.Add(found[i].Value); return D("ok", true, "moves", res.ToArray(), "span", (int)span);
+    }
+  }
   /// `turn` {dx, dy, ms}: the mouse moves without a place, as a 3D game wants it that holds the pointer.
   static Dictionary<string, object> Turn(Dictionary<string, object> r) {
     double dx = Num(r, "dx", 0), dy = Num(r, "dy", 0), ms = Clamp(Num(r, "ms", 0), 0, 5000); int n = (int)Clamp(Math.Ceiling(Math.Max(ms / 8, Math.Max(Math.Abs(dx), Math.Abs(dy)) / 30)), 1, 400), ax = 0, ay = 0;
@@ -2070,6 +2512,179 @@ public static class Helper {
   }
   static void EndWithParent(Action last) { Thread t = new Thread(delegate () { StreamReader i = Input(); try { while (i.ReadLine() != null) { } } catch (Exception) { } if (last != null) last(); Environment.Exit(0); }); t.IsBackground = true; t.Start(); }
 
+  // ---------------------------------------------------------------- --record <pid,pid>
+  // The person shows a job once by hand. This only listens, sends nothing itself, and says what was done, one line each, in the same words as the Mac's helper (Record.swift):
+  // start and app (which program is in front), click (with the name of what was clicked), drag, scroll, key, text (what was typed into one field, once it is over), secret (something was typed
+  // into a field for a password: what, is not read), page (the address the browser went to), end. The programs whose numbers are given, SwoopDive's own, are left out.
+  static class Recording {
+    static readonly HashSet<uint> hides = new HashSet<uint>(); static readonly Queue<Action> works = new Queue<Action>(); static volatile bool closing = false;
+    static void Do(Action a) { lock (works) { if (works.Count < 2000) works.Enqueue(a); System.Threading.Monitor.Pulse(works); } }
+    class Seen { public string Role = "", Name = "", Of = "", File = "", App = "", Title = ""; public List<string> Way = new List<string>(); public bool Secure; public object On; public uint Pid; public System.Windows.Rect Box = System.Windows.Rect.Empty; public AutomationElement El; public IntPtr Root; }
+    class Typing { public Seen S = new Seen(); public string Before, Now, Keys = "", After = ""; public bool Loose, Typed, Secret; }
+    static Typing field; static IntPtr frontWas; static uint frontPid; static Seen overWhat; static int overX, overY; static long overAt; static Seen downOn; static int downX, downY, clicks; static long downAt = -10000; static int wheelY, wheelX, turns; static string fileWas = ""; static long fileAt = -10000; static int stirred;
+    static readonly System.Text.RegularExpressions.Regex HOLDS = new System.Text.RegularExpressions.Regex("^(Button|SplitButton|Hyperlink|MenuItem|ComboBox|CheckBox|RadioButton|Edit|Document|TabItem|ListItem|TreeItem|Slider|Spinner)$"), SPACES = new System.Text.RegularExpressions.Regex("\\s+");
+    static string Line(string s, int n) { return Clip(SPACES.Replace(s ?? "", " ").Trim(), n); }
+    /// The words of this helper for a control, as the Mac says them, so that one reader understands both.
+    static string Said(string role, AutomationElement e) {
+      if (role == "Edit") { object n = Cached(e, AutomationElement.NativeWindowHandleProperty); int h = 0; try { h = n is int ? (int)n : e.Current.NativeWindowHandle; } catch (Exception) { } if (h != 0 && ClassOf(new IntPtr(h)).StartsWith("Edit", StringComparison.OrdinalIgnoreCase) && (Native.GetWindowLong(new IntPtr(h), -16) & 0x4) != 0) return "AXTextArea"; return "AXTextField"; } // 0x4: several lines
+      switch (role) { case "Document": return "AXTextArea"; case "Button": case "SplitButton": return "AXButton"; case "Hyperlink": return "AXLink"; case "ComboBox": return "AXPopUpButton"; case "CheckBox": return "AXCheckBox"; case "RadioButton": return "AXRadioButton"; case "TabItem": return "AXTab"; case "MenuItem": return "AXMenuItem"; case "Slider": return "AXSlider"; case "Text": return "AXStaticText"; case "Image": return "AXImage"; case "Window": return "AXWindow"; default: return "AX" + role; }
+    }
+    static string NameFor(AutomationElement e, string role) {
+      string n = ""; try { n = Line(e.Current.Name, 120); } catch (Exception) { }
+      if (n.Length == 0 && (role == "Edit" || role == "ComboBox")) try { AutomationElement l = e.Current.LabeledBy; if (l != null) n = Line(l.Current.Name, 120); if (n.Length == 0) n = Line(e.Current.HelpText, 120); } catch (Exception) { }
+      return role == "Document" || role == "Pane" || role == "Window" || role == "Group" ? "" : n;
+    }
+    static Seen Look(AutomationElement leaf, IntPtr root) {
+      Seen s = new Seen(); s.Root = root; if (root != IntPtr.Zero) { Dictionary<string, object> a = AppOf(root); s.App = Str(a, "name"); s.Title = Str(a, "title"); s.Pid = RealPid(root); }
+      if (leaf == null) return s; AutomationElement e = leaf, hold = null; string role = "";
+      for (int i = 0; i < 6 && e != null; i++) { e = e.GetUpdatedCache(Ask(TreeScope.Element)); role = RoleOf(e); if (HOLDS.IsMatch(role)) { hold = e; break; } if (role == "Window") break; e = TreeWalker.ControlViewWalker.GetParent(e); }
+      AutomationElement t = hold ?? leaf.GetUpdatedCache(Ask(TreeScope.Element)); role = RoleOf(t); s.El = t; s.Role = Said(role, t); s.Name = NameFor(t, role); object b = Cached(t, AutomationElement.BoundingRectangleProperty); if (b is System.Windows.Rect) s.Box = (System.Windows.Rect)b;
+      s.Secure = Is(Cached(t, AutomationElement.IsPasswordProperty)); if (role == "CheckBox") { object g = Cached(t, TogglePattern.ToggleStateProperty); if (g is ToggleState && (ToggleState)g != ToggleState.Indeterminate) s.On = (ToggleState)g == ToggleState.On; }
+      string kind = ClassOf(root); if (kind == "Shell_TrayWnd" || kind == "Shell_SecondaryTrayWnd") { s.Role = "taskbar"; int cut = s.Name.LastIndexOf(" - ", StringComparison.Ordinal); if (cut > 0) s.Name = s.Name.Substring(0, cut); }
+      else if (role == "MenuItem") { // the way to it: File > Save as
+        s.Way.Add(s.Name); try { AutomationElement q = TreeWalker.ControlViewWalker.GetParent(t); bool bar = false; for (int i = 0; i < 10 && q != null; i++) { string r = RoleOf(q.GetUpdatedCache(Ask(TreeScope.Element))); if (r == "MenuItem") s.Way.Insert(0, NameFor(q, r)); else if (r == "MenuBar") { bar = true; break; } else if (r == "Window") break; q = TreeWalker.ControlViewWalker.GetParent(q); } if (bar && s.Way.Count == 1) s.Role = "AXMenuBarItem"; } catch (Exception) { }
+        if (s.Role == "AXMenuBarItem") menuAt = s.Name; else if (s.Way.Count == 1 && menuAt.Length > 0) { s.Way.Insert(0, menuAt); } // the open menu of an old program is a window of its own and does not know whose it is
+      }
+      else if (role == "ListItem") { // an entry of an open list: the field it belongs to
+        try { AutomationElement q = TreeWalker.ControlViewWalker.GetParent(t); for (int i = 0; i < 4 && q != null; i++) { string r = RoleOf(q.GetUpdatedCache(Ask(TreeScope.Element))); if (r == "ComboBox") { s.Of = NameFor(q, r); break; } if (r == "Window") break; q = TreeWalker.ControlViewWalker.GetParent(q); } } catch (Exception) { }
+        if (s.Of.Length == 0 && kind == "ComboLBox" && field != null) s.Of = field.S.Name; s.Role = s.Of.Length > 0 ? "AXMenuItem" : "AXStaticText"; if (s.Of.Length > 0) s.Way.Add(s.Name);
+      }
+      if (s.Role != "AXMenuItem" && s.Role != "AXMenuBarItem") menuAt = ""; return s;
+    }
+    static string menuAt = "";
+    static Seen LookAt(int x, int y) {
+      IntPtr root = Native.GetAncestor(RootAt(x, y), 2); uint pid = root == IntPtr.Zero ? 0 : RealPid(root); if (hides.Contains(pid) || Mute(root)) { Seen o = new Seen(); o.Pid = pid; o.Root = root; return o; }
+      AutomationElement e = null; try { e = At(x, y); } catch (Exception) { } try { return Look(e, root); } catch (Exception) { return Look(null, root); }
+    }
+    static bool Ours(Seen s) { return s != null && hides.Contains(s.Pid); }
+    /// Which one of several with the same name, counted as one reads; 0: there is only one, or it takes too long to know. The only control among mere words is the only one: a display shows "7" as soon as the key "7" is pressed.
+    static int Nth(Seen s) {
+      if (s.Name.Length == 0 || s.Box.IsEmpty || s.Root == IntPtr.Zero || s.Role.StartsWith("AXMenu", StringComparison.Ordinal) || s.Role == "taskbar") return 0; int found = 0; AutoResetEvent ready = new AutoResetEvent(false);
+      Thread t = new Thread(delegate () { try { Dpi(); AutomationElementCollection all; using (Ask(TreeScope.Element).Activate()) all = AutomationElement.FromHandle(s.Root).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, s.El.Current.Name)); List<System.Windows.Rect> l = new List<System.Windows.Rect>(), works = new List<System.Windows.Rect>();
+        foreach (AutomationElement e in all) { object v = Cached(e, AutomationElement.BoundingRectangleProperty); if (!(v is System.Windows.Rect) || Is(Cached(e, AutomationElement.IsOffscreenProperty))) continue; System.Windows.Rect b = (System.Windows.Rect)v; if (b.IsEmpty || b.Width <= 0 || b.Height <= 0) continue; double mx = b.X + b.Width / 2, my = b.Y + b.Height / 2; bool same = false; if (HOLDS.IsMatch(RoleOf(e))) works.Add(b); foreach (System.Windows.Rect o in l) if (Math.Abs(o.X + o.Width / 2 - mx) < 20 && Math.Abs(o.Y + o.Height / 2 - my) < 20) same = true; if (!same) l.Add(b); }
+        if (l.Count > 1 && !(works.Count == 1 && works[0].IntersectsWith(s.Box))) { l.Sort(delegate (System.Windows.Rect a, System.Windows.Rect c) { double over = Math.Min(a.Bottom, c.Bottom) - Math.Max(a.Top, c.Top); return over >= Math.Min(a.Height, c.Height) * 0.5 ? a.X.CompareTo(c.X) : a.Y.CompareTo(c.Y); }); for (int i = 0; i < l.Count; i++) if (l[i].IntersectsWith(s.Box)) { found = i + 1; break; } } } catch (Exception) { } ready.Set(); });
+      t.IsBackground = true; t.Start(); return ready.WaitOne(350) ? found : 0;
+    }
+    /// The file under a click in the Explorer: the folder of that window and what is chosen in it.
+    static string FileIn(IntPtr root, string name) {
+      string kind = ClassOf(root); if (name.Length == 0) return ""; if (kind == "Progman" || kind == "WorkerW") return OnDisk(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), name); if (kind != "CabinetWClass") return "";
+      try {
+        Type t = Type.GetTypeFromProgID("Shell.Application"); object shell = Activator.CreateInstance(t), all = t.InvokeMember("Windows", BindingFlags.InvokeMethod, null, shell, null); int n = Convert.ToInt32(Of(all, "Count"));
+        for (int i = 0; i < n; i++) { object w = all.GetType().InvokeMember("Item", BindingFlags.InvokeMethod, null, all, new object[] { i }); if (w == null || Convert.ToInt64(Of(w, "HWND")) != root.ToInt64()) continue; object folder = Of(Of(Of(w, "Document"), "Folder"), "Self"); string at = OnDisk(Convert.ToString(Of(folder, "Path")), name); if (at.Length > 0) return at; } // several tabs of one window have one number: the one with that file in it
+      } catch (Exception) { }
+      return "";
+    }
+    static object Of(object o, string name) { return o.GetType().InvokeMember(name, BindingFlags.GetProperty, null, o, null); }
+    static string OnDisk(string dir, string name) {
+      try { string p = Path.Combine(dir, name); if (Directory.Exists(p)) return p + "/"; if (File.Exists(p)) return p; string[] l = Directory.GetFiles(dir, name + ".*"); return l.Length == 1 ? l[0] : ""; } catch (Exception) { return ""; } // the Explorer hides the ending of a file
+    }
+    static string Address(IntPtr root) { // the address of the page in a browser
+      try { if (!System.Text.RegularExpressions.Regex.IsMatch(ProcOf(RealPid(root))[1], "^(chrome|msedge|brave|vivaldi|opera|firefox)\\.exe$")) return ""; AutomationElement e = AutomationElement.FromHandle(root).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit)); if (e == null) return ""; string v = (ValueOf(e) ?? "").Trim(); return v.Length == 0 || v.IndexOf(' ') >= 0 ? "" : v.IndexOf("://", StringComparison.Ordinal) > 0 ? v : "https://" + v; } catch (Exception) { return ""; }
+    }
+    static string ValueOf(AutomationElement e) { object p; try { return e.TryGetCurrentPattern(ValuePattern.Pattern, out p) ? Clip(((ValuePattern)p).Current.Value ?? "", 200000) : null; } catch (Exception) { return null; } }
+    static void Came(IntPtr h, string evt) {
+      if (h == IntPtr.Zero) return; uint pid = RealPid(h); if (hides.Contains(pid) || (pid == frontPid && evt == "app")) { frontWas = h; return; } string kind = ClassOf(h); if (kind == "Shell_TrayWnd" || kind == "ForegroundStaging" || kind == "XamlExplorerHostIslandWindow" || kind == "MultitaskingViewFrame" || kind == "TaskSwitcherWnd") return;
+      string file = ProcOf(pid)[1]; if (file == "searchhost.exe" || file == "searchapp.exe" || file == "startmenuexperiencehost.exe" || file == "shellexperiencehost.exe") return; // the Start menu is the way to a program, and no program
+      EndText("left"); frontWas = h; frontPid = pid; Dictionary<string, object> a = AppOf(h); Send(D("evt", evt, "app", Str(a, "name"), "bundle", Str(a, "bundleId"), "title", Line(Str(a, "title"), 120), "url", Address(h)));
+    }
+    static void Pressed(int x, int y, string button) {
+      EndWheel(); EndText("click"); Seen s = LookAt(x, y); Seen o = overWhat; if (o != null && Math.Abs(overX - x) < 6 && Math.Abs(overY - y) < 6) { if (s.Name.Length == 0 || (o.Role == "AXMenuItem" && s.Role != "AXMenuItem")) s = o; else if (s.Role == o.Role && s.Name == o.Name && s.On != null && o.On != null) s.On = o.On; } // as it stood before the click
+      long now = clock.ElapsedMilliseconds; clicks = button == "left" && now - downAt < SystemInformation.DoubleClickTime && Math.Abs(downX - x) < 5 && Math.Abs(downY - y) < 5 ? clicks + 1 : 1; downAt = now; downX = x; downY = y; downOn = s; if (Ours(s)) return;
+      Clicked(s, x, y, button);
+    }
+    static void Clicked(Seen s, int x, int y, string button) {
+      if (s.Root != IntPtr.Zero && s.Role != "taskbar") { IntPtr owner = Native.GetWindow(s.Root, 4); Came(owner == IntPtr.Zero ? s.Root : Native.GetAncestor(owner, 2), "app"); }
+      Dictionary<string, object> e = D("evt", "click", "button", button, "count", clicks, "app", s.App, "title", Line(s.Title, 120), "role", s.Role, "name", s.Name); if (s.Way.Count > 0 && s.Role.StartsWith("AXMenu", StringComparison.Ordinal)) e["path"] = s.Way; if (s.Of.Length > 0) e["of"] = s.Of; if (s.On != null) e["on"] = s.On; if (s.Secure) e["secure"] = true;
+      if (clicks == 1) { fileWas = s.Role == "taskbar" ? "" : FileIn(s.Root, s.Name); fileAt = clock.ElapsedMilliseconds; int n = Nth(s); if (n > 0) e["nth"] = n; } else if (fileWas.Length > 0 && clock.ElapsedMilliseconds - fileAt < 1500) e["file"] = fileWas;
+      if (s.Root != IntPtr.Zero) { Native.RECT w = RectOf(s.Root); e["x"] = x - w.L; e["y"] = y - w.T; } Send(e);
+    }
+    static void Lifted(int x, int y) {
+      Seen s = downOn; downOn = null; if (s == null || Ours(s)) return; if (Math.Abs(downX - x) + Math.Abs(downY - y) > 14) { Seen to = LookAt(x, y); Send(D("evt", "drag", "from", s.Name, "role", s.Role, "to", to.Name, "toRole", to.Role, "app", s.App)); }
+      Thread.Sleep(60); Watch();
+    }
+    static void EndWheel() { if (Math.Abs(wheelY) + Math.Abs(wheelX) > 0 && !hides.Contains(frontPid)) Send(D("evt", "scroll", "dy", wheelY, "dx", wheelX)); wheelY = wheelX = 0; }
+    /// Which field has the keyboard. What stands in it is read before the first key, never in a field for a password.
+    static void Watch() {
+      IntPtr f = Native.GetForegroundWindow(); if (f != frontWas && f != IntPtr.Zero) Came(f, "app"); if (f == IntPtr.Zero || hides.Contains(RealPid(f)) || Mute(f)) return; AutomationElement e = null; try { e = AutomationElement.FocusedElement; } catch (Exception) { } if (e == null) return;
+      try {
+        if (field != null && field.S.El != null && Automation.Compare(field.S.El, e)) { if (field.Typed && !field.Secret) ReadNow(field); return; }
+        if (hides.Contains((uint)e.Current.ProcessId)) return; EndText("left"); Typing t = new Typing(); e = e.GetUpdatedCache(Ask(TreeScope.Element)); string role = RoleOf(e); t.S.El = e; t.S.Role = Said(role, e); t.S.Secure = e.Current.IsPassword; t.Secret = t.S.Secure; t.S.Name = NameFor(e, role); Dictionary<string, object> a = AppOf(f); t.S.App = Str(a, "name"); t.S.Title = Str(a, "title"); if (!t.Secret && t.S.Role == "AXTextField") t.Before = ValueOf(e); t.Now = t.Before; field = t;
+      } catch (Exception) { }
+    }
+    static void ReadNow(Typing t) { if (t.Before == null) return; string v = ValueOf(t.S.El); if (v != null) { t.Now = v; t.After = ""; } }
+    static string Letters(uint vk, uint scan) {
+      byte[] st = new byte[256]; foreach (int k in new int[] { 0x10, 0x11, 0x12, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5 }) if ((GetAsyncKeyState(k) & 0x8000) != 0) st[k] = 0x80; if ((Native.GetKeyState(0x14) & 1) != 0) st[0x14] = 1; uint pid; IntPtr lay = Native.GetKeyboardLayout(Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out pid));
+      StringBuilder b = new StringBuilder(8); int n = Native.ToUnicodeEx(vk, scan, st, b, 8, 4, lay); return n > 0 ? b.ToString(0, n) : ""; // 4: the state of the keyboard stays as it is, or an accent that waits for its letter would be lost
+    }
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
+    static string KeyName(uint vk, string letters) {
+      foreach (KeyValuePair<string, int> k in VK) if (k.Value == (int)vk && k.Key != "enter" && k.Key != "esc" && k.Key != "del" && k.Key != "forwarddelete" && k.Key != "apps") return k.Key;
+      if ((vk >= 0x41 && vk <= 0x5A) || (vk >= 0x30 && vk <= 0x39)) return ((char)vk).ToString().ToLowerInvariant(); if (vk >= 0x70 && vk <= 0x7B) return "f" + (vk - 0x6F); return letters.Trim().ToLowerInvariant();
+    }
+    static bool Named(uint vk) { return vk < 0x30 && vk != 0x20 || vk == 0x5D || (vk >= 0x70 && vk <= 0x87); }
+    static void Pressed(uint vk, string letters, bool ctrl, bool alt, bool shift, bool win) {
+      EndWheel(); if (hides.Contains(RealPid(Native.GetForegroundWindow()))) return; if (field == null) Watch(); if (field == null) field = new Typing(); Typing f = field; bool graph = ctrl && alt && letters.Length > 0 && letters[0] >= 32, hard = (ctrl || alt || win) && !graph; string name = KeyName(vk, letters);
+      if (f.Secret) { if (name == "return" || name == "tab") { EndText("key"); Send(D("evt", "key", "combo", name)); } else if (!hard) f.Typed = true; return; }
+      if (!hard && !Named(vk) && letters.Length > 0 && letters[0] >= 32) { f.Typed = true; f.Keys += letters; f.After += letters; Later(f); return; }
+      if (vk == 0x08 && f.Typed && !hard && f.Keys.Length > 0) { f.Keys = f.Keys.Substring(0, f.Keys.Length - 1); if (f.After.Length > 0) f.After = f.After.Substring(0, f.After.Length - 1); Later(f); return; }
+      if (f.Typed && !hard && vk >= 0x23 && vk <= 0x2E) { f.Loose = true; Later(f); return; } // the arrows, Home, End and Delete, inside of what is typed
+      if (name.Length == 0) return; string combo = (win ? "win+" : "") + (ctrl ? "ctrl+" : "") + (alt ? "alt+" : "") + (shift ? "shift+" : "") + name;
+      if (f.Typed && f.Before != null && (combo == "ctrl+v" || combo == "ctrl+z" || combo == "ctrl+y")) { f.Loose = true; Later(f); return; }
+      if (combo == "ctrl+v" && f.Before != null) { Thread.Sleep(220); string v = ValueOf(f.S.El), put = ""; if (v != null && v != f.Before) { put = Differs(f.Before, v); f.Before = f.Now = v; } Send(D("evt", "key", "combo", combo, "put", Clip(put, 4000), "name", f.S.Name, "role", f.S.Role)); return; }
+      EndText("key"); Send(D("evt", "key", "combo", combo)); if (vk == 0x0D && f.S.Role == "AXTextField") { IntPtr h = Native.GetForegroundWindow(); After(1200, delegate { if (Native.GetForegroundWindow() != h) return; string u = Address(h); if (u.Length > 0) Send(D("evt", "page", "url", u)); }); } After(150, Watch);
+    }
+    static void After(int ms, Action a) { Thread t = new Thread(delegate () { Thread.Sleep(ms); Do(a); }); t.IsBackground = true; t.Start(); }
+    static void Later(Typing f) { int me = ++stirred; After(70, delegate { if (me == stirred && field == f) ReadNow(f); }); }
+    static string Differs(string a, string b) { int i = 0; while (i < a.Length && i < b.Length && a[i] == b[i]) i++; int j = 0; while (j < a.Length - i && j < b.Length - i && a[a.Length - 1 - j] == b[b.Length - 1 - j]) j++; return b.Substring(i, b.Length - j - i); }
+    static void EndText(string how) {
+      Typing f = field; if (f == null) return; field = null; if (!f.Typed) return; if (f.Secret) { Send(D("evt", "secret", "name", f.S.Name, "app", f.S.App, "by", how, "title", Line(f.S.Title, 120))); return; }
+      Dictionary<string, object> e = D("evt", "text", "name", f.S.Name, "role", f.S.Role, "app", f.S.App, "title", Line(f.S.Title, 120), "by", how, "keys", Clip(f.Keys, 20000)); if (f.Before != null && f.Now != null) { string put = Differs(f.Before, f.Now); e["put"] = Clip(put + f.After, 20000); e["cut"] = f.Before.Length - (f.Now.Length - put.Length); if (f.Now.Length <= 400) e["whole"] = f.Now + f.After; e["empty"] = f.Before.Length == 0; } if (f.Loose) e["loose"] = true; Send(e);
+    }
+    public static int Start(string own) {
+      foreach (string p in own.Split(',')) { uint n; if (uint.TryParse(p, out n)) hides.Add(n); } bool winAlone = false;
+      keyProc = delegate (int code, IntPtr w, IntPtr l) {
+        if (code >= 0) {
+          Native.KBDLLHOOKSTRUCT k = (Native.KBDLLHOOKSTRUCT)Marshal.PtrToStructure(l, typeof(Native.KBDLLHOOKSTRUCT)); int m = w.ToInt32(); uint vk = (uint)k.vkCode;
+          if (k.dwExtraInfo != MARK) {
+            if (vk == 0x5B || vk == 0x5C) { if (m == 0x100 || m == 0x104) winAlone = true; else if (winAlone) { winAlone = false; Do(delegate { EndText("key"); Send(D("evt", "key", "combo", "win")); }); } }
+            else if ((m == 0x100 || m == 0x104) && !(vk >= 0xA0 && vk <= 0xA5) && vk != 0x10 && vk != 0x11 && vk != 0x12 && vk != 0x14) {
+              winAlone = false; string s = Letters(vk, (uint)k.scanCode); bool ctrl = (GetAsyncKeyState(0x11) & 0x8000) != 0, alt = (GetAsyncKeyState(0x12) & 0x8000) != 0, shift = (GetAsyncKeyState(0x10) & 0x8000) != 0, win = ((GetAsyncKeyState(0x5B) | GetAsyncKeyState(0x5C)) & 0x8000) != 0; Do(delegate { Pressed(vk, s, ctrl, alt, shift, win); });
+            }
+          }
+        }
+        return Native.CallNextHookEx(IntPtr.Zero, code, w, l);
+      };
+      mouseProc = delegate (int code, IntPtr w, IntPtr l) {
+        if (code >= 0) {
+          Native.MSLLHOOKSTRUCT k = (Native.MSLLHOOKSTRUCT)Marshal.PtrToStructure(l, typeof(Native.MSLLHOOKSTRUCT)); int m = w.ToInt32(); int x = k.pt.X, y = k.pt.Y;
+          if (k.dwExtraInfo != MARK) {
+            if (m == 0x200) { long now = clock.ElapsedMilliseconds; overAt = now; int[] at = new int[] { x, y }; restAt = at; }
+            else if (m == 0x201) Do(delegate { Pressed(x, y, "left"); }); else if (m == 0x204) Do(delegate { Pressed(x, y, "right"); }); else if (m == 0x202) Do(delegate { Lifted(x, y); });
+            else if (m == 0x20A || m == 0x20E) { int d = (short)((uint)k.mouseData >> 16); bool across = m == 0x20E; Do(delegate { if (across) wheelX -= d; else wheelY += d; }); }
+          }
+        }
+        return Native.CallNextHookEx(IntPtr.Zero, code, w, l);
+      };
+      IntPtr mod = Native.GetModuleHandle(null);
+      if (Native.SetWindowsHookEx(13, keyProc, mod, 0) == IntPtr.Zero || Native.SetWindowsHookEx(14, mouseProc, mod, 0) == IntPtr.Zero) { Send(D("evt", "error", "code", "no_hook", "error", "Windows did not allow watching the input")); return 2; }
+      // The hooks only note. Everything that asks a program happens here, one after the other, in the order it was done, so that nothing slows the person's mouse.
+      Thread work = new Thread(delegate () {
+        Dpi(); int[] looked = null; long next = 0; Send(D("evt", "ready", "version", VERSION, "pid", Process.GetCurrentProcess().Id, "browser", Browser())); try { Came(Native.GetForegroundWindow(), "start"); Watch(); } catch (Exception) { }
+        while (true) {
+          Action a = null; lock (works) { if (works.Count == 0 && !closing) System.Threading.Monitor.Wait(works, 60); if (works.Count > 0) a = works.Dequeue(); }
+          try {
+            if (a != null) a(); else if (closing) { EndWheel(); EndText("stop"); Send(D("evt", "end")); Environment.Exit(0); }
+            else { int[] at = restAt; long now = clock.ElapsedMilliseconds; if (at != null && at != looked && now - overAt > 90 && downOn == null) { looked = at; Seen s = LookAt(at[0], at[1]); if (!Ours(s)) { overWhat = s; overX = at[0]; overY = at[1]; } } else if (now > next) { next = now + 250; Watch(); } } // while the pointer rests on something its name is read, because a click can make it go away at once
+          } catch (Exception) { }
+        }
+      });
+      work.IsBackground = true; work.SetApartmentState(ApartmentState.MTA); work.Start();
+      Thread till = new Thread(delegate () { StreamReader i = Input(); try { while (i.ReadLine() != null) { } } catch (Exception) { } closing = true; lock (works) System.Threading.Monitor.Pulse(works); Thread.Sleep(1200); Environment.Exit(0); }); till.IsBackground = true; till.Start();
+      Application.Run(); return 0;
+    }
+    static volatile int[] restAt;
+  }
+
   // ---------------------------------------------------------------- --ask
   // A program that was started hidden (no console window) has its first window hidden too, whatever it asks for: it is shown a second time.
   static int Ask() {
@@ -2091,13 +2706,135 @@ public static class Helper {
     return 0;
   }
 
+  // ---------------------------------------------------------------- a picture or a film for the user
+  /// An MP4 with the part of Windows for films (Media Foundation), without sound. Its objects are called by their place in the interface: no type library is needed for them.
+  sealed unsafe class Film : IDisposable {
+    [DllImport("mfplat.dll")] static extern int MFStartup(uint version, uint flags);
+    [DllImport("mfplat.dll")] static extern int MFCreateMediaType(out IntPtr t);
+    [DllImport("mfplat.dll")] static extern int MFCreateSample(out IntPtr s);
+    [DllImport("mfplat.dll")] static extern int MFCreateMemoryBuffer(uint most, out IntPtr b);
+    [DllImport("mfreadwrite.dll", CharSet = CharSet.Unicode)] static extern int MFCreateSinkWriterFromURL(string file, IntPtr stream, IntPtr attributes, out IntPtr writer);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Plain(IntPtr o);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int SetInt(IntPtr o, ref Guid key, uint v);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int SetLong(IntPtr o, ref Guid key, ulong v);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int SetId(IntPtr o, ref Guid key, ref Guid v);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Stream(IntPtr o, IntPtr type, out uint index);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Input3(IntPtr o, uint index, IntPtr type, IntPtr more);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Hold(IntPtr o, out IntPtr p, out uint most, out uint now);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Size(IntPtr o, uint n);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Join(IntPtr o, IntPtr other);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Moment(IntPtr o, long t);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Write(IntPtr o, uint index, IntPtr sample);
+    static Delegate At(IntPtr o, int place, Type t) { return Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(Marshal.ReadIntPtr(o), place * IntPtr.Size), t); }
+    static void Do(int r, string what) { if (r < 0) throw new HelperError("film", "Windows cannot write the film (" + what + ", 0x" + r.ToString("X8") + ")"); }
+    static void Int(IntPtr t, string key, uint v) { Guid k = new Guid(key); Do(((SetInt)At(t, 21, typeof(SetInt)))(t, ref k, v), "its form"); }
+    static void Long(IntPtr t, string key, uint high, uint low) { Guid k = new Guid(key); Do(((SetLong)At(t, 22, typeof(SetLong)))(t, ref k, (ulong)high << 32 | low), "its size"); }
+    static void Id(IntPtr t, string key, string v) { Guid k = new Guid(key), i = new Guid(v); Do(((SetId)At(t, 24, typeof(SetId)))(t, ref k, ref i), "its kind"); }
+    static void Free(IntPtr o) { if (o != IntPtr.Zero) Marshal.Release(o); }
+    IntPtr writer; readonly uint index; readonly int w, h; readonly long each; public long Written; Write put;
+    public Film(string file, int width, int height, int rate) {
+      w = width; h = height; each = 10000000 / rate; IntPtr to = IntPtr.Zero, from = IntPtr.Zero;
+      try {
+        try { Do(MFStartup(0x20070, 1), "the start"); Do(MFCreateSinkWriterFromURL(file, IntPtr.Zero, IntPtr.Zero, out writer), "the file"); }
+        catch (DllNotFoundException) { throw new HelperError("film", "this Windows has no part for films (it is an N edition): Microsoft's Media Feature Pack, among the optional features in the settings of Windows, adds it"); }
+        Do(MFCreateMediaType(out to), "its kind"); Do(MFCreateMediaType(out from), "its kind");
+        foreach (IntPtr t in new IntPtr[] { to, from }) {
+          Id(t, "48eba18e-f8c9-4687-bf11-0a74c9f96a8f", "73646976-0000-0010-8000-00aa00389b71"); // a film
+          Long(t, "1652c33d-d6b2-4012-b834-72030849a37d", (uint)w, (uint)h); Long(t, "c459a2e8-3d2c-4e44-b132-fee5156c7bb0", (uint)rate, 1); Long(t, "c6376a1e-8d0a-4027-be45-6d9a0ad39bb6", 1, 1); Int(t, "e2724bb8-e676-4806-b4b2-a8d6efb44ccd", 2);
+        }
+        Id(to, "f7e34c9a-42e8-4714-b74b-cb29d72c35e5", "34363248-0000-0010-8000-00aa00389b71"); Int(to, "20332624-fb0d-4d9e-bd0d-cbf6786c102e", (uint)Math.Min(12000000, Math.Max(1500000, (long)w * h * 5))); // H.264
+        Id(from, "f7e34c9a-42e8-4714-b74b-cb29d72c35e5", "00000016-0000-0010-8000-00aa00389b71"); Int(from, "644b4e48-1e02-4516-b0eb-c01ca9d49ac6", (uint)(w * 4)); // RGB, the top row first
+        Do(((Stream)At(writer, 3, typeof(Stream)))(writer, to, out index), "H.264"); Do(((Input3)At(writer, 4, typeof(Input3)))(writer, index, from, IntPtr.Zero), "its pictures"); Do(((Plain)At(writer, 5, typeof(Plain)))(writer), "the beginning");
+        put = (Write)At(writer, 6, typeof(Write));
+      } catch (Exception) { Dispose(); throw; } finally { Free(to); Free(from); }
+    }
+    /// The next picture; `px`: its top left point, `row` bytes to the next line.
+    public void Add(byte* px, long row) {
+      IntPtr b = IntPtr.Zero, s = IntPtr.Zero;
+      try {
+        uint all = (uint)(w * h * 4), most, now; IntPtr p; Do(MFCreateMemoryBuffer(all, out b), "memory"); Do(((Hold)At(b, 3, typeof(Hold)))(b, out p, out most, out now), "memory");
+        for (int y = 0; y < h; y++) Buffer.MemoryCopy(px + y * row, (byte*)p + (long)y * w * 4, w * 4, w * 4);
+        ((Plain)At(b, 4, typeof(Plain)))(b); Do(((Size)At(b, 6, typeof(Size)))(b, all), "memory"); Do(MFCreateSample(out s), "a picture"); Do(((Join)At(s, 42, typeof(Join)))(s, b), "a picture");
+        Do(((Moment)At(s, 36, typeof(Moment)))(s, Written * each), "a picture"); Do(((Moment)At(s, 38, typeof(Moment)))(s, each), "a picture"); Do(put(writer, index, s), "a picture"); Written++;
+      } finally { Free(s); Free(b); }
+    }
+    public void End() { Do(((Plain)At(writer, 11, typeof(Plain)))(writer), "the end"); }
+    public void Dispose() { Free(writer); writer = IntPtr.Zero; }
+  }
+  /// `{shoot: {film, seconds, area {x,y,w,h}, out, hide, clip}}` to the process of the sign: a picture (PNG) or a film (MP4) of one part of the screen, as a file and in the clipboard. No capture shows
+  /// SwoopDive's windows; what it has drawn is let in for that moment, and the windows of password managers are black. `{cut: true}` ends a film.
+  static unsafe class Shooting {
+    public static volatile bool Cut; static int busy;
+    static bool OnClipboard(List<KeyValuePair<uint, byte[]>> what) {
+      NativeWindow n = new NativeWindow(); CreateParams c = new CreateParams(); c.Parent = new IntPtr(-3); n.CreateHandle(c);
+      try {
+        for (long end = clock.ElapsedMilliseconds + 2500; !Native.OpenClipboard(n.Handle);) { if (clock.ElapsedMilliseconds >= end) return false; Thread.Sleep(15); }
+        try { if (!Native.EmptyClipboard()) return false; bool all = true; foreach (KeyValuePair<uint, byte[]> k in what) { IntPtr h = Memory(k.Value); if (h == IntPtr.Zero || Native.SetClipboardData(k.Key, h) == IntPtr.Zero) all = false; } return all; } finally { Native.CloseClipboard(); }
+      } finally { n.DestroyHandle(); }
+    }
+    static List<KeyValuePair<uint, byte[]>> Kinds(params object[] kv) { List<KeyValuePair<uint, byte[]>> l = new List<KeyValuePair<uint, byte[]>>(); for (int i = 0; i < kv.Length; i += 2) l.Add(new KeyValuePair<uint, byte[]>((uint)kv[i], (byte[])kv[i + 1])); return l; }
+    /// The place as it is now; what is to stay hidden is black, as it stood before and after.
+    static void Take(Look look, Rectangle a) {
+      string dark = Dark(); if (dark.Length > 0) throw new HelperError("locked", dark == "locked" ? "the screen is locked" : "Windows asks for a permission");
+      Veil.Look(clock.ElapsedMilliseconds); List<Rectangle> hid = new List<Rectangle>(Veil.places); if (!look.Take()) throw new HelperError("capture", "Windows gives no picture of the screen right now"); Veil.Look(clock.ElapsedMilliseconds); hid.AddRange(Veil.places);
+      foreach (Rectangle v in hid) { Rectangle q = Rectangle.Intersect(Rectangle.Inflate(v, 1, 1), a); for (int y = q.Top; y < q.Bottom && q.Width > 0; y++) { uint* p = (uint*)(look.Px + ((long)(y - a.Y) * a.Width + q.X - a.X) * 4); for (int x = 0; x < q.Width; x++) p[x] = 0; } }
+    }
+    /// The same picture as every program takes it: 24 bits, the last row first.
+    static byte[] Dib(Look look, int w, int h) {
+      int row = (w * 3 + 3) / 4 * 4; byte[] b = new byte[40 + row * h]; Buffer.BlockCopy(BitConverter.GetBytes(40), 0, b, 0, 4); Buffer.BlockCopy(BitConverter.GetBytes(w), 0, b, 4, 4); Buffer.BlockCopy(BitConverter.GetBytes(h), 0, b, 8, 4); b[12] = 1; b[14] = 24; Buffer.BlockCopy(BitConverter.GetBytes(row * h), 0, b, 20, 4);
+      fixed (byte* to = b) for (int y = 0; y < h; y++) { byte* p = look.Px + (long)(h - 1 - y) * w * 4, q = to + 40 + (long)y * row; for (int x = 0; x < w; x++, p += 4, q += 3) { q[0] = p[0]; q[1] = p[1]; q[2] = p[2]; } } return b;
+    }
+    static Dictionary<string, object> Make(Dictionary<string, object> r) {
+      Dictionary<string, object> c = Get(r, "area") as Dictionary<string, object>; if (c == null) throw new HelperError("area", "which part of the screen?");
+      Rectangle a = Rectangle.Intersect(new Rectangle((int)Num(c, "x", 0), (int)Num(c, "y", 0), (int)Num(c, "w", 0), (int)Num(c, "h", 0)), SystemInformation.VirtualScreen); if (a.Width < 4 || a.Height < 4) throw new HelperError("area", "that part is on no screen");
+      string file = Str(r, "out"); bool clip = Yes(r, "clip"); Veil.Begin(r); for (int i = 0; i < 3; i++) if (Native.DwmFlush() != 0) Thread.Sleep(20); // until the drawing is let in
+      using (Look look = new Look(a)) {
+        Take(look, a);
+        if (!Yes(r, "film")) {
+          byte[] png; using (Bitmap b = new Bitmap(a.Width, a.Height, a.Width * 4, PixelFormat.Format32bppRgb, look.Mem)) using (MemoryStream m = new MemoryStream()) { b.Save(m, ImageFormat.Png); png = m.ToArray(); }
+          try { File.WriteAllBytes(file, png); } catch (Exception e) { throw new HelperError("file", "the picture cannot be saved: " + e.Message); }
+          return D("ok", true, "width", a.Width, "height", a.Height, "bytes", png.Length, "clip", clip && OnClipboard(Kinds(Native.ClipboardFormat("PNG"), png, 8u, Dib(look, a.Width, a.Height))));
+        }
+        // As large as it is on the screen, but no side over 1920; the encoder wants even numbers and nothing under 48.
+        double f = Math.Min(1.0, 1920.0 / Math.Max(a.Width, a.Height)); f = Math.Max(f, 48.0 / Math.Min(a.Width, a.Height)); int w = Math.Min(4096, (int)Math.Round(a.Width * f) & ~1), h = Math.Min(2304, (int)Math.Round(a.Height * f) & ~1); bool same = w == (a.Width & ~1) && h == (a.Height & ~1);
+        const int RATE = 25; double seconds = Clamp(Num(r, "seconds", 3), 0.5, 120); long began, until, ran;
+        try { if (File.Exists(file)) File.Delete(file); } catch (Exception) { }
+        using (Film film = new Film(file, w, h, RATE)) using (Bitmap from = new Bitmap(a.Width, a.Height, a.Width * 4, PixelFormat.Format32bppRgb, look.Mem)) using (Bitmap small = same ? null : new Bitmap(w, h, PixelFormat.Format32bppRgb)) {
+          Action<long> add = delegate (long count) {
+            if (film.Written >= count) return; if (same) { while (film.Written < count) film.Add(look.Px, a.Width * 4L); return; }
+            using (Graphics g = Graphics.FromImage(small)) { g.InterpolationMode = InterpolationMode.HighQualityBilinear; g.PixelOffsetMode = PixelOffsetMode.Half; g.CompositingMode = CompositingMode.SourceCopy; g.DrawImage(from, new Rectangle(0, 0, w, h), 0, 0, a.Width, a.Height, GraphicsUnit.Pixel); }
+            BitmapData d = small.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb); try { while (film.Written < count) film.Add((byte*)d.Scan0, d.Stride); } finally { small.UnlockBits(d); }
+          };
+          Native.timeBeginPeriod(1); began = clock.ElapsedMilliseconds; until = began + (long)(seconds * 1000); add(1); Send(D("evt", "going"));
+          for (;;) {
+            long next = began + film.Written * 1000 / RATE; while (!Cut && clock.ElapsedMilliseconds < Math.Min(next, until)) Thread.Sleep(2); if (Cut || clock.ElapsedMilliseconds >= until) break;
+            Take(look, a); add((clock.ElapsedMilliseconds - began) * RATE / 1000 + 1); // one that came late stands for those that were missed
+          }
+          ran = Math.Min(clock.ElapsedMilliseconds, until) - began; add(Math.Max(1, ran * RATE / 1000)); film.End();
+        }
+        byte[] name = Encoding.Unicode.GetBytes(file + "\0\0"), drop = new byte[20 + name.Length]; drop[0] = 20; drop[16] = 1; Buffer.BlockCopy(name, 0, drop, 20, name.Length); // a file, as Explorer copies it
+        return D("ok", true, "width", w, "height", h, "bytes", new FileInfo(file).Length, "seconds", Math.Round(ran / 1000.0, 2), "clip", clip && OnClipboard(Kinds(15u, drop, Native.ClipboardFormat("Preferred DropEffect"), new byte[] { 1, 0, 0, 0 })));
+      }
+    }
+    /// On the thread of the sign's windows.
+    public static void Begin(Dictionary<string, object> r, Overlay board, bool visible) {
+      if (Interlocked.Exchange(ref busy, 1) != 0) { Send(D("evt", "shot", "ok", false, "code", "busy", "error", "a film is still being taken")); return; }
+      Cut = false; if (!visible) Native.SetWindowDisplayAffinity(board.Handle, 0);
+      Thread t = new Thread(delegate () {
+        Dictionary<string, object> res; try { Dpi(); res = Make(r); } catch (HelperError e) { res = D("ok", false, "code", e.Code, "error", e.Message); } catch (Exception e) { res = D("ok", false, "code", "error", "error", e.GetType().Name + ": " + e.Message); }
+        try { if (!visible) board.Invoke((Action)delegate { Native.SetWindowDisplayAffinity(board.Handle, 0x11); }); } catch (Exception) { } busy = 0; res["evt"] = "shot"; Send(res);
+      });
+      t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start();
+    }
+  }
+
   // ---------------------------------------------------------------- --badge
   static readonly Color TEAL = Color.FromArgb(0x1A, 0xCC, 0xB8), DEEP = Color.FromArgb(0x08, 0x2E, 0x6B);
   /// A picture that floats above everything: clicks go through it, it never takes the focus, and no capture shows it.
   /// Windows 10 does not hide a window with soft edges from captures; there it is painted plainly, one color standing for "nothing here".
   class Overlay : Form {
     static readonly Color NOTHING = Color.FromArgb(9, 17, 35);
-    bool plain; public bool Hidden;
+    bool plain; public bool Hidden; public bool Bare { get { return plain; } }
     public Overlay() { FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; }
     protected override bool ShowWithoutActivation { get { return true; } }
     protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x80000 | 0x20 | 0x8 | 0x08000000 | 0x80; return c; } }
@@ -2162,6 +2899,46 @@ public static class Helper {
       return pic;
     }
   }
+  /// What SwoopDive draws on top of the screen (src/drawing.js makes the strokes): one picture as large as it needs, and where it lies. `bare`: nothing half-clear is possible there.
+  static Bitmap DrawingPicture(object[] shapes, bool bare, out int left, out int top) {
+    RectangleF all = RectangleF.Empty; left = top = 0; List<RectangleF> boxes = new List<RectangleF>(); Rectangle whole = SystemInformation.VirtualScreen;
+    using (Font font = new Font("Segoe UI Semibold", 15 * ui, GraphicsUnit.Pixel)) {
+      using (Bitmap tmp = new Bitmap(1, 1)) using (Graphics g = Smooth(tmp)) foreach (object o in shapes) {
+        Dictionary<string, object> s = o as Dictionary<string, object>; RectangleF b = RectangleF.Empty; object[] words = s == null ? null : Get(s, "t") as object[];
+        if (words != null) {
+          float w = 0; foreach (object l in words) w = Math.Max(w, g.MeasureString(Convert.ToString(l), font).Width); w += 18 * ui; float h = words.Length * 20 * ui + 12 * ui; bool mid = Str(s, "a") == "c";
+          Native.POINT p; p.X = (int)Num(Get(s, "x"), 0); p.Y = (int)Num(Get(s, "y"), 0); Rectangle m = MonitorRect(Native.MonitorFromPoint(p, 2)); float x = p.X - (mid ? w / 2 : 0), y = p.Y - (mid ? h / 2 : 0);
+          b = new RectangleF((float)Math.Round(Math.Max(m.Left + 4, Math.Min(x, m.Right - w - 4))), (float)Math.Round(Math.Max(m.Top + 4, Math.Min(y, m.Bottom - h - 4))), w, h);
+        } else if (s != null) {
+          float edge = (float)Num(Get(s, "w"), 4) / 2 + 4; foreach (object l in (Get(s, "l") as object[]) ?? new object[0]) foreach (object q in (l as object[]) ?? new object[0]) { object[] p = q as object[]; if (p == null || p.Length < 2) continue; RectangleF d = new RectangleF((float)Num(p[0], 0) - edge, (float)Num(p[1], 0) - edge, 2 * edge, 2 * edge); b = b.IsEmpty ? d : RectangleF.Union(b, d); }
+        }
+        boxes.Add(b); if (!b.IsEmpty) all = all.IsEmpty ? b : RectangleF.Union(all, b);
+      }
+      Rectangle r = Rectangle.Intersect(Rectangle.Ceiling(RectangleF.Inflate(all, 2, 2)), whole); if (all.IsEmpty || r.Width < 2 || r.Height < 2) return null; left = r.X; top = r.Y;
+      Bitmap pic = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppPArgb);
+      using (Graphics g = Smooth(pic)) { g.TranslateTransform(-r.X, -r.Y);
+        for (int i = 0; i < shapes.Length; i++) {
+          Dictionary<string, object> s = shapes[i] as Dictionary<string, object>; if (s == null || boxes[i].IsEmpty) continue; object[] c = Get(s, "c") as object[]; Color k = c != null && c.Length > 2 ? Color.FromArgb((int)Num(c[0], 255), (int)Num(c[1], 59), (int)Num(c[2], 48)) : Color.Red; object[] words = Get(s, "t") as object[];
+          if (words != null) {
+            RectangleF b = boxes[i]; float d = 16 * ui; using (GraphicsPath box = new GraphicsPath()) using (Brush back = new SolidBrush(Color.FromArgb(235, 8, 18, 36))) using (Pen edge = new Pen(k, 1.5f * ui)) using (StringFormat f = new StringFormat()) {
+              RectangleF q = RectangleF.Inflate(b, -1, -1); box.AddArc(q.X, q.Y, d, d, 180, 90); box.AddArc(q.Right - d, q.Y, d, d, 270, 90); box.AddArc(q.Right - d, q.Bottom - d, d, d, 0, 90); box.AddArc(q.X, q.Bottom - d, d, d, 90, 90); box.CloseFigure(); g.FillPath(back, box); g.DrawPath(edge, box);
+              bool mid = Str(s, "a") == "c"; f.Alignment = mid ? StringAlignment.Center : StringAlignment.Near; f.LineAlignment = StringAlignment.Center; f.FormatFlags = StringFormatFlags.NoWrap;
+              for (int n = 0; n < words.Length; n++) g.DrawString(Convert.ToString(words[n]), font, Brushes.White, new RectangleF(b.X + (mid ? 0 : 9 * ui), b.Y + 6 * ui + n * 20 * ui, b.Width - (mid ? 0 : 9 * ui), 20 * ui), f);
+            }
+            continue;
+          }
+          float w = (float)Num(Get(s, "w"), 4), full = (float)Num(Get(s, "f"), 0);
+          foreach (object l in (Get(s, "l") as object[]) ?? new object[0]) {
+            List<PointF> p = new List<PointF>(); foreach (object q in (l as object[]) ?? new object[0]) { object[] v = q as object[]; if (v != null && v.Length > 1) p.Add(new PointF((float)Num(v[0], 0), (float)Num(v[1], 0))); } if (p.Count < 2) continue; PointF[] a = p.ToArray();
+            if (full > 0 && !bare) using (Brush b = new SolidBrush(Color.FromArgb((int)(255 * full), k))) g.FillPolygon(b, a);
+            if (full > 0 && bare) using (Pen t = new Pen(k, 3 * ui)) g.DrawPolygon(t, a);
+            if (w > 0) using (Pen under = new Pen(Color.FromArgb(97, 0, 0, 0), w + 3 * ui)) using (Pen t = new Pen(k, w)) { under.StartCap = under.EndCap = t.StartCap = t.EndCap = LineCap.Round; under.LineJoin = t.LineJoin = LineJoin.Round; g.DrawLines(under, a); g.DrawLines(t, a); }
+          }
+        }
+      }
+      return pic;
+    }
+  }
   /// The arrow of deep water with a wave through it, its tip at (cx, cy).
   static void DrawArrow(Graphics g, float cx, float cy, bool shadow) {
     float[][] pts = { new float[] { 0, 0 }, new float[] { 0, 20.5f }, new float[] { 4.8f, 16 }, new float[] { 8, 23.8f }, new float[] { 11.6f, 22.3f }, new float[] { 8.4f, 14.8f }, new float[] { 14.8f, 14.8f } };
@@ -2193,7 +2970,7 @@ public static class Helper {
   static void Badge() {
     Native.SystemParametersInfo(0x57, 0, IntPtr.Zero, 0);
     using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) ui = Math.Max(1, g.DpiX / 96f);
-    Overlay sign = new Overlay(), wave = new Overlay();
+    Overlay board = new Overlay(), sign = new Overlay(), wave = new Overlay();
     bool calm = !SystemInformation.IsMenuAnimationEnabled && !SystemInformation.UIEffectsEnabled;
     string title = "", note = null; Rectangle at = Rectangle.Empty;
     Action<string, string> show = delegate (string t, string n) {
@@ -2249,7 +3026,7 @@ public static class Helper {
       }
       int pace = moving ? 15 : 60; if (tick.Interval != pace) tick.Interval = pace;
     };
-    tick.Tick += delegate { draw(); if (++beat % 5 == 0) { sign.OnTop(); wave.OnTop(); } };
+    tick.Tick += delegate { draw(); if (++beat % 5 == 0) { board.OnTop(); sign.OnTop(); wave.OnTop(); } };
     Action<double[], long> ripples = delegate (double[] at2, long when) { int r = next; next = (next + 1) % rings.Length; ringTo[r] = at2; ringAt[r] = when; told[r] = false; };
     Action<double, double, bool, double> go = delegate (double x, double y, bool click, double over) {
       long now = clock.ElapsedMilliseconds; bool same = placed && Math.Abs(to[0] - x) < 1 && Math.Abs(to[1] - y) < 1; strong = click;
@@ -2257,11 +3034,11 @@ public static class Helper {
       if (click) { clickAt = now; ripples(new double[] { x, y, 1 }, Math.Max(now, glideAt + glide)); } else clickAt = -1; // three numbers: a click, and it is reported
       if (!two) OurArrow(true); tick.Interval = 15; draw();
     };
-    Action rest = delegate { OurArrow(false); placed = false; resting = true; tick.Stop(); title = ""; note = null; clear(sign); clear(wave); drawn = null; for (int r = 0; r < rings.Length; r++) { ringAt[r] = -1; clear(rings[r]); } };
+    Action rest = delegate { OurArrow(false); placed = false; resting = true; tick.Stop(); title = ""; note = null; clear(board); clear(sign); clear(wave); drawn = null; for (int r = 0; r < rings.Length; r++) { ringAt[r] = -1; clear(rings[r]); } };
     Action wake = delegate { if (!resting) return; resting = false; tick.Interval = 15; tick.Start(); };
     bool visible = Environment.GetEnvironmentVariable("SWOOPDIVE_SHOW_IN_CAPTURE") == "1";
-    sign.Show(); wave.Show(); foreach (Overlay o in rings) o.Show(); show("SwoopDive is using this PC", ""); sign.KeepOut(visible); wave.KeepOut(visible); foreach (Overlay o in rings) o.KeepOut(visible);
-    title = ""; show("SwoopDive is using this PC", ""); clear(wave); foreach (Overlay o in rings) clear(o); draw(); tick.Start();
+    board.Show(); sign.Show(); wave.Show(); foreach (Overlay o in rings) o.Show(); clear(board); board.KeepOut(visible); show("SwoopDive is using this PC", ""); sign.KeepOut(visible); wave.KeepOut(visible); foreach (Overlay o in rings) o.KeepOut(visible);
+    title = ""; show("SwoopDive is using this PC", ""); clear(board); clear(wave); foreach (Overlay o in rings) clear(o); draw(); tick.Start();
     IntPtr hwnd = sign.Handle; Action close = delegate { OurArrow(false); };
     Thread reader = new Thread(delegate () {
       StreamReader i = Input(); string l; JavaScriptSerializer j = Json();
@@ -2269,8 +3046,11 @@ public static class Helper {
         while ((l = i.ReadLine()) != null) {
           Dictionary<string, object> o; try { o = j.DeserializeObject(l) as Dictionary<string, object>; } catch (Exception) { continue; } if (o == null) continue;
           sign.BeginInvoke((Action)delegate {
+            if (Yes(o, "cut")) { Shooting.Cut = true; return; } if (Get(o, "shoot") is Dictionary<string, object>) { Shooting.Begin((Dictionary<string, object>)Get(o, "shoot"), board, visible); return; }
             if (Yes(o, "hide")) { rest(); return; } if (!Yes(o, "dim") && !(Get(o, "cursor") is bool && !(bool)Get(o, "cursor"))) wake();
             if (Get(o, "text") is string) show(o.ContainsKey("title") ? Clip(Str(o, "title"), 40) : "SwoopDive is using this PC", Clip(Str(o, "text"), 60));
+            if (Get(o, "sign") is bool && !(bool)Get(o, "sign")) { title = ""; note = null; clear(sign); }
+            object[] pic = Get(o, "draw") as object[]; if (pic != null) { int px = 0, py = 0; Bitmap b = null; try { b = DrawingPicture(pic, board.Bare, out px, out py); } catch (Exception) { } if (b == null) clear(board); else using (b) { board.Paint(b, px, py, 255); board.OnTop(); wave.OnTop(); } }
             object[] c = Get(o, "click") as object[]; if (c != null && c.Length == 2) go(Num(c[0], 0), Num(c[1], 0), true, 0);
             c = Get(o, "move") as object[]; if (c != null && c.Length == 2) go(Num(c[0], 0), Num(c[1], 0), false, Math.Min(1000, Num(o, "ms", 0)));
             if (Yes(o, "pulse") && !calm) { Native.POINT p; Native.GetCursorPos(out p); ripples(placed ? new double[] { to[0], to[1] } : new double[] { p.X, p.Y }, clock.ElapsedMilliseconds); tick.Interval = 15; }
@@ -2284,7 +3064,7 @@ public static class Helper {
       Environment.Exit(0); // the parent closed it, or is gone
     });
     reader.IsBackground = true; reader.Start();
-    Send(D("evt", "ready", "pid", Process.GetCurrentProcess().Id, "hidden", sign.Hidden && wave.Hidden && Array.TrueForAll(rings, delegate (Overlay o) { return o.Hidden; })));
+    Send(D("evt", "ready", "pid", Process.GetCurrentProcess().Id, "ui", ui, "hidden", board.Hidden && sign.Hidden && wave.Hidden && Array.TrueForAll(rings, delegate (Overlay o) { return o.Hidden; })));
     try { Application.Run(); } finally { OurArrow(false); }
   }
 }

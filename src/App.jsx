@@ -271,7 +271,7 @@ export default function App() {
   const workbenchModeRef = useRef(workbenchMode);
   workbenchModeRef.current = workbenchMode;
   const [ideExternalOpenFile, setIdeExternalOpenFile] = useState(null);
-  const editorContextXmlRef = useRef('');
+  const editorContextRef = useRef(null);
   // Jump-to-message target set by the global search panel; cleared once scrolled.
   const [pendingScroll, setPendingScroll] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -785,12 +785,12 @@ export default function App() {
   useEffect(() => {
     if (!window.autobot?.dbGetConv || !activeId) return undefined;
     let alive = true;
-    const id = activeId;
-    window.autobot.dbGetConv(id).then((db) => {
-      if (!alive || !db) return;
+    const id = activeId; const listed = (convsRef.current || []).some((c) => c && c.id === id);
+    window.autobot.dbGetConv(id).then(async (db) => {
+      const add = db && !listed && !db.slim && Array.isArray(db.messages) && !((await window.autobot.dbListTrash?.()) || []).some((t) => t.id === id); if (!alive || !db) return;
       setConvs((cs) => {
         const i = cs.findIndex((c) => c && c.id === id);
-        if (i < 0) return cs;
+        if (i < 0) return add ? [db, ...cs] : cs; // opened by a link, and only the database has it
         const merged = mergeFullConv(cs[i], db);
         if (merged === cs[i]) return cs;
         const next = cs.slice(); next[i] = merged; return next;
@@ -858,7 +858,7 @@ export default function App() {
         // A chat imported from Claude Code keeps working in its session's folder.
         if (conv && conv.cwd && ((conv.importedFrom && conv.importedFrom.tool === 'claude-code') || conv.cwdFromTerminal)) { setSessionCwd(conv.cwd, targetId); return; } // a Claude Code import, or a chat made by Continue in chat, keeps its folder
         window.autobot.getDefaultCwd(targetId, conv?.title || '').then((dir) => {
-          setSessionCwd(dir, targetId);
+          if (!cwdByConvRef.current[targetId]) setSessionCwd(dir, targetId); // a folder chosen meanwhile stays
         }).catch(() => {});
       }
     });
@@ -1222,9 +1222,8 @@ export default function App() {
       const payloadMessages = buildPayloadMessages([...currentMessages, userMsg]);
       try { seedAgentTerminal(convId, currentMessages); noteAgentTerminal(convId, 'main', userMsg.content); } catch (_) {} // item 81: the chat agent's terminal shows the chat so far, then what it was asked
       const directives = buildDirectives(styleId, sessProv.reasoningLevel, { webSearch, project: activeProject, harnessProfile: settings.harnessProfile, customStyles, teammate: teammateForConv(convId) });
-      if (workbenchMode === 'ide' && editorContextXmlRef.current) {
-        directives.push(editorContextXmlRef.current);
-      }
+      const shown = workbenchMode === 'ide' && editorContextRef.current ? editorContextRef.current() : '';
+      if (shown) directives.push(shown);
       if (directives.length) payloadMessages.unshift({ role: 'system', content: directives.join('\n') });
 
       // Release send pre-flight lock before awaiting the long-running IPC turn so Stop + Send
@@ -2454,8 +2453,8 @@ export default function App() {
           onOpenEnvironments={() => openSettingsAt('environments')}
           onOpenRuntimes={() => openSettingsAt('runtimes')}
           onSwitchToAgent={() => setWorkbenchMode('agent')}
-          renderAgentDock={({ editorContextXml, onOpenFileDiff }) => {
-            editorContextXmlRef.current = editorContextXml || '';
+          editorContextRef={editorContextRef}
+          renderAgentDock={({ onOpenFileDiff }) => {
             return (
               <>
                 <ChatView
@@ -3474,7 +3473,7 @@ const SETTINGS_SECTIONS = [
   { id: 'rea', group: 'integrations', label: 'Reverse Engineering', icon: 'ShieldSearch', sub: 'Built-in REA (morluto/rea) MCP & CLI, 263 tools, doctor & runtime.', keys: 'rea reverse engineer binary ghidra hopper ida rizin asar apk firmware mcp decompile' },
   { id: 'security', group: 'system', label: 'Permissions & Privacy', icon: 'LockShield', sub: 'Tool consent rules, computer use, Chrome control, bridges, and compliance.', keys: 'permission security computer use chrome cdp bridge compliance trusted folders network connections local-only privacy auto-review auto review always allow everything approve' },
   { id: 'storage', group: 'system', label: 'Storage', icon: 'Database', sub: 'Disk space Akron uses: chats, CLI runtimes, browser data, caches. Clean up safely.', keys: 'storage disk space size cache caches logs clean cleanup free runtimes leftovers' },
-  { id: 'runtimes', group: 'system', label: 'Runtimes & Updates', icon: 'Refresh', sub: 'Built-in IDE dependencies, optional LSP installers, bundled CLIs & app auto-updater.', keys: 'runtimes updates auto-update github release lsp dependencies repair' },
+  { id: 'runtimes', group: 'system', label: 'Runtimes & Updates', icon: 'Refresh', sub: 'Built-in IDE dependencies, optional LSP installers, bundled CLIs & app auto-updater.', keys: 'runtimes updates auto-update github release lsp dependencies repair offline git python node fetched tools' },
   { id: 'about', group: 'system', label: 'About & License', icon: 'Info', sub: 'Akron Code details, AkronLogic brand identity, runtime diagnostics, license & trademarks.', keys: 'about akronlogic logo version license trademarks copyright legal brand seal info' },
   { id: 'feedback', group: 'system', label: 'Give Feedback', icon: 'Bug', sub: 'Report bugs or share ideas with automatic secret & PII scrubbing.', keys: 'feedback bug report diagnostics scrub bundle crash reports' },
 ];

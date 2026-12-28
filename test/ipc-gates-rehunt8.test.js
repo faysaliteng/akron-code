@@ -22,13 +22,14 @@ const proj = path.join(tmp, 'proj');
 fs.mkdirSync(proj, { recursive: true });
 const handlers = new Map();
 const asked = [];
+const told = []; // what the open window hears
 let answer = false;
 ic.setDialog((o) => { asked.push(o); return answer; });
 
 registerFeaturesIpc({
   app: { getVersion: () => '1.0.0', getPath: () => tmp },
   ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), on() {} },
-  shell: {}, dialog: {}, BrowserWindow: function () {}, session: {},
+  shell: {}, dialog: {}, BrowserWindow: Object.assign(function () {}, { getAllWindows: () => [{ isDestroyed: () => false, webContents: { id: 1, isDestroyed: () => false, send: (...a) => told.push(a) } }] }), session: {},
   store, workspace: { scratch: () => proj }, mcp: { listTools: () => [], servers: new Map() }, mcpStatus: () => [],
   autoConnectMcp: async () => {}, shells: {}, git: {}, pluginsDir: tmp, scheduler: {}, sandbox,
   secretstore: { get: () => '', set: () => {} }, search: {}, sessionDb: {}, environments: { getState: () => ({}) }, depManager: {},
@@ -326,8 +327,10 @@ test('netPolicySet: local-only off and a connection switched on ask; turning off
   reset();
   await call('autobot:netPolicySet', { id: conn.id, on: false });
   assert.equal(asked.length, 0);
-  await call('autobot:netPolicySet', { localOnly: true });
+  told.length = 0; await call('autobot:netPolicySet', { localOnly: true });
   assert.equal(asked.length, 0);
+  // The window that asked keeps a copy of all switches and sends it whole with its next change: with an old one Local-only went off again.
+  assert.ok(told.some(([c, m]) => c === 'autobot:event' && m.type === 'features' && m.features.localOnly === true), JSON.stringify(told).slice(0, 200));
   assert.equal(store.getFeatures().localOnly, true);
   // the home is shared with tests running at the same time: leave the network switches as they were found
   store.setFeatures({ localOnly: false, ['net_' + conn.id]: conn.def === true });

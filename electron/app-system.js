@@ -67,7 +67,8 @@ function linuxAutostartPath({ env = process.env, homeDir = require('os').homedir
   return path.join(cfg, 'autostart', AUTOSTART_FILE);
 }
 
-function linuxAutostartEntry({ env = process.env, execPath = process.execPath, argv = process.argv, defaultApp = !!process.defaultApp } = {}) {
+// AKRON_EXEC_PATH: in the Rust version this process is the back end, and the app is another program (src-tauri/src/bridge.rs).
+function linuxAutostartEntry({ env = process.env, execPath = env.AKRON_EXEC_PATH || process.execPath, argv = process.argv, defaultApp = !!process.defaultApp } = {}) {
   const path = require('path');
   const cmd = env.APPIMAGE ? [env.APPIMAGE] : (defaultApp && argv && argv[1] ? [execPath, path.resolve(argv[1])] : [execPath]);
   return [
@@ -83,6 +84,9 @@ function linuxAutostartEntry({ env = process.env, execPath = process.execPath, a
   ].join('\n');
 }
 
+/** A test build of the Rust version: login and links belong to the Akron Code that is installed on the same computer. */
+const testBuild = () => process.akronTauri === true && process.akronRelease !== true;
+
 function setLaunchAtLogin(enabled, { platform = process.platform, app = null, fsImpl = require('fs'), env = process.env, homeDir, execPath, argv, defaultApp, windowsStore = Boolean(process.windowsStore) } = {}) {
   const on = !!enabled;
   // A Microsoft Store (MSIX) copy cannot start itself through the Run key setLoginItemSettings writes (the
@@ -94,12 +98,13 @@ function setLaunchAtLogin(enabled, { platform = process.platform, app = null, fs
     a.setLoginItemSettings({ openAtLogin: on, openAsHidden: false });
     return { ok: true, enabled: on };
   }
+  if (testBuild()) return { ok: !on, enabled: false, reason: 'test build' };
   const file = linuxAutostartPath({ env, homeDir: homeDir || require('os').homedir() });
   if (!on) {
     try { fsImpl.unlinkSync(file); } catch (e) { if (!e || e.code !== 'ENOENT') throw e; }
     return { ok: true, enabled: false, file };
   }
-  const content = linuxAutostartEntry({ env, execPath: execPath || process.execPath, argv: argv || process.argv, defaultApp: defaultApp != null ? defaultApp : !!process.defaultApp });
+  const content = linuxAutostartEntry({ env, execPath: execPath || env.AKRON_EXEC_PATH || process.execPath, argv: argv || process.argv, defaultApp: defaultApp != null ? defaultApp : !!process.defaultApp });
   fsImpl.mkdirSync(require('path').dirname(file), { recursive: true });
   fsImpl.writeFileSync(file, content, { mode: 0o644 });
   return { ok: true, enabled: true, file };
@@ -167,6 +172,7 @@ function appImageProtocolEntry(appImage, protocols = ['akron', 'helio']) {
 
 function registerAppImageProtocol({ platform = process.platform, env = process.env, homeDir, fsImpl = require('fs'), execFileImpl = require('child_process').execFile, protocols = ['akron', 'helio'] } = {}) {
   if (platform !== 'linux' || !env || !env.APPIMAGE) return { ok: false, reason: 'not-appimage' };
+  if (testBuild()) return { ok: false, reason: 'test build' };
   try {
     const path = require('path');
     const dir = linuxApplicationsDir({ env, homeDir: homeDir || require('os').homedir() });

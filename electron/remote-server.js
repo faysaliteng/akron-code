@@ -152,6 +152,7 @@ async function runIsolatedWebhookReview({ payload, event, rootDir, githubToken, 
   let diffSummary = '';
   try {
     if (hasGit) {
+      await require('./parts').needAll(['git']);
       tmpWt = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-webhook-wt-'));
       fs.rmSync(tmpWt, { recursive: true, force: true });
       let ref = 'HEAD';
@@ -324,7 +325,7 @@ function createRemoteServer({
         // Hunt 57: the same sandbox read/write rules and data-folder boundary as /v1/env/search, for every path.
         const fsGuard = envFsGuard(b, op, rootDir);
         if (fsGuard.blocked) return sendJson(res, 403, { ok: false, error: fsGuard.error });
-        if (op === 'readTree') return sendJson(res, 200, fsWatcher.readTree(b.cwd || rootDir, b));
+        if (op === 'readTree') return sendJson(res, 200, await fsWatcher.readTreeAsync(b.cwd || rootDir, b));
         if (op === 'readFile') return sendJson(res, 200, fsWatcher.readFile(b.path, b));
         if (op === 'writeFile') return sendJson(res, 200, fsWatcher.writeFile(b.path, b.content, { expectedMtimeMs: b.expectedMtimeMs, expectedSize: b.expectedSize, expectedHash: b.expectedHash, encoding: b.encoding, force: b.force === true }));
         if (op === 'createEntry') return sendJson(res, 200, fsWatcher.createEntry(b.path, b.kind));

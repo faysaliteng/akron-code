@@ -109,16 +109,50 @@ function byteOffsetToCharIndex(text, byteOffset) {
   return i;
 }
 
+/** The same search with ripgrep's parts in this process (electron/native/files.js). null: not there. opts.onMatches(list)
+ *  gets the matches as they come, opts.signal ends the search at once (what was found so far is the answer). */
+async function searchWithRust(opts) {
+  const { cwd, query, maxResults = 500 } = opts;
+  const matches = [];
+  let truncated = false;
+  const r = await require('../native/files').search({
+    mode: 'hits', cwd, target: cwd, pattern: String(query), fixed: !opts.isRegex, ignoreCase: !opts.caseSensitive, word: !!opts.wholeWord,
+    globs: rgGlobs(opts), maxCount: 50, maxFilesize: 1024 * 1024, maxHits: maxResults, maxText: 300,
+  }, {
+    signal: opts.signal,
+    onHits(list) {
+      let not = 0;
+      const from = matches.length;
+      for (const [relPath, line, column, text] of list) {
+        const file = path.resolve(cwd, relPath);
+        if (truncated || !fileAllowed(opts, file)) { not++; continue; }
+        matches.push({ file, relPath, line, column, text: text.slice(0, 300) });
+        truncated = matches.length >= maxResults;
+      }
+      if (typeof opts.onMatches === 'function' && matches.length > from) opts.onMatches(matches.slice(from));
+      return truncated ? false : not;
+    },
+  });
+  if (!r || r.big) return null;
+  const errors = r.error ? [r.error] : r.errors || [];
+  if (errors.length && !matches.length) throw new Error(errors.join('\n')); // as ripgrep: an error counts only when nothing was found
+  matches.sort((a, b) => (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0)); // ripgrep's order changes from run to run
+  return { ok: true, engine: 'rg', matches, truncated };
+}
+
+function rgGlobs(opts) {
+  const exclude = excludeList(opts).map((g) => '!' + g.replace(/^!/, ''));
+  return [...(opts.includeGlob ? [String(opts.includeGlob)] : []), ...exclude, '!.git', '!node_modules', '!dist', '!release'];
+}
+
 function searchWithRipgrep(rgBin, opts) {
-  const { cwd, query, isRegex, caseSensitive, includeGlob, excludeGlob, maxResults = 500 } = opts;
+  const { cwd, query, isRegex, caseSensitive, maxResults = 500 } = opts;
   return new Promise((resolve, reject) => {
     const args = ['--json', '--line-number', '--column', '--no-heading', '--max-count', '50', '--max-filesize', '1M'];
     if (!caseSensitive) args.push('-i');
     if (!isRegex) args.push('-F');
     if (opts.wholeWord) args.push('-w');
-    if (includeGlob) args.push('--glob', String(includeGlob));
-    for (const g of excludeList({ excludeGlob, excludeGlobs: opts.excludeGlobs })) args.push('--glob', '!' + g.replace(/^!/, ''));
-    args.push('--glob', '!.git', '--glob', '!node_modules', '--glob', '!dist', '--glob', '!release');
+    for (const g of rgGlobs(opts)) args.push('--glob', g);
     args.push('--', String(query), '.');
 
     const child = spawn(rgBin, args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -142,7 +176,8 @@ function searchWithRipgrep(rgBin, opts) {
         try { obj = JSON.parse(line); } catch (_) { continue; }
         if (obj.type === 'match' && obj.data) {
           const d = obj.data;
-          const rel = String((d.path && d.path.text) || '').replace(/^\.[\\/]/, '').replace(/\\/g, '/');
+          let rel = String((d.path && d.path.text) || '').replace(/^\.[\\/]/, '');
+          if (process.platform === 'win32') rel = rel.replace(/\\/g, '/'); // elsewhere a backslash is part of the name
           if (!fileAllowed(opts, path.resolve(cwd, rel))) continue;
           const ln = Number(d.line_number) || 1;
           const sub = Array.isArray(d.submatches) && d.submatches[0];
@@ -254,10 +289,12 @@ async function searchWorkspace(opts = {}) {
   const query = String(opts.query || '');
   if (!query) return { ok: true, engine: 'none', matches: [], truncated: false };
   if (!fs.existsSync(cwd)) return { ok: false, error: 'Workspace not found', matches: [] };
-  const rg = opts.forceJs ? null : resolveRipgrep();
-  if (rg) {
+  if (!opts.forceJs) {
     try {
-      return filterAllowed(await searchWithRipgrep(rg, { ...opts, cwd, query }), opts);
+      const res = await searchWithRust({ ...opts, cwd, query });
+      if (res) return res;
+      const rg = resolveRipgrep();
+      if (rg) return filterAllowed(await searchWithRipgrep(rg, { ...opts, cwd, query }), opts);
     } catch (_) {
       // Fall through cleanly to JS matcher
     }

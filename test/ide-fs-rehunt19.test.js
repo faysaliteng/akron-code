@@ -1,6 +1,7 @@
 'use strict';
 require('./helpers/seal-home');
 require('./helpers/private-home');
+process.env.AKRON_NATIVE_OFF = 'files'; // these tests replace fs.watch; the same promises of the Rust watcher are in native-files.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');

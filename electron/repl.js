@@ -411,6 +411,7 @@ async function evalJS({ code, timeout = 30000, cwd, sessionId, reset = false }) 
   const rawSrc = String(code == null ? '' : code);
   if (!rawSrc.trim()) return { ok: true, output: '' };
   const ms = clampTimeout(timeout);
+  await require('./parts').needAll(require('./parts').forScripts());
   const session = getSession(sessionId, cwd, reset);
 
   if (session.kind === 'child') {

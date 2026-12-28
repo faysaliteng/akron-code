@@ -134,6 +134,15 @@ function argEnv(args, baseEnv = process.env) {
 }
 
 function makeExecutor(spec) {
+  const run = executorOf(spec);
+  return async (args = {}, execCtx = {}) => {
+    const parts = require('./parts');
+    await parts.needAll(spec.runtime === 'bash' ? parts.idsIn(spec.script) : spec.runtime === 'python3' ? ['python'] : parts.forScripts(), { signal: execCtx && execCtx.signal });
+    return run(args, execCtx);
+  };
+}
+
+function executorOf(spec) {
   return (args = {}, execCtx = {}) => new Promise((resolve) => {
     const cwd = (args && args.cwd) || (execCtx && execCtx.cwd) || process.cwd();
     const abortSignal = execCtx && execCtx.signal;

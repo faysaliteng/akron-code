@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The Node.js that comes with the app (Contents/Resources/runtimes/node/bin/node). -->
+<plist version="1.0">
+<dict>
+  <!-- V8 writes machine code while it runs. Without this Node ends at its start. -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <!-- It runs the user's own projects, and their packages bring native modules (.node) that others or nobody signed. -->
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+</dict>
+</plist>
