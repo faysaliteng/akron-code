@@ -121,6 +121,7 @@ jobs:
       matrix:
         # Linux: the oldest Ubuntu there is; a program built there also starts on newer systems, never the other way round.
         # A branch whose name begins with rust-lin, rust-mac or rust-win runs that system alone, without the long measurement.
+        # With [only scenes] in the commit's message a round builds the test app and does the long measurement alone.
         include: ${{ fromJSON(startsWith(github.ref_name, 'rust-lin') && '[{"system":"linux","os":"ubuntu-22.04"}]' || startsWith(github.ref_name, 'rust-mac') && '[{"system":"macos","os":"macos-latest"}]' || startsWith(github.ref_name, 'rust-win') && '[{"system":"windows","os":"windows-2025"}]' || '[{"system":"windows","os":"windows-2025"},{"system":"linux","os":"ubuntu-22.04"},{"system":"macos","os":"macos-latest"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
@@ -192,12 +193,12 @@ jobs:
         run: node scripts/tauri/native.js
       - name: Native library, Rust tests
         id: native_tests
-        if: ${{ !cancelled() && steps.rust.outcome == 'success' && steps.npm.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' && steps.npm.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
         timeout-minutes: 25
         run: node scripts/tauri/native.js --test
       - name: Node tests of the Rust version (test/tauri-*.test.js)
         id: node_tests
-        if: ${{ !cancelled() && steps.npm.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.npm.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
         timeout-minutes: 10
         env:
           AKRON_NATIVE: ${{ steps.native.outcome == 'success' && '1' || '' }}
@@ -240,7 +241,7 @@ jobs:
           fi
       - name: Shell, Rust tests
         id: shell_tests
-        if: ${{ !cancelled() && steps.test_files.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.test_files.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
         timeout-minutes: 30
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
       - name: Where the test build lies
@@ -258,12 +259,12 @@ jobs:
           echo "AKRON_RAN=$(node -p "require('path').resolve('test-output/ran.txt')")" >> "$GITHUB_ENV"
       - name: The clipboard, dialogs with real keys, full screen, colors, requests (calls-proof.js)
         id: calls_proof
-        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
         timeout-minutes: 12
         run: sh scripts/tauri/on-screen.sh node scripts/tauri/calls-proof.js "$BIN" --show --keep test-output/calls-proof 2>&1 | tee test-output/calls-proof.txt
       - name: The main things on the running test build (smoke.js)
         id: smoke
-        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
         timeout-minutes: 12
         run: |
           mkdir -p test-output/smoke
@@ -271,7 +272,7 @@ jobs:
           sh scripts/tauri/on-screen.sh node scripts/tauri/smoke.js "$BIN" $show --shots test-output/smoke --json test-output/smoke.json 2>&1 | tee test-output/smoke.txt
       - name: The first steps of a person on it (first-steps.js), set up, open a project, take over old data, chat and search
         id: first_steps
-        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
         timeout-minutes: 20
         run: |
           mkdir -p test-output/first-steps
@@ -282,7 +283,7 @@ jobs:
           ! grep -qE '^(FAIL|Error)|Error:' test-output/first-steps.txt && [ "$(grep -cE '^[0-9]+ of [0-9]+$' test-output/first-steps.txt)" = 4 ]
       - name: Somebody with a lot of data, how long the waits are (scripts/perf/scenes.js)
         id: scenes
-        if: ${{ !cancelled() && steps.where.outcome == 'success' && !startsWith(github.ref_name, 'rust-lin') && !startsWith(github.ref_name, 'rust-win') && !startsWith(github.ref_name, 'rust-mac') }}
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && (contains(github.event.head_commit.message, '[only scenes]') || (!startsWith(github.ref_name, 'rust-lin') && !startsWith(github.ref_name, 'rust-win') && !startsWith(github.ref_name, 'rust-mac'))) }}
         timeout-minutes: 30
         run: |
           unset AKRON_RAN # nothing beside the app while it is measured
@@ -291,54 +292,54 @@ jobs:
       # All of it visible: nobody sits here. On a person's computer the same scripts run unseen and leave these parts out.
       - name: Windows and the sign of Computer Use (window-proof.js)
         id: windows_proof
-        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
         timeout-minutes: 10
         run: sh scripts/tauri/on-screen.sh node scripts/tauri/window-proof.js "$BIN" --show 2>&1 | tee test-output/window-proof.txt
       - name: Menus, dialogs, file windows, pictures, PDF, made pages (page-proof.js)
         id: page_proof
-        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
         timeout-minutes: 15
         run: sh scripts/tauri/on-screen.sh node scripts/tauri/page-proof.js "$BIN" --show --keep test-output/page-proof 2>&1 | tee test-output/page-proof.txt
       - name: Browser pane and live preview (guest-check.js)
         id: guest_check
-        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
         timeout-minutes: 15
         run: sh scripts/tauri/on-screen.sh node scripts/tauri/guest-check.js "$BIN" --show --shots test-output/guest 2>&1 | tee test-output/guest-check.txt
       - name: Windows of Chrome extensions with their background (extension-proof.js)
         id: extension_proof
-        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
         timeout-minutes: 15
         run: sh scripts/tauri/on-screen.sh node scripts/tauri/extension-proof.js "$BIN" --show 2>&1 | tee test-output/extension-proof.txt
       - name: A walk through every feature of the parity list (tour.js)
         id: tour
-        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
         timeout-minutes: 30
         run: sh scripts/tauri/on-screen.sh node scripts/tauri/tour.js "$BIN" --show 2>&1 | tee test-output/tour.txt
       - name: Every function that no other step calls, one by one (tour-atoms.js)
         id: atoms
-        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
         timeout-minutes: 20
         run: sh scripts/tauri/on-screen.sh node scripts/tauri/tour.js "$BIN" --show --atoms 2>&1 | tee test-output/tour-atoms.txt
       - name: Every setting changed, the app started again, and put back (tour-settings.js)
         id: every_setting
-        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
         timeout-minutes: 30
         run: sh scripts/tauri/on-screen.sh node scripts/tauri/tour-settings.js "$BIN" --show 2>&1 | tee test-output/tour-settings.txt
       - name: Notification with its click, akron:// link, start at login (system-proof.js, macOS and Windows)
         id: system_proof
-        if: ${{ !cancelled() && runner.os != 'Linux' && steps.where.outcome == 'success' }}
+        if: ${{ !cancelled() && runner.os != 'Linux' && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
         timeout-minutes: 10
         run: node scripts/tauri/system-proof.js "$BIN" --show --keep test-output/system-proof 2>&1 | tee test-output/system-proof.txt
       - name: Setup of the test build (Windows; quickly packed, only for the next step)
         id: test_setup
-        if: ${{ !cancelled() && runner.os == 'Windows' && steps.where.outcome == 'success' }}
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
         timeout-minutes: 15
         run: |
           $TAURI bundle --ci --config src-tauri/ci.conf.json --config '{"bundle":{"windows":{"nsis":{"compression":"none"}}}}' --features drive --bundles nsis
           mkdir -p "$RUNNER_TEMP/test-setup" && mv "$OUT"/bundle/nsis/*-setup.exe "$RUNNER_TEMP/test-setup/setup.exe"
       - name: The app starts itself anew, and puts a new version in its own place (self-update.js)
         id: self_update
-        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
         timeout-minutes: 15
         run: sh scripts/tauri/on-screen.sh node scripts/tauri/self-update.js "$BIN" --show --setup "$RUNNER_TEMP/test-setup/setup.exe" 2>&1 | tee test-output/self-update.txt
       - name: The app's own words in that run
@@ -348,7 +349,7 @@ jobs:
       # The app as a person gets it
       - name: App, its files
         id: files
-        if: ${{ !cancelled() && steps.test_build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.test_build.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
         timeout-minutes: 10
         run: |
           # A program that a stopped test left running still holds its own file, and it could not be built anew.
@@ -464,7 +465,7 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
       - name: What was seen in the running app, for docs/RUST-PARITY.md
-        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
         run: |
           case "$RUNNER_OS" in macOS) system=darwin ;; Windows) system=win32 ;; *) system=linux ;; esac
           node scripts/tauri/seen.js --system $system --commit "$GITHUB_SHA" --where GitHub test-output
