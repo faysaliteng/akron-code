@@ -48,7 +48,12 @@ async function main(bin) {
         await sleep(1200); picture('notification');
         // A banner goes by itself after a few seconds, and GitHub's Mac shows others at the same time (Tips, a program in the background): those are closed, and ours is shown anew until it is caught.
         for (const other of ['Tips', 'App Background Activity']) hands.banner(other, ['Close', 'Schließen']);
-        await until(async () => { last = hands.banner(title, ['AXPress', 'press']); if (!last.did) { await app.node('globalThis.__n.show(); return true;'); await sleep(900); } return last.did; }, 45000, () => `the banner is not to be found: ${JSON.stringify(last)}`);
+        // A click of the real mouse; a banner that was just fading away takes none, so the next one is tried. Every third time it is pressed as VoiceOver does it.
+        let turns = 0; const how = []; await until(async () => {
+          const mouse = turns % 3 < 2; turns += 1; last = hands.banner(title, ['AXPress', 'press'], mouse); if (last.did && mouse) hands.click(last.at.x, last.at.y); how.push(last.did ? (mouse ? `mouse ${JSON.stringify(last.at)}` : 'pressed') : 'not there');
+          for (let i = 0; last.did && i < 6; i += 1) { if ((await heard()).some(([e]) => e === 'click')) { allowed = `${allowed}${allowed ? ', ' : ''}${how.pop()}`; return true; } await sleep(500); }
+          if (turns === 2) picture('notification-again'); await app.node('globalThis.__n.show(); return true;'); await sleep(1100); return false;
+        }, 60000, () => `the click did not come (${how.join(', ')}): ${JSON.stringify(last)}`);
       } else {
         await until(async () => { const h = await heard(); if (h.some(([e]) => e === 'failed')) throw new Error(`the app heard ${JSON.stringify(h)}`); return h.length; }, 15000, 'Windows does not say that it was shown');
         const look = () => hands.find(title) || hands.atEdge(title); let at = await until(look, 12000, 'no').catch(() => null);

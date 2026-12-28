@@ -12,7 +12,7 @@ The Rust version replaces the old one on a system when none of its features is o
 
 | System | Commit | Where | Proofs |
 |---|---|---|---|
-| macOS | 26ae2ba | a Mac with an Apple chip, unseen | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, page-proof, smoke, tour-atoms, tour-settings, tour, window-proof |
+| macOS | 7075d14 | GitHub, macOS 26 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
 | Windows | 7075d14 | GitHub, Windows Server 2025 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
 | Linux | 836cbcf | GitHub, Ubuntu 24.04 | over-old |
 | Linux | 7075d14 | GitHub, Ubuntu 24.04 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, smoke, tour-atoms, tour-settings, tour, window-proof |
@@ -21,9 +21,9 @@ The Rust version replaces the old one on a system when none of its features is o
 
 |  | lines | macOS: works / open / worse / missing | Windows: works / open / worse / missing | Linux: works / open / worse / missing |
 |---|---|---|---|---|
-| Features | 50 | 43 / 7 / 0 / 0 | 48 / 2 / 0 / 0 | 50 / 0 / 0 / 0 |
-| Channels | 715 | 555 / 160 / 0 / 0 | 584 / 131 / 0 / 0 | 584 / 131 / 0 / 0 |
-| Electron calls and events in use | 199 | 147 / 52 / 0 / 0 | 146 / 53 / 0 / 0 | 140 / 58 / 1 / 0 |
+| Features | 50 | 47 / 3 / 0 / 0 | 48 / 2 / 0 / 0 | 50 / 0 / 0 / 0 |
+| Channels | 715 | 584 / 131 / 0 / 0 | 584 / 131 / 0 / 0 | 584 / 131 / 0 / 0 |
+| Electron calls and events in use | 199 | 151 / 48 / 0 / 0 | 146 / 53 / 0 / 0 | 140 / 58 / 1 / 0 |
 
 | From the code alone | lines | macOS: works / worse / missing | Windows: works / worse / missing | Linux: works / worse / missing |
 |---|---|---|---|---|
@@ -37,11 +37,11 @@ The Rust version replaces the old one on a system when none of its features is o
 
 | Feature | macOS | Windows | Linux | from the code | channels seen | proof | still to be seen |
 |---|---|---|---|---|---|---|---|
-| Chat with every AI (API keys, sign-ins, own servers, free router) | works | works | works | works | 31 / 35 / 35 of 48 | the walk through the app (tour.js): 7; a message and its answer (smoke.js): 1 | - |
-| Command line agents (Claude Code, Codex, Gemini, Copilot, Kimi, Cursor, OpenCode …) | works | works | works | works | 9 / 10 / 10 of 19 | the walk through the app (tour.js): 3 | - |
+| Chat with every AI (API keys, sign-ins, own servers, free router) | works | works | works | works | 35 / 35 / 35 of 48 | the walk through the app (tour.js): 7; a message and its answer (smoke.js): 1 | - |
+| Command line agents (Claude Code, Codex, Gemini, Copilot, Kimi, Cursor, OpenCode …) | works | works | works | works | 10 / 10 / 10 of 19 | the walk through the app (tour.js): 3 | - |
 | Sub-agents, swarm, teammates | works | works | works | works | 18 / 18 / 18 of 20 | the walk through the app (tour.js): 4 | - |
-| SwoopDive with its button, bar and pointer | open | works | works | works | 10 / 10 / 10 of 12 | macOS: the walk through the app (tour.js): 1; macOS: its windows, its sign, Stop (window-proof.js): 8; Windows, Linux: the walk through the app (tour.js): 2; Windows, Linux: it sees a real screen (tour.js --show): 1; Windows: its windows, its sign, Stop (window-proof.js): 7; Linux: its windows, its sign, Stop (window-proof.js): 3 | macOS: it sees a real screen (tour.js --show) |
-| Voice: typing, reading aloud, talking | open | works | works | works | 3 / 3 / 3 of 3 | macOS: the walk through the app (tour.js): 1; the microphone, also while the window is hidden (page-proof.js): 1; Windows, Linux: the walk through the app (tour.js): 2; Windows, Linux: a spoken sentence becomes text (tour.js --show): 1 | macOS: a spoken sentence becomes text (tour.js --show) |
+| SwoopDive with its button, bar and pointer | open | works | works | works | 10 / 10 / 10 of 12 | the walk through the app (tour.js): 2; it sees a real screen (tour.js --show): 1; Windows: its windows, its sign, Stop (window-proof.js): 7; Linux: its windows, its sign, Stop (window-proof.js): 3 | macOS: its windows, its sign, Stop (window-proof.js): 1 of 8 failed |
+| Voice: typing, reading aloud, talking | works | works | works | works | 3 / 3 / 3 of 3 | the walk through the app (tour.js): 2; a spoken sentence becomes text (tour.js --show): 1; the microphone, also while the window is hidden (page-proof.js): 1 | - |
 | Browser pane with the agent's own tools | works | works | works | works | 30 / 30 / 30 of 30 | pages, tabs, the agent's hands, what a page may not (guest-check.js): 18; pictures of a page (page-proof.js): 2 | - |
 | Live preview of the user's own app | works | works | works | works | 1 / 1 / 1 of 1 | a dev server in its frame, what goes wrong there, an element picked (guest-check.js): 4 | - |
 | Browser extension in the user's Chrome | works | works | works | works | 2 / 2 / 2 of 4 | the walk through the app (tour.js): 2 | - |
@@ -49,10 +49,10 @@ The Rust version replaces the old one on a system when none of its features is o
 | Terminals | works | works | works | works | 11 / 11 / 11 of 14 | the walk through the app (tour.js): 4; a command typed into the terminal (smoke.js): 1 | - |
 | Editor, files, search, language servers | works | works | works | works | 32 / 32 / 32 of 35 | the walk through the app (tour.js): 7; open a project, change a file, save it (first-steps.js): 9 | - |
 | Debugger and notebooks | works | works | works | works | 7 / 7 / 7 of 11 | the walk through the app (tour.js): 3 | - |
-| Git, pull requests, git accounts | works | works | works | works | 24 / 36 / 36 of 41 | the walk through the app (tour.js): 6 | - |
+| Git, pull requests, git accounts | works | works | works | works | 36 / 36 / 36 of 41 | the walk through the app (tour.js): 6 | - |
 | Worktrees | works | works | works | works | 10 / 10 / 10 of 10 | the walk through the app (tour.js): 1 | - |
 | SSH, remote computers, containers, virtual machines | works | works | works | works | 14 / 14 / 14 of 24 | the walk through the app (tour.js): 3 | - |
-| Cloud tasks and sync | works | works | works | works | 12 / 24 / 24 of 30 | the walk through the app (tour.js): 1 | - |
+| Cloud tasks and sync | works | works | works | works | 24 / 24 / 24 of 30 | the walk through the app (tour.js): 1 | - |
 | MCP servers and connectors | works | works | works | works | 11 / 11 / 11 of 15 | the walk through the app (tour.js): 1 | - |
 | Skills, plugins, agents, hooks | works | works | works | works | 29 / 29 / 29 of 34 | the walk through the app (tour.js): 3 | - |
 | Memory, notebooks, documents, notepads | works | works | works | works | 29 / 29 / 29 of 32 | the walk through the app (tour.js): 6 | - |
@@ -71,10 +71,10 @@ The Rust version replaces the old one on a system when none of its features is o
 | Several windows, split view | works | works | works | works | 5 / 5 / 5 of 5 | the walk through the app (tour.js): 2 | - |
 | Clipboard with pictures | works | works | works | works | 0 / 0 / 0 of 4 | the walk through the app (tour.js): 1 | - |
 | Files dropped on the window | works | open | works | works | - | macOS: a file pulled from another window onto the app, with its place on the disk: 1; Linux: a file pulled from another window onto the app, with its place on the disk: 2 | Windows: a file pulled from another window onto the app, with its place on the disk: 2 of 2 failed |
-| Notifications, with a click that opens the chat | open | works | works | works | 3 / 3 / 3 of 3 | the walk through the app (tour.js): 1; Windows: a real one, clicked with the mouse (system-proof.js): 1 | macOS: a real one, clicked with the mouse (system-proof.js) |
+| Notifications, with a click that opens the chat | open | works | works | works | 3 / 3 / 3 of 3 | the walk through the app (tour.js): 1; Windows: a real one, clicked with the mouse (system-proof.js): 1 | macOS: a real one, clicked with the mouse (system-proof.js): 1 of 1 failed |
 | Tray, menus, dock | works | works | works | works | 1 / 1 / 1 of 1 | the walk through the app (tour.js): 1 | - |
-| Links akron:// and helio:// | open | works | works | works | - | the walk through the app (tour.js): 1; Windows: entered in the system, opened by another program (system-proof.js): 1 | macOS: entered in the system, opened by another program (system-proof.js) |
-| Start at login, keep awake | open | works | works | works | 1 / 1 / 1 of 1 | the walk through the app (tour.js): 1; Windows: entered in the system and taken out (system-proof.js): 1 | macOS: entered in the system and taken out (system-proof.js) |
+| Links akron:// and helio:// | works | works | works | works | - | the walk through the app (tour.js): 1; macOS, Windows: entered in the system, opened by another program (system-proof.js): 1 | - |
+| Start at login, keep awake | works | works | works | works | 1 / 1 / 1 of 1 | the walk through the app (tour.js): 1; macOS, Windows: entered in the system and taken out (system-proof.js): 1 | - |
 | Updates of the app | open | open | works | works | 1 / 1 / 1 of 10 | the walk through the app (tour.js): 1; Linux: the version people have today becomes this one, with all that it kept (over-old.js): 2 | macOS, Windows: the version people have today becomes this one, with all that it kept (over-old.js) |
 | Languages of the window | works | works | works | works | - | the walk through the app (tour.js): 1 | - |
 | Right-click menus | works | works | works | works | - | macOS, Windows: links, words, pictures, fields, spelling (page-proof.js): 11; Linux: links, words, pictures, fields, spelling (page-proof.js): 12 | - |
@@ -85,7 +85,7 @@ The Rust version replaces the old one on a system when none of its features is o
 | Settings, chats and projects of an Electron user are taken over | works | works | works | works | - | all that a made-up user had (first-steps.js): 6 | - |
 | Sign-ins of the browser pane are taken over | works | works | works | works | - | the walk through the app (tour.js): 1 | - |
 | Crash reports and stall watch | works | works | works | works | 6 / 6 / 6 of 6 | the walk through the app (tour.js): 2 | - |
-| Download and installation for this system | open | works | works | works | - | Windows: the package installed and started (self-check.js): 2; Linux: the package installed and started (self-check.js): 1 | macOS: the package installed and started (self-check.js) |
+| Download and installation for this system | works | works | works | works | - | macOS, Windows: the package installed and started (self-check.js): 2; Linux: the package installed and started (self-check.js): 1 | - |
 | Everything else (channels in none of the lines above) | works | works | works | works | 0 / 0 / 0 of 197 | the walk through the app (tour.js): 1 | - |
 
 ## Known to be worse or missing
@@ -99,7 +99,6 @@ The Rust version replaces the old one on a system when none of its features is o
 | Call or #event | macOS | Windows | Linux | used in | note |
 |---|---|---|---|---|---|
 | `App#activate` | open | open | open | main.js |  |
-| `App#browser-window-focus` | open | works | works | main.js, swoopdive-underneath.js |  |
 | `App#child-process-gone` | open | open | open | crash-report.js, gpu-safe.js | Windows tells of the drawing and helper processes; WebKit repairs its own by itself and says nothing |
 | `App#open-url` | works | open | open | main.js |  |
 | `App#second-instance` | open | works | works | main.js |  |
@@ -115,13 +114,13 @@ The Rust version replaces the old one on a system when none of its features is o
 | `BrowserWindow.getOpacity` | open | open | open | swoopdive-underneath.js |  |
 | `BrowserWindow.isContentProtected` | works | open | open | swoopdive-underneath.js |  |
 | `BrowserWindow.isFocusable` | works | open | open | ipc/ipc-swoopdive.js |  |
-| `BrowserWindow.maximize` | open | open | open | window-modes.js, windowstate.js |  |
+| `BrowserWindow.maximize` | works | open | open | window-modes.js, windowstate.js |  |
 | `BrowserWindow.moveTop` | open | works | works | computer-hud.js |  |
 | `BrowserWindow.setEnabled` | open | open | open | bridge-approval.js, ipc/ipc-bugbot.js, ipc/ipc-features.js, ipc/ipc-windows-extensions.js +1 |  |
 | `BrowserWindow.setFullScreen` | open | open | open | window-modes.js |  |
 | `BrowserWindow.setShape` | open | open | open | swoopdive-underneath.js | SwoopDive, the hole in the window beneath: Windows written, not yet seen; macOS and Linux never ask for it (swoopdive-underneath.js) |
 | `BrowserWindow.setTitleBarOverlay` | open | works | open | ipc/ipc-features.js, main.js | the window's own strip with its buttons |
-| `BrowserWindow.unmaximize` | open | open | open | window-modes.js |  |
+| `BrowserWindow.unmaximize` | works | open | open | window-modes.js |  |
 | `Clipboard.readImage` | open | open | open | native-clipboard.js |  |
 | `Clipboard.readText` | open | open | open | commands.js, native-clipboard.js |  |
 | `Clipboard.write` | open | open | open | swoopdive/src/own/hands.js |  |
@@ -150,7 +149,6 @@ The Rust version replaces the old one on a system when none of its features is o
 | `SystemPreferences.getMediaAccessStatus` | works | open | open | computeruse.js, ipc/ipc-self-heal.js |  |
 | `SystemPreferences.isTrustedAccessibilityClient` | works | open | open | computer.js, computeruse.js, ipc/ipc-self-heal.js, ipc/ipc-swoopdive.js |  |
 | `Tray#click` | open | open | open | main.js |  |
-| `UtilityProcess.fork` | open | works | works | ide/pty.js, ipc/ipc-voice.js |  |
 | `WebContents#did-navigate-in-page` | works | works | open | computer-hud.js |  |
 | `WebContents#input-event` | open | open | open | ipc/ipc-windows-extensions.js |  |
 | `WebContents.closeDevTools` | open | open | open | browser.js |  |
@@ -168,7 +166,7 @@ Their handler is there. One that only refused in the trial (no account, no key) 
 
 | System | channels |
 |---|---|
-| macOS | 160: autobot:artifactOpenExternal, autobot:autoRouterTest, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:computerUsePreviewHud, autobot:configurePlugin, autobot:cu, autobot:depsInstallLsp, autobot:devServerStart, autobot:devcontainerStop, autobot:devcontainerUp, autobot:docsReindex, autobot:doctorRun, autobot:duetReview, autobot:enhancePrompt, autobot:envTestRemote, autobot:envTestSsh, autobot:expandMcpPrompt, autobot:extBridgeInstallBrowser, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmImportKeys, autobot:freellmLaunchDesktop, autobot:freellmSaveSingleKey, autobot:gdriveConnect, autobot:gdriveRead, autobot:gdriveSearch, autobot:installGitPlugin, autobot:licenseLinkPoll, autobot:licenseLinkStart, autobot:licensePassword, autobot:licenseVerify, autobot:listAgents, autobot:marketplaceAdd, autobot:marketplaceCheckUpdates, autobot:marketplaceInstall, autobot:marketplacePlugins, autobot:marketplaceRefresh, autobot:marketplaceRemove, autobot:marketplaceUpdate, autobot:ollamaServe, autobot:paradevAddMcp, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:phoneInviteLink, autobot:pluginAuthStart, autobot:proactiveAction, autobot:projectMemoryRemoveLine, autobot:providerAddBearer, autobot:providerAdoptClaude, autobot:providerAutoHeal, autobot:providerImport, autobot:providerReconnectClaude, autobot:providerReconnectClaudeCode, autobot:providerSetActive, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:pushVerifyPairing, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:relaunchApp, autobot:remoteRelayConfigure, autobot:replyRecap, autobot:repoPackAddWorkflow, autobot:repoPackInstall, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:runtimesUpdate, autobot:sessionResume, autobot:slackTest, autobot:slidesUpload, autobot:speak, autobot:sshListDir, autobot:sshTrustHostKey, autobot:statusPortStop, autobot:studioAction, autobot:swarmControl, autobot:testPlugin, autobot:tinySample, autobot:transcribeAudio, autobot:unfurl, autobot:updateApply, autobot:updateCuratedMemory, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, bugbot:serverStatus, bugbot:setup, cloud:addSyncDevice, cloud:cancelTask, cloud:enableSync, cloud:joinSync, cloud:listSyncDevices, cloud:listTasks, cloud:pair, cloud:pushSchedules, cloud:revokeKey, cloud:revokeSyncDevice, cloud:sendKeys, cloud:submitTask, cloud:unpushSchedule, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, git:createPr, git:issues, git:mergePr, git:prFeedback, git:prStatus, git:publish, gitacct:add, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, gitacct:repos, ide:dapCommand, ide:dapInstallAdapter, ide:dapStart, ide:inlineComplete, ide:lspInstall, ide:notebookInterrupt, ide:ptySetMeta, ide:scmCommitMessage, ide:scmPrSummary, ide:terminalSuggest, ide:terminalSuggestCancel, ide:testCancel, ideext:iconTheme, ideext:icons, linear:test, oauth:startCliLogin, oauth:submitCliLoginCode, orca:installRepo, orca:remove, pr:checkout, pr:files, pr:list, pr:postReview, projects:clone, reviews:list, reviews:remove, reviews:save, reviews:summary, settingsSync:changePassphrase, settingsSync:enable, settingsSync:syncNow, settingsSync:updatePassphrase, settingsSync:wipeRemote, teammates:answer, teammates:workerDone |
+| macOS | 131: autobot:artifactOpenExternal, autobot:autoRouterTest, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:computerUsePreviewHud, autobot:configurePlugin, autobot:cu, autobot:depsInstallLsp, autobot:devServerStart, autobot:devcontainerStop, autobot:devcontainerUp, autobot:docsReindex, autobot:doctorRun, autobot:duetReview, autobot:enhancePrompt, autobot:envTestRemote, autobot:envTestSsh, autobot:expandMcpPrompt, autobot:extBridgeInstallBrowser, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmImportKeys, autobot:freellmLaunchDesktop, autobot:freellmSaveSingleKey, autobot:gdriveConnect, autobot:gdriveRead, autobot:gdriveSearch, autobot:installGitPlugin, autobot:licenseLinkPoll, autobot:licenseLinkStart, autobot:licensePassword, autobot:licenseVerify, autobot:listAgents, autobot:marketplaceAdd, autobot:marketplaceCheckUpdates, autobot:marketplaceInstall, autobot:marketplacePlugins, autobot:marketplaceRefresh, autobot:marketplaceRemove, autobot:marketplaceUpdate, autobot:ollamaServe, autobot:paradevAddMcp, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:phoneInviteLink, autobot:pluginAuthStart, autobot:proactiveAction, autobot:projectMemoryRemoveLine, autobot:providerAddBearer, autobot:providerReconnectClaudeCode, autobot:providerSetActive, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:pushVerifyPairing, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:relaunchApp, autobot:remoteRelayConfigure, autobot:replyRecap, autobot:repoPackAddWorkflow, autobot:repoPackInstall, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:runtimesUpdate, autobot:sessionResume, autobot:slackTest, autobot:slidesUpload, autobot:speak, autobot:sshListDir, autobot:sshTrustHostKey, autobot:statusPortStop, autobot:studioAction, autobot:swarmControl, autobot:testPlugin, autobot:tinySample, autobot:transcribeAudio, autobot:unfurl, autobot:updateApply, autobot:updateCuratedMemory, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, bugbot:serverStatus, bugbot:setup, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ide:dapCommand, ide:dapInstallAdapter, ide:dapStart, ide:inlineComplete, ide:lspInstall, ide:notebookInterrupt, ide:ptySetMeta, ide:scmCommitMessage, ide:scmPrSummary, ide:terminalSuggest, ide:terminalSuggestCancel, ide:testCancel, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode, orca:installRepo, orca:remove, projects:clone, reviews:list, reviews:remove, reviews:save, reviews:summary, settingsSync:changePassphrase, settingsSync:enable, settingsSync:syncNow, settingsSync:updatePassphrase, settingsSync:wipeRemote, teammates:answer, teammates:workerDone |
 | Windows | 131: autobot:artifactOpenExternal, autobot:autoRouterTest, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:computerUsePreviewHud, autobot:configurePlugin, autobot:cu, autobot:depsInstallLsp, autobot:devServerStart, autobot:devcontainerStop, autobot:devcontainerUp, autobot:docsReindex, autobot:doctorRun, autobot:duetReview, autobot:enhancePrompt, autobot:envTestRemote, autobot:envTestSsh, autobot:expandMcpPrompt, autobot:extBridgeInstallBrowser, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmImportKeys, autobot:freellmLaunchDesktop, autobot:freellmSaveSingleKey, autobot:gdriveConnect, autobot:gdriveRead, autobot:gdriveSearch, autobot:installGitPlugin, autobot:licenseLinkPoll, autobot:licenseLinkStart, autobot:licensePassword, autobot:licenseVerify, autobot:listAgents, autobot:marketplaceAdd, autobot:marketplaceCheckUpdates, autobot:marketplaceInstall, autobot:marketplacePlugins, autobot:marketplaceRefresh, autobot:marketplaceRemove, autobot:marketplaceUpdate, autobot:ollamaServe, autobot:paradevAddMcp, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:phoneInviteLink, autobot:pluginAuthStart, autobot:proactiveAction, autobot:projectMemoryRemoveLine, autobot:providerAddBearer, autobot:providerReconnectClaudeCode, autobot:providerSetActive, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:pushVerifyPairing, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:relaunchApp, autobot:remoteRelayConfigure, autobot:replyRecap, autobot:repoPackAddWorkflow, autobot:repoPackInstall, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:runtimesUpdate, autobot:sessionResume, autobot:slackTest, autobot:slidesUpload, autobot:speak, autobot:sshListDir, autobot:sshTrustHostKey, autobot:statusPortStop, autobot:studioAction, autobot:swarmControl, autobot:testPlugin, autobot:tinySample, autobot:transcribeAudio, autobot:unfurl, autobot:updateApply, autobot:updateCuratedMemory, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, bugbot:serverStatus, bugbot:setup, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ide:dapCommand, ide:dapInstallAdapter, ide:dapStart, ide:inlineComplete, ide:lspInstall, ide:notebookInterrupt, ide:ptySetMeta, ide:scmCommitMessage, ide:scmPrSummary, ide:terminalSuggest, ide:terminalSuggestCancel, ide:testCancel, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode, orca:installRepo, orca:remove, projects:clone, reviews:list, reviews:remove, reviews:save, reviews:summary, settingsSync:changePassphrase, settingsSync:enable, settingsSync:syncNow, settingsSync:updatePassphrase, settingsSync:wipeRemote, teammates:answer, teammates:workerDone |
 | Linux | 131: autobot:artifactOpenExternal, autobot:autoRouterTest, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:computerUsePreviewHud, autobot:configurePlugin, autobot:cu, autobot:depsInstallLsp, autobot:devServerStart, autobot:devcontainerStop, autobot:devcontainerUp, autobot:docsReindex, autobot:doctorRun, autobot:duetReview, autobot:enhancePrompt, autobot:envTestRemote, autobot:envTestSsh, autobot:expandMcpPrompt, autobot:extBridgeInstallBrowser, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmImportKeys, autobot:freellmLaunchDesktop, autobot:freellmSaveSingleKey, autobot:gdriveConnect, autobot:gdriveRead, autobot:gdriveSearch, autobot:installGitPlugin, autobot:licenseLinkPoll, autobot:licenseLinkStart, autobot:licensePassword, autobot:licenseVerify, autobot:listAgents, autobot:marketplaceAdd, autobot:marketplaceCheckUpdates, autobot:marketplaceInstall, autobot:marketplacePlugins, autobot:marketplaceRefresh, autobot:marketplaceRemove, autobot:marketplaceUpdate, autobot:ollamaServe, autobot:paradevAddMcp, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:phoneInviteLink, autobot:pluginAuthStart, autobot:proactiveAction, autobot:projectMemoryRemoveLine, autobot:providerAddBearer, autobot:providerReconnectClaudeCode, autobot:providerSetActive, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:pushVerifyPairing, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:relaunchApp, autobot:remoteRelayConfigure, autobot:replyRecap, autobot:repoPackAddWorkflow, autobot:repoPackInstall, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:runtimesUpdate, autobot:sessionResume, autobot:slackTest, autobot:slidesUpload, autobot:speak, autobot:sshListDir, autobot:sshTrustHostKey, autobot:statusPortStop, autobot:studioAction, autobot:swarmControl, autobot:testPlugin, autobot:tinySample, autobot:transcribeAudio, autobot:unfurl, autobot:updateApply, autobot:updateCuratedMemory, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, bugbot:serverStatus, bugbot:setup, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ide:dapCommand, ide:dapInstallAdapter, ide:dapStart, ide:inlineComplete, ide:lspInstall, ide:notebookInterrupt, ide:ptySetMeta, ide:scmCommitMessage, ide:scmPrSummary, ide:terminalSuggest, ide:terminalSuggestCancel, ide:testCancel, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode, orca:installRepo, orca:remove, projects:clone, reviews:list, reviews:remove, reviews:save, reviews:summary, settingsSync:changePassphrase, settingsSync:enable, settingsSync:syncNow, settingsSync:updatePassphrase, settingsSync:wipeRemote, teammates:answer, teammates:workerDone |
 
@@ -181,7 +179,7 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | components/AboutSection.jsx | 17 / 17 / 17 | 20 |
 | components/AgentCardStack.jsx | 1 / 1 / 1 | 1 |
 | components/AutomationsView.jsx | 28 / 28 / 28 | 33 |
-| components/CliLoginModal.jsx | 4 / 6 / 6 | 10 |
+| components/CliLoginModal.jsx | 6 / 6 / 6 | 10 |
 | components/CodeReviewPane.jsx | 17 / 17 / 17 | 22 |
 | components/DuetReviewPanel.jsx | 0 / 0 / 0 | 1 |
 | components/EventTriggerFields.jsx | 2 / 2 / 2 | 3 |
@@ -206,15 +204,15 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | components/chat/DocPreviewPane.jsx | 12 / 12 / 12 | 15 |
 | components/chat/EnvExecRows.jsx | 3 / 3 / 3 | 4 |
 | components/chat/EnvPanelRows.jsx | 2 / 2 / 2 | 3 |
-| components/chat/EnvPanelView.jsx | 42 / 51 / 51 | 65 |
-| components/chat/InputBarView.jsx | 231 / 246 / 246 | 297 |
-| components/chat/IssuesPrCard.jsx | 20 / 28 / 28 | 33 |
+| components/chat/EnvPanelView.jsx | 51 / 51 / 51 | 65 |
+| components/chat/InputBarView.jsx | 246 / 246 / 246 | 297 |
+| components/chat/IssuesPrCard.jsx | 28 / 28 / 28 | 33 |
 | components/chat/LibraryViews.jsx | 26 / 26 / 26 | 33 |
-| components/chat/ModelPickerPopover.jsx | 18 / 20 / 20 | 27 |
+| components/chat/ModelPickerPopover.jsx | 20 / 20 / 20 | 27 |
 | components/chat/PaneControls.jsx | 12 / 12 / 12 | 15 |
 | components/chat/PlanUsageCard.jsx | 1 / 1 / 1 | 1 |
 | components/chat/PluginsMenu.jsx | 5 / 5 / 5 | 6 |
-| components/chat/PrReviewList.jsx | 20 / 24 / 24 | 29 |
+| components/chat/PrReviewList.jsx | 24 / 24 / 24 | 29 |
 | components/chat/PromptSuggestions.jsx | 1 / 1 / 1 | 3 |
 | components/chat/ReadAloudButton.jsx | 14 / 14 / 14 | 17 |
 | components/chat/RemoteControlRow.jsx | 6 / 6 / 6 | 7 |
@@ -224,7 +222,7 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | components/chat/StreamingMarkdown.jsx | 11 / 11 / 11 | 14 |
 | components/chat/TokenUsageChip.jsx | 11 / 11 / 11 | 14 |
 | components/chat/VmLiveView.jsx | 1 / 1 / 1 | 3 |
-| components/chat/WorkspaceViews.jsx | 171 / 182 / 182 | 216 |
+| components/chat/WorkspaceViews.jsx | 182 / 182 / 182 | 216 |
 | components/chat/WorktreeChip.jsx | 16 / 16 / 16 | 19 |
 | components/common/ErrorBoundary.jsx | 1 / 1 / 1 | 1 |
 | components/customizations/ClaudeMarketplaces.jsx | 6 / 6 / 6 | 18 |
@@ -233,13 +231,13 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | components/customizations/FeaturedPacks.jsx | 3 / 3 / 3 | 6 |
 | components/customizations/OrcaPlugins.jsx | 7 / 7 / 7 | 21 |
 | components/customizations/PluginReviews.jsx | 0 / 0 / 0 | 3 |
-| components/firstrun/FirstRun.jsx | 60 / 64 / 64 | 85 |
+| components/firstrun/FirstRun.jsx | 64 / 64 / 64 | 85 |
 | components/firstrun/FirstRunSettings.jsx | 25 / 25 / 25 | 31 |
 | components/firstrun/LookPicker.jsx | 3 / 3 / 3 | 3 |
 | components/inbox/ActivityInbox.jsx | 2 / 2 / 2 | 3 |
-| components/inbox/AgentHub.jsx | 9 / 10 / 10 | 12 |
+| components/inbox/AgentHub.jsx | 10 / 10 / 10 | 12 |
 | components/notepads/NotepadsPage.jsx | 18 / 18 / 18 | 21 |
-| components/palette/JumpPalette.jsx | 3 / 4 / 4 | 4 |
+| components/palette/JumpPalette.jsx | 4 / 4 / 4 | 4 |
 | components/projects/NewWorkspacePanel.jsx | 3 / 3 / 3 | 3 |
 | components/projects/ProjectsPage.jsx | 13 / 13 / 13 | 14 |
 | components/sidebar/AccountMenu.jsx | 15 / 15 / 15 | 18 |
@@ -260,13 +258,13 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | features/ProjectMemorySection.jsx | 2 / 2 / 2 | 3 |
 | features/WorkspacePanels.jsx | 9 / 9 / 9 | 11 |
 | ide/AgentChangesPanel.jsx | 4 / 4 / 4 | 4 |
-| ide/CloneDialog.jsx | 2 / 3 / 3 | 3 |
+| ide/CloneDialog.jsx | 3 / 3 / 3 | 3 |
 | ide/EmbedModeButton.jsx | 1 / 1 / 1 | 1 |
 | ide/FileTree.jsx | 17 / 17 / 17 | 21 |
 | ide/FimSettingsButton.jsx | 12 / 12 / 12 | 15 |
-| ide/GitPanel.jsx | 18 / 20 / 20 | 22 |
+| ide/GitPanel.jsx | 20 / 20 / 20 | 22 |
 | ide/IdeStatusBar.jsx | 15 / 15 / 15 | 18 |
-| ide/IdeWorkbench.jsx | 80 / 83 / 83 | 96 |
+| ide/IdeWorkbench.jsx | 83 / 83 / 83 | 96 |
 | ide/InlineEditWidget.jsx | 4 / 4 / 4 | 4 |
 | ide/MindMapView.jsx | 1 / 1 / 1 | 1 |
 | ide/MonacoPane.jsx | 18 / 18 / 18 | 22 |
@@ -277,12 +275,12 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | ide/TerminalPanel.jsx | 15 / 15 / 15 | 18 |
 | ide/ThemesPanel.jsx | 12 / 12 / 12 | 16 |
 | ide/debug/DebugView.jsx | 0 / 0 / 0 | 1 |
-| ide/lazyViews.jsx | 81 / 84 / 84 | 97 |
+| ide/lazyViews.jsx | 84 / 84 / 84 | 97 |
 | ide/preview/LivePreviewPane.jsx (has guest pages) | 3 / 3 / 3 | 4 |
 | ide/scm/MergeEditor.jsx | 5 / 5 / 5 | 5 |
 | ide/scm/ScmDiffView.jsx | 3 / 3 / 3 | 3 |
 | ide/scm/ScmEditorHost.jsx | 5 / 5 / 5 | 5 |
-| ide/scm/ScmPanelParts.jsx | 4 / 5 / 5 | 6 |
+| ide/scm/ScmPanelParts.jsx | 5 / 5 / 5 | 6 |
 | components/settings/AgentsMdSection.jsx | 4 / 4 / 4 | 4 |
 | components/settings/AutoPickCard.jsx | 1 / 1 / 1 | 1 |
 | components/settings/BugBotRelayCard.jsx | 7 / 7 / 7 | 9 |
@@ -295,7 +293,7 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | components/settings/LookLayoutCard.jsx | 3 / 3 / 3 | 3 |
 | components/settings/MigrationWizard.jsx | 5 / 5 / 5 | 5 |
 | components/settings/NetworkPrivacyCard.jsx | 2 / 2 / 2 | 2 |
-| components/settings/OrchPaidProvidersPanel.jsx | 10 / 12 / 12 | 16 |
+| components/settings/OrchPaidProvidersPanel.jsx | 12 / 12 / 12 | 16 |
 | components/settings/OrgSection.jsx | 2 / 2 / 2 | 2 |
 | components/settings/ParadevIntegrationCard.jsx | 2 / 2 / 2 | 5 |
 | components/settings/PartsSection.jsx | 1 / 1 / 1 | 1 |
@@ -303,10 +301,10 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | components/settings/PlanUsagePanel.jsx | 1 / 1 / 1 | 1 |
 | components/settings/ProjectSettingsPanel.jsx | 1 / 1 / 1 | 1 |
 | components/settings/RemotePairing.jsx | 1 / 1 / 1 | 2 |
-| components/settings/SettingsModalBody.jsx | 276 / 291 / 291 | 360 |
-| components/settings/SettingsSections.jsx | 58 / 62 / 62 | 83 |
+| components/settings/SettingsModalBody.jsx | 291 / 291 / 291 | 360 |
+| components/settings/SettingsSections.jsx | 62 / 62 / 62 | 83 |
 | components/settings/SettingsSyncCard.jsx | 5 / 5 / 5 | 9 |
-| components/settings/SettingsView.jsx | 276 / 291 / 291 | 360 |
+| components/settings/SettingsView.jsx | 291 / 291 / 291 | 360 |
 | components/settings/ShortcutsEditor.jsx | 3 / 3 / 3 | 3 |
 | components/settings/StorageSection.jsx | 1 / 1 / 1 | 1 |
 | components/settings/UsageHistorySection.jsx | 11 / 11 / 11 | 14 |

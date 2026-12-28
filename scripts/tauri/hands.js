@@ -9,7 +9,9 @@ function alone() { if (!process.env.GITHUB_ACTIONS) throw new Error('only on Git
 
 /** One click with the real mouse, in the pixels of the screen (Windows). */
 function click(x, y) {
-  alone(); if (process.platform !== 'win32') throw new Error('Windows only');
+  alone();
+  if (process.platform === 'darwin') { jxa(`ObjC.import('CoreGraphics'); const at = { x: ${Number(x)}, y: ${Number(y)} }; const e = (k) => { $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent($(), k, at, $.kCGMouseButtonLeft)); delay(0.12); }; e($.kCGEventMouseMoved); e($.kCGEventLeftMouseDown); e($.kCGEventLeftMouseUp); ''`); return; }
+  if (process.platform !== 'win32') throw new Error('Windows and macOS only');
   powershell(`Add-Type -Namespace A -Name M -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, System.UIntPtr e);'; [A.M]::SetCursorPos(${Math.round(x)}, ${Math.round(y)}) | Out-Null; Start-Sleep -Milliseconds 150; [A.M]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [A.M]::mouse_event(4,0,0,0,[UIntPtr]::Zero)`);
 }
 
@@ -33,17 +35,17 @@ function shownNames() {
 }
 
 /** macOS: what the banners of the system say, and with `press` the first of `press`'s actions of the banner with `words`. */
-function banner(words, press = []) {
+function banner(words, press = [], mouse = false) {
   alone();
   return JSON.parse(jxa(`const se = Application('System Events'); const seen = []; let did = null; let p = null;
     try { p = se.processes.whose({ bundleIdentifier: 'com.apple.notificationcenterui' })[0]; p.name(); } catch (e) { p = null; } // it starts with the first banner
     const safe = (f, or) => { try { return f(); } catch (e) { return or; } };
     const words = (e, deep) => [safe(() => e.title(), ''), safe(() => e.description(), ''), safe(() => String(e.value() || ''), ''), ...(deep ? safe(() => e.uiElements(), []).flatMap((x) => words(x, true)) : [])].filter(Boolean);
-    const walk = (e) => { const all = words(e, true).join(' | '); const acts = safe(() => e.actions(), []); const names = acts.map((a) => safe(() => a.name(), '') + ' ' + safe(() => a.description(), ''));
+    let at = null; const walk = (e) => { const all = words(e, true).join(' | '); const acts = safe(() => e.actions(), []); const names = acts.map((a) => safe(() => a.name(), '') + ' ' + safe(() => a.description(), ''));
       if (names.length) seen.push({ says: all.slice(0, 300), can: names });
       for (const x of safe(() => e.uiElements(), [])) { walk(x); if (did) return; }
-      if (!did && all.includes(${JSON.stringify(words)})) for (const w of ${JSON.stringify(press)}) { const i = names.findIndex((n) => n.includes(w) && !/Don|Nicht/.test(n)); if (i >= 0) { acts[i].perform(); did = names[i]; return; } } };
-    for (const w of p ? safe(() => p.windows(), []) : []) walk(w); JSON.stringify({ seen, did, there: Boolean(p) });`));
+      if (!did && all.includes(${JSON.stringify(words)})) for (const w of ${JSON.stringify(press)}) { const i = names.findIndex((n) => n.includes(w) && !/Don|Nicht/.test(n)); if (i >= 0) { const p0 = safe(() => e.position(), null); const s0 = safe(() => e.size(), null); if (p0 && s0) at = { x: p0[0] + s0[0] / 2, y: p0[1] + s0[1] / 2 }; if (${mouse}) { if (!at) continue; } else acts[i].perform(); did = names[i]; return; } } };
+    for (const w of p ? safe(() => p.windows(), []) : []) walk(w); JSON.stringify({ seen, did, at, there: Boolean(p) });`));
 }
 
 /** macOS: a key for the program in front, as from the keyboard (36 is Return, 53 is Esc). */

@@ -34,6 +34,31 @@ fn has_left(label: &str) {
     LEAVING.0.lock().unwrap().retain(|l| l != label);
     LEAVING.1.notify_all();
 }
+/// macOS: and the object itself stays in memory until its goodbye is long done, so that no new window can get its place.
+/// The waiting alone was not enough on a slow Mac, where a goodbye takes longer than anybody should wait.
+#[cfg(target_os = "macos")]
+mod kept {
+    use super::*;
+    use objc2::{rc::Retained, runtime::AnyObject};
+    static KEPT: Mutex<std::collections::BTreeMap<String, usize>> = Mutex::new(std::collections::BTreeMap::new());
+    pub fn keep(w: &WebviewWindow<Wry>) {
+        let Ok(p) = w.ns_window() else { return };
+        // SAFETY: the live NSWindow of `w`; it is counted once more here, and once less in `let_go`.
+        if let Some(o) = unsafe { Retained::retain(p.cast::<AnyObject>()) } {
+            KEPT.lock().unwrap().insert(w.label().to_string(), Retained::into_raw(o) as usize);
+        }
+    }
+    pub fn let_go(app: &AppHandle, label: &str) {
+        let Some(p) = KEPT.lock().unwrap().remove(label) else { return };
+        let app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(500)); // the library is still busy with the goodbye when it tells us
+            // SAFETY: the count that `keep` took; AppKit's objects end on the main thread.
+            let _ = app.run_on_main_thread(move || drop(unsafe { Retained::from_raw(p as *mut AnyObject) }));
+        });
+    }
+}
+
 /// Not on the main thread: that is the one which brings the word. A window that never says it holds nobody up for good; two seconds
 /// were too few on a slow Mac (one of 80 windows was taken away).
 fn all_have_left() {
@@ -813,6 +838,10 @@ fn host_op(app: &AppHandle, op: &str, a: &Value) -> Result<Value, String> {
             all_have_left();
             bridge::mark("a window is asked for");
             let r = create_window(app, a);
+            #[cfg(target_os = "macos")]
+            if let Some(w) = s(a, "label").and_then(|l| app.get_webview_window(l)) {
+                kept::keep(&w);
+            }
             bridge::mark("the window is made");
             r
         }
@@ -971,6 +1000,8 @@ pub fn window_event(window: &Window<Wry>, event: &WindowEvent) {
         }
         WindowEvent::Destroyed => {
             has_left(&label);
+            #[cfg(target_os = "macos")]
+            kept::let_go(window.app_handle(), &label);
             br.send(json!({ "t": "win", "w": label, "e": "closed" }));
         }
         WindowEvent::Focused(true) => {

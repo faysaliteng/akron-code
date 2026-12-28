@@ -62,6 +62,13 @@ function made(win, list) {
   return { files, items, types: ['Files'], dropEffect: 'copy', effectAllowed: 'all', getData: () => '', setData() {}, clearData() {}, setDragImage() {} };
 }
 
+/**
+ * WebView2 tells every listener in turn, and stops at one that fails. Tauri's own comes first and fails at anything that is
+ * no text (seen on Windows Server 2025: ours never heard a word). So this is a text in the shape of Tauri's, without its
+ * key: Tauri lets it lie, and drops.rs hears it.
+ */
+const said = (n) => JSON.stringify({ cmd: 'akron-files', akronFiles: n, callback: 0, error: 0, payload: null, __TAURI_INVOKE_KEY__: '' });
+
 function install(win, ask) {
   const PLAIN_PICTURE = /^image\.(png|jpe?g|tiff?|gif|bmp)$/i; // a copied picture, not a file: WebKit and Chromium call it that
   const hold = (type) => (e) => {
@@ -79,7 +86,7 @@ function install(win, ask) {
     const n = ++turn;
     const webview2 = win.chrome && win.chrome.webview;
     let why = ''; // written into the log by the back end: a file without its place must not stay a riddle
-    try { if (webview2) { if (webview2.postMessageWithAdditionalObjects) webview2.postMessageWithAdditionalObjects({ akronFiles: n }, files); else why = 'this WebView2 cannot hand over files'; } } catch (err) { why = String((err && err.message) || err); }
+    try { if (webview2) { if (webview2.postMessageWithAdditionalObjects) webview2.postMessageWithAdditionalObjects(said(n), files); else why = 'this WebView2 cannot hand over files'; } } catch (err) { why = String((err && err.message) || err); }
     Promise.resolve().then(() => ask({ n, ...(why ? { why } : {}), paste: type === 'paste', ...(bare ? { whole: true } : {}) })).then((list) => { if (!Array.isArray(list)) return; if (!bare) match(files, list); else if (list.length) transfer = made(win, list); }, () => {}).then(() => {
       const init = { bubbles: true, cancelable: true, composed: true };
       let again;

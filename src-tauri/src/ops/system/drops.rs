@@ -87,6 +87,12 @@ mod system {
     static TOLD: Mutex<Option<HashMap<(String, u64), Vec<String>>>> = Mutex::new(None);
     static NEWS: Condvar = Condvar::new();
 
+    /// The number of the drop, when the message is ours: a text (bridge/drops.js says why) that holds an object.
+    fn number(message: &str) -> Option<u64> {
+        let text: String = serde_json::from_str(message).ok()?;
+        serde_json::from_str::<Value>(&text).ok()?.get("akronFiles")?.as_u64()
+    }
+
     pub fn heed(app: &AppHandle, a: &Value) -> Result<(), String> {
         let w = super::window(app, a)?;
         let label = w.label().to_string();
@@ -101,8 +107,7 @@ mod system {
                             let Some(args) = args else { return Ok(()) };
                             let mut text = PWSTR::null();
                             args.WebMessageAsJson(&mut text)?;
-                            // Text messages are Tauri's own; ours is an object with one number.
-                            let Some(n) = serde_json::from_str::<Value>(&take_pwstr(text)).ok().and_then(|v| v.get("akronFiles")?.as_u64()) else { return Ok(()) };
+                            let Some(n) = number(&take_pwstr(text)) else { return Ok(()) };
                             let mut paths = vec![];
                             let objects = args.cast::<ICoreWebView2WebMessageReceivedEventArgs2>().and_then(|a| a.AdditionalObjects());
                             if let Err(e) = &objects {
