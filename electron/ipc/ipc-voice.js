@@ -35,7 +35,7 @@ function register({ ipcMain, electron = {}, broadcast = () => {}, note, create =
     if (create) return create({ emit, mic, note: log });
     const { createShelf } = require('../voice/shelf'); const { engineDir, fetcher } = require('../voice/engine'); const { createMouth } = require('../voice/lib/mouth'); const { createVoiceService } = require('../voice/service');
     const packaged = !!(app && app.isPackaged); const test = packaged ? '' : process.env.AKRON_VOICE_MODELS || '';
-    const own = test || path.join(app.getPath('userData'), 'voice'); const also = test ? [] : [path.join(app.getPath('appData'), 'SwoopDive', 'voice')];
+    const own = test || path.join(app.getPath('userData'), 'voice'); const also = test ? [] : ['SwoopDive App', 'SwoopDive'].map((d) => path.join(app.getPath('appData'), d, 'voice'));
     const shelf = createShelf({ dir: own, also, fetch: (url, o) => (net && net.fetch ? net.fetch(url, o) : fetch(url, o)) });
     const engine = () => engineDir({ packaged });
     const child = (file, serviceName) => { const p = utilityProcess.fork(path.join(__dirname, '..', 'voice', file), [], { serviceName, stdio: 'ignore' }); return { postMessage: (m) => p.postMessage(m), on: (what, f) => p.on(what, f), kill: () => p.kill() }; };

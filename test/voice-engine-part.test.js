@@ -20,7 +20,7 @@ function stage({ has = ['quick'], config = {}, size = 12e6, ...more } = {}) {
   const s = { events: [], mics: [], engines: [], spoken: [], asked: 0, wanted: 0, there: false, has: new Set(has), got: [] };
   s.shelf = {
     pick: () => (s.has.has('quick') ? 'quick' : ''), has: (id) => s.has.has(id), config: () => ({}), vadFor: () => 'vad', home: () => 'home', busy: () => null, stop() { s.stopped = true; }, drop() {},
-    list: () => [{ id: 'quick', bytes: 36e6, has: s.has.has('quick') }, { id: 'precise', bytes: 88e6, has: false }], talk: () => ({ bytes: 60e6, has: s.has.has('talk') }),
+    list: () => [{ id: 'quick', bytes: 36e6, has: s.has.has('quick') }, { id: 'precise', bytes: 88e6, has: false }], talk: () => ({ bytes: 60e6, has: s.has.has('talk') }), india: () => ({ bytes: 50e6, has: s.has.has('india') }),
     get: async (id, step) => { s.got.push([id, s.there]); step(0.5); step(1); s.has.add(id); },
   };
   s.fetcher = {

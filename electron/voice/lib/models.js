@@ -52,9 +52,16 @@ const TALK = {
 };
 const size = (f) => { try { return fs.statSync(f).size; } catch (_) { return -1; } };
 
+/** Natural voices for more languages of India and its neighbours: letters in, sound out, no other program behind it. Put together from the makers' model, unchanged, with their name and licence beside it. */
+const INDIA = {
+  name: 'Indian voices', credit: 'Indian voices: vits_rasa_13 by AI4Bharat, IIT Madras (Ashwin Sankar and others), CC BY 4.0, made ready for this engine by Matias Lin', host: OWN, alone: true, licence: 'https://creativecommons.org/licenses/by/4.0/',
+  file: 'swoopdive-india-1.tar.bz2', bytes: 116687874, sha256: '6966e44da7c6051a9f13d23d1bedd28fefbc22e7bfe151b42bcef851542b5e0e',
+  files: under('swoopdive-india-1', { 'model.onnx': 123338635, 'tokens.txt': 9556, LICENSE: 682 }),
+  config: (d) => ({ vits: { model: path.join(d, 'model.onnx'), tokens: path.join(d, 'tokens.txt'), noiseScale: 0.4, noiseScaleW: 0.5, lengthScale: 1 } }),
+};
 /** @param {object} o { dir, fetch, models?, vad?, who?, host? }: the last three only in a test */
-function createModels({ dir, fetch, models = MODELS, vad = VAD, who = WHO, spot = SPOT, talk = TALK, host = HOST, waits = [1000, 3000, 8000, 20000], silent = 45000 }) {
-  const all = { ...models, spot, talk };
+function createModels({ dir, fetch, models = MODELS, vad = VAD, who = WHO, spot = SPOT, talk = TALK, india = INDIA, host = HOST, waits = [1000, 3000, 8000, 20000], silent = 45000 }) {
+  const all = { ...models, spot, talk, india };
   const home = (id) => path.join(dir, id); const vadFile = path.join(dir, vad.file); const whoFile = path.join(dir, who.file); let job = null;
   const has = (id) => !!all[id] && (all[id].alone || size(vadFile) === vad.bytes) && Object.entries(all[id].files).every(([f, n]) => size(path.join(home(id), ...f.split('/').slice(1))) === n);
 
@@ -123,7 +130,8 @@ function createModels({ dir, fetch, models = MODELS, vad = VAD, who = WHO, spot 
     stop: () => { if (job) job.stop.abort(); },
     drop(id) { if (!all[id]) return; fs.rmSync(home(id), { recursive: true, force: true }); if (!Object.keys(models).some((k) => fs.existsSync(home(k)))) { fs.rmSync(vadFile, { force: true }); fs.rmSync(home('spot'), { recursive: true, force: true }); } },
     talk: () => ({ has: has('talk'), bytes: talk.bytes, credit: talk.credit, licence: talk.licence }),
+    india: () => ({ has: has('india'), bytes: india.bytes, credit: india.credit, licence: india.licence }),
     config: (id, hotwords) => all[id].config(home(id), hotwords),
   };
 }
-module.exports = { createModels, MODELS, VAD, WHO, SPOT, TALK, HOST };
+module.exports = { createModels, MODELS, VAD, WHO, SPOT, TALK, INDIA, HOST };

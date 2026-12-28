@@ -29,6 +29,7 @@ All notable changes to **Akron Code** are documented here.
 - **Live typing.** Press the microphone or Command+Shift+M (Ctrl+Shift+M on Windows) and your words appear in the message box while you speak. Esc or a second press stops it and keeps the text.
 - **Read aloud.** Every answer has a small speaker. A switch reads each new answer while it is still being written. It falls silent when you speak or press stop.
 - **Talk.** Say "Hey Akron", or start a voice conversation: it listens, sends, reads the answer and listens again. You can cut in. You can give it another name.
+- **Bengali and its neighbours.** Voice typing writes Bengali in its own letters: choose Bengali under Settings, Voice, and the precise model. Answers in Bengali, Assamese, Kannada, Malayalam, Marathi, Nepali, Punjabi, Tamil, Telugu and more can be read by a natural voice, one download of 117 MB. The voices were recorded in India by AI4Bharat, IIT Madras (CC BY 4.0).
 - **On your computer.** The speech models run on your own computer: 328 MB for the quick one, 560 MB for the precise one, fetched once when you choose it. Everything about voice is off until you switch it on, and the microphone opens only then.
 - We tested voice with recorded and computer-made speech, not yet with many people in a noisy room.
 

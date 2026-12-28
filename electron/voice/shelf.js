@@ -15,6 +15,7 @@ function createShelf({ dir, also = [], fetch, ...rest }) {
     has: (id) => place(id).has(id), mine, home: (id) => place(id).home(id), config: (id, hotwords) => place(id).config(id, hotwords), vadFor: (id) => place(id).vadFile,
     list: () => own.list().map((m) => ({ ...m, has: place(m.id).has(m.id), mine: mine(m.id) })),
     talk: () => ({ ...own.talk(), has: place('talk').has('talk'), mine: mine('talk') }),
+    india: () => ({ ...own.india(), has: place('india').has('india'), mine: mine('india') }),
     busy: () => own.busy(), get: (id, step) => (place(id).has(id) ? Promise.resolve() : own.get(id, step)), stop: () => own.stop(),
     drop: (id) => { if (mine(id)) own.drop(id); },
     /** The model to listen with: the chosen one, else one that is there and knows the language. */
