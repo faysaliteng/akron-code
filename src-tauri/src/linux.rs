@@ -6,6 +6,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static OLDER: AtomicBool = AtomicBool::new(false);
+static PLAIN: AtomicBool = AtomicBool::new(false);
 
 /// Before GTK begins and before there is a second thread. Without a graphics card, or with NVIDIA's own driver, WebKit's newer
 /// way of handing over a picture is slower or shows nothing at all (measured for SwoopDive on a computer without a card: half
@@ -14,6 +15,12 @@ pub fn early() {
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() && (nvidia() || !card()) {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
         OLDER.store(true, Ordering::Relaxed);
+    }
+    // Without a card the layers of a page are put together by the processor, the whole window for every letter: 110 ms in the
+    // editor on four cores (28 Dec 2026). Without layers only what has changed is painted.
+    if std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_none() && !card() {
+        std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+        PLAIN.store(true, Ordering::Relaxed);
     }
 }
 /// NVIDIA's own driver, which hands over its pictures in its own way.
@@ -30,6 +37,9 @@ pub fn card() -> bool {
 pub fn clean(cmd: &mut Command) {
     if OLDER.load(Ordering::Relaxed) {
         cmd.env_remove("WEBKIT_DISABLE_DMABUF_RENDERER");
+    }
+    if PLAIN.load(Ordering::Relaxed) {
+        cmd.env_remove("WEBKIT_DISABLE_COMPOSITING_MODE");
     }
     let Some(own) = std::env::var("APPDIR").ok().filter(|d| d.len() > 1) else { return };
     for (k, v) in std::env::vars_os() {
