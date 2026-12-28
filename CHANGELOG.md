@@ -12,6 +12,7 @@ All notable changes to **Akron Code** are documented here.
 - **Windows: the server of a project is found** also when it starts with a plain `node dev.js`, and the JavaScript debugger installs whichever `tar` your computer has.
 - **Files are found and searched in Rust,** also in very large projects.
 - **A smaller download for Macs with an Apple chip.** Git, Python, Node.js, the language servers and the video tools are fetched the first time something needs them. On Windows, Linux and Macs with an Intel chip they are still in the package.
+- **The Mac app is signed and notarized by Apple.** It opens like any other app; no line in the Terminal is needed any more. There is a package for Macs with an Intel chip too.
 - **What it needs has changed.** Mac: macOS 13.3 or later. On an older Mac the app says so, and 1.8.70 goes on working. Windows 10 and 11: WebView2, which is there on almost every computer. Linux: WebKitGTK 4.1, for example Ubuntu 22.04 or later.
 - **On a small screen the window fits.** On a laptop at 150 %, for example, it opens no taller than the screen has room, so the message field is not below the edge.
 - **A file you changed is not lost by accident.** Akron asks before a window with unsaved files closes, loads again or the app quits.
