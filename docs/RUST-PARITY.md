@@ -128,7 +128,7 @@ Nothing.
 | `Clipboard.writeText` | open | open | open | ctx-image-items.js, native-clipboard.js |  |
 | `CommandLine.getSwitchValue` | open | open | open | app-system.js | as above |
 | `CommandLine.removeSwitch` | open | open | open | debug-port-guard.js | as above |
-| `DesktopCapturer.getSources` | open | open | open | computer.js, computeruse.js, ipc/ipc-swoopdive.js | macOS asks for the permission with it and makes the picture with its own tool; Windows and Linux never need it, computer.js has its own way there |
+| `DesktopCapturer.getSources` | open | open | open | computer.js, computeruse.js, ipc/ipc-swoopdive.js | the screens; macOS asks for the permission with it and makes the picture with its own tool, Windows and Linux in the shell (none on Wayland, where the desktop keeps it). Single windows are not in the list: computer.js takes those with the system's tools |
 | `Dialog.showErrorBox` | open | open | open | main.js |  |
 | `Dialog.showMessageBox` | open | open | open | ipc/ipc-phone.js, ipc/ipc-windows-extensions.js, ipc-confirm.js, last-window-guard.js +3 |  |
 | `Dialog.showOpenDialog` | open | open | open | ipc/ipc-features-2.js, ipc/ipc-features.js, ipc/ipc-runtimes.js, keybindings.js |  |

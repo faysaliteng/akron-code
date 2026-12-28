@@ -34,7 +34,7 @@ const api = {
   'CommandLine.getSwitchValue': none('as above'), 'CommandLine.hasSwitch': none('as above'), 'CommandLine.removeSwitch': none('as above'),
   'ContentTracing.startRecording': none('only the developers\' speed probe uses it'), 'ContentTracing.stopRecording': none('as above'),
   'Debugger.attach': guest, 'Debugger.detach': guest, 'Debugger.isAttached': guest, 'Debugger.sendCommand': guest,
-  'DesktopCapturer.getSources': written('macOS asks for the permission with it and makes the picture with its own tool; Windows and Linux never need it, computer.js has its own way there', { darwin: 'worse' }),
+  'DesktopCapturer.getSources': written('the screens; macOS asks for the permission with it and makes the picture with its own tool, Windows and Linux in the shell (none on Wayland, where the desktop keeps it). Single windows are not in the list: computer.js takes those with the system\'s tools'),
   'Dock.bounce': written('', { darwin: 'worse' }),
   'Notification.isSupported': none('always yes, as on every system the app runs on'),
   'PowerMonitor.getSystemIdleTime': worse('always 0 ("in use")', { linux: 'worse' }),
