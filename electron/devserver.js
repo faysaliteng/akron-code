@@ -159,6 +159,29 @@ function winRows(listen) {
   return listen.map((r) => ({ pid: r.pid, port: r.port, cwd: '', ...(winProcCache.get(r.pid) || { command: '', cmdline: '' }) }));
 }
 
+/**
+ * Windows says nowhere in which folder a program works. `node dev.js` holds no path either, so a server that was started
+ * from here was never found (seen on a Windows machine, 28 Dec 2026). Who is whose parent is known, though: what listens
+ * below the `npm run` that this app started belongs to that project.
+ */
+const PARENTS_PS = "$ErrorActionPreference='SilentlyContinue'; @(Get-CimInstance -Query 'SELECT ProcessId, ParentProcessId FROM Win32_Process' | Select-Object ProcessId, ParentProcessId) | ConvertTo-Json -Compress";
+function parentsOf(json) {
+  let data = [];
+  try { data = JSON.parse(String(json || '').trim() || '[]'); } catch (_) { return new Map(); }
+  return new Map((Array.isArray(data) ? data : [data]).filter((p) => p && p.ProcessId).map((p) => [Number(p.ProcessId), Number(p.ParentProcessId) || 0]));
+}
+function isBelow(pid, roots, parents) {
+  for (let p = Number(pid), i = 0; p > 4 && i < 32; p = parents.get(p) || 0, i++) if (roots.includes(p)) return true;
+  return false;
+}
+let parentsCache = { at: 0, promise: null };
+function parentsWindows() {
+  const now = Date.now();
+  if (parentsCache.promise && now - parentsCache.at < OWNER_CACHE_MS) return parentsCache.promise;
+  parentsCache = { at: now, promise: deps.execText('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', PARENTS_PS], 8000).then(parentsOf).catch(() => new Map()) };
+  return parentsCache.promise;
+}
+
 function unseenPids(listen) {
   return [...new Set(listen.map((r) => r.pid))].filter((pid) => !winProcCache.has(pid)).slice(0, 60);
 }
@@ -316,7 +339,11 @@ async function detect(cwd) {
   let port = null;
   if (owners) {
     // 1. A server started from this project, on whatever port it chose.
-    const mine = owners.filter((r) => (insideProject(r.cwd, cwd) || cmdlineInProject(r.cmdline, cwd)) && !NOT_A_DEV_SERVER.test(r.command)).map((r) => r.port);
+    let mine = owners.filter((r) => (insideProject(r.cwd, cwd) || cmdlineInProject(r.cmdline, cwd)) && !NOT_A_DEV_SERVER.test(r.command)).map((r) => r.port);
+    if (!mine.length && owners.length && deps.platform() === 'win32') {
+      const roots = [...started].filter(([key, pid]) => pid > 0 && key.startsWith(cwd + '::')).map(([, pid]) => pid);
+      if (roots.length) { const parents = await parentsWindows(); mine = owners.filter((r) => isBelow(r.pid, roots, parents) && !NOT_A_DEV_SERVER.test(r.command)).map((r) => r.port); }
+    }
     const known = CANDIDATES.map((c) => c.port).filter((p) => mine.includes(p));
     if (known.length) {
       port = known[0];
@@ -430,4 +457,4 @@ async function start(cwd, scriptName) {
   return { ok: true, url: null, port: null, pending: true };
 }
 
-module.exports = { _deps: deps, _resetOwnerCache: () => { ownerCache = { at: 0, promise: null }; }, listenersByOwnerAsync, parseLsofListen, npmCommand, detect, start, probePort, previewTarget, CANDIDATES, parseWindowsListeners, parseNetstatListen, winProcsPs, windowsListeners, winProcCache, cmdlineInProject, listenersByOwner, insideProject, NOT_A_DEV_SERVER };
+module.exports = { _deps: deps, _started: started, _resetOwnerCache: () => { ownerCache = { at: 0, promise: null }; parentsCache = { at: 0, promise: null }; }, parentsOf, isBelow, listenersByOwnerAsync, parseLsofListen, npmCommand, detect, start, probePort, previewTarget, CANDIDATES, parseWindowsListeners, parseNetstatListen, winProcsPs, windowsListeners, winProcCache, cmdlineInProject, listenersByOwner, insideProject, NOT_A_DEV_SERVER };

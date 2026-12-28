@@ -63,7 +63,10 @@ async function installJsDebugOnce({ fetchImpl = globalThis.fetch, onProgress, lo
   fs.writeFileSync(tarball, buf);
   say('Extracting…');
   const extracted = await new Promise((resolve) => {
-    execFile('tar', ['-xzf', tarball, '-C', tmp], { timeout: 120000, windowsHide: true }, (err) => resolve(!err));
+    // Windows: the tar of Git takes the "D:" of a full path for the name of another computer. The one of Windows itself,
+    // and a name without a path, work whichever comes first (seen on a Windows machine, 28 Dec 2026).
+    const own = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+    execFile(process.platform === 'win32' && fs.existsSync(own) ? own : 'tar', ['-xzf', asset.name], { cwd: tmp, timeout: 120000, windowsHide: true }, (err) => resolve(!err));
   });
   try { fs.rmSync(tarball, { force: true }); } catch (_) {}
   // The archive holds js-debug/src/dapDebugServer.js.
