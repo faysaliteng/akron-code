@@ -225,7 +225,7 @@ test('what the app window may write, and the folder a chat may work in, are the 
       }
     }
   }
-  assert.deepEqual(wrong, []); assert.ok(WIN || asked > 200, String(asked));
+  assert.deepEqual(wrong, []); assert.ok(WIN || asked > (MAC ? 200 : 100), String(asked)); // Linux has fewer names for one file: capitals count there
   for (const [i, f] of ['.zshrc', '.ssh/id_rsa', 'Library/LaunchAgents/x.plist', '.autobot/hooks.json', 'work/.git/config', 'work/.git/hooks/pre-commit', 'work/a.txt'].entries()) {
     const second = at(`work/second-${i}`); fs.linkSync(at(f), second);
     assert.equal(!!protectedWriteReason(second), f !== 'work/a.txt', `a hard link to ${f}`); fs.rmSync(second);

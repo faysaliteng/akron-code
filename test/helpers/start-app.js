@@ -96,6 +96,7 @@ boot().then((all) => {
   said('started', all.size, ['git', 'python', 'node'].filter((id) => require(path.join(REPO, 'electron', 'parts.js')).missing(id)));
   later(async () => {
     said('start over');
+    await new Promise((r) => { later(r, 1000); }); // so that what was asked for until now can be told from what is asked for next
     // The other half of the test: the same process, and now something does need a part.
     const r = await require(path.join(REPO, 'electron', 'parts.js')).need('node').catch((e) => ({ ok: false, error: String(e) }));
     said('needed', Boolean(r.ok), r.error || '');
