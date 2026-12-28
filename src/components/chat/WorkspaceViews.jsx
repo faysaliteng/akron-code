@@ -55,6 +55,7 @@ import { EmptyState, ErrorState } from '../common/States.jsx';
 import { ErrorBoundary } from '../common/ErrorBoundary.jsx';
 import { EnvExecRows } from './EnvExecRows.jsx'; // dev containers + WSL in the environment picker (1.8.1)
 import { envIcon } from '../../utils/envSwitch.js';
+import { inPacks } from './MessagePack.jsx';
 
 export function RunActivity({ live, thinking, startedAt, swarmInfo = null, subAgents = null, waitingOk = null }) {
   const now = useTicker(Boolean(live), 500);
@@ -793,7 +794,7 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
   // and in a chat of 2,000 messages going through all of them took three times as long as everything else.
   const tasksAtEnd = live ? 0 : bgTasksCount;
   const drawnMessages = useMemo(
-    () => MessageComponent && messages.map((m, i) => (i < from ? null : <ErrorBoundary key={m.id} scope="message"><MessageComponent m={m} convId={convId} cwd={cwd} idx={i} turnLabel={turnPrompts[i]} subAgentCount={Array.isArray(m.subAgents) ? m.subAgents.length : 0} taskCount={i === lastAssistantIdx ? tasksAtEnd : 0} uiSettings={uiSettings} clock={clock} {...steady} /></ErrorBoundary>)),
+    () => MessageComponent && inPacks(messages.map((m, i) => (i < from ? null : <ErrorBoundary key={m.id} scope="message"><MessageComponent m={m} convId={convId} cwd={cwd} idx={i} turnLabel={turnPrompts[i]} subAgentCount={Array.isArray(m.subAgents) ? m.subAgents.length : 0} taskCount={i === lastAssistantIdx ? tasksAtEnd : 0} uiSettings={uiSettings} clock={clock} {...steady} /></ErrorBoundary>)), from),
     [MessageComponent, messages, from, convId, cwd, turnPrompts, lastAssistantIdx, tasksAtEnd, uiSettings, clock, ...Object.values(steady)], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const liveTurnLabel = useMemo(() => {
