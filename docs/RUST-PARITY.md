@@ -13,7 +13,7 @@ The Rust version replaces the old one on a system when none of its features is o
 | System | Commit | Where | Proofs |
 |---|---|---|---|
 | macOS | c75427f | GitHub, macOS 26 | over-old |
-| macOS | 8384db5 | GitHub's Mac, run 52218822876 | extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, self-update, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
+| macOS | 498dfe1ff396d7bb303f8d20e0b909bdead2b748 | GitHub, macOS, run 52256351725 | calls-proof, extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, self-update, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
 | Windows | c75427f | GitHub, Windows Server 2025 | over-old |
 | Windows | 5c3cfcff | GitHub, Windows Server 2025 x64, run 52236113757 | calls-proof, extension-proof, first-steps-chats, first-steps-project, first-steps-setup, first-steps-user, guest-check, install, page-proof, self-update, smoke, system-proof, tour-atoms, tour-settings, tour, window-proof |
 | Linux | 836cbcf | GitHub, Ubuntu 24.04 | over-old |
@@ -24,8 +24,8 @@ The Rust version replaces the old one on a system when none of its features is o
 |  | lines | macOS: works / open / worse / missing | Windows: works / open / worse / missing | Linux: works / open / worse / missing |
 |---|---|---|---|---|
 | Features | 50 | 50 / 0 / 0 / 0 | 50 / 0 / 0 / 0 | 50 / 0 / 0 / 0 |
-| Channels | 715 | 656 / 59 / 0 / 0 | 661 / 54 / 0 / 0 | 666 / 49 / 0 / 0 |
-| Electron calls and events in use | 199 | 153 / 46 / 0 / 0 | 183 / 16 / 0 / 0 | 172 / 27 / 0 / 0 |
+| Channels | 715 | 665 / 50 / 0 / 0 | 661 / 54 / 0 / 0 | 666 / 49 / 0 / 0 |
+| Electron calls and events in use | 199 | 185 / 14 / 0 / 0 | 183 / 16 / 0 / 0 | 172 / 27 / 0 / 0 |
 
 | From the code alone | lines | macOS: works / worse / missing | Windows: works / worse / missing | Linux: works / worse / missing |
 |---|---|---|---|---|
@@ -39,24 +39,24 @@ The Rust version replaces the old one on a system when none of its features is o
 
 | Feature | macOS | Windows | Linux | from the code | channels seen | proof | still to be seen |
 |---|---|---|---|---|---|---|---|
-| Chat with every AI (API keys, sign-ins, own servers, free router) | works | works | works | works | 40 / 41 / 41 of 48 | the walk through the app (tour.js): 7; a message and its answer (smoke.js): 1 | - |
+| Chat with every AI (API keys, sign-ins, own servers, free router) | works | works | works | works | 41 / 41 / 41 of 48 | the walk through the app (tour.js): 7; a message and its answer (smoke.js): 1 | - |
 | Command line agents (Claude Code, Codex, Gemini, Copilot, Kimi, Cursor, OpenCode …) | works | works | works | works | 10 / 10 / 10 of 19 | the walk through the app (tour.js): 3 | - |
 | Sub-agents, swarm, teammates | works | works | works | works | 20 / 20 / 20 of 20 | the walk through the app (tour.js): 4 | - |
 | SwoopDive with its button, bar and pointer | works | works | works | works | 11 / 11 / 11 of 12 | the walk through the app (tour.js): 2; it sees a real screen (tour.js --show): 1; macOS: its windows, its sign, Stop (window-proof.js): 8; Windows: its windows, its sign, Stop (window-proof.js): 7; Linux: its windows, its sign, Stop (window-proof.js): 3 | - |
 | Voice: typing, reading aloud, talking | works | works | works | works | 3 / 3 / 3 of 3 | the walk through the app (tour.js): 2; a spoken sentence becomes text (tour.js --show): 1; the microphone, also while the window is hidden (page-proof.js): 1 | - |
 | Browser pane with the agent's own tools | works | works | works | works | 30 / 30 / 30 of 30 | pages, tabs, the agent's hands, what a page may not (guest-check.js): 18; pictures of a page (page-proof.js): 2 | - |
 | Live preview of the user's own app | works | works | works | works | 1 / 1 / 1 of 1 | a dev server in its frame, what goes wrong there, an element picked (guest-check.js): 4 | - |
-| Browser extension in the user's Chrome | works | works | works | works | 2 / 3 / 3 of 4 | the walk through the app (tour.js): 2 | - |
+| Browser extension in the user's Chrome | works | works | works | works | 3 / 3 / 3 of 4 | the walk through the app (tour.js): 2 | - |
 | VS Code extensions (views, icons, themes) | works | works | works | works | 6 / 6 / 6 of 10 | the walk through the app (tour.js): 2; windows of extensions with their background (extension-proof.js): 7 | - |
 | Terminals | works | works | works | works | 14 / 14 / 14 of 14 | the walk through the app (tour.js): 4; a command typed into the terminal (smoke.js): 1 | - |
 | Editor, files, search, language servers | works | works | works | works | 35 / 35 / 35 of 35 | the walk through the app (tour.js): 7; open a project, change a file, save it (first-steps.js): 9 | - |
-| Debugger and notebooks | works | works | works | works | 10 / 11 / 11 of 11 | the walk through the app (tour.js): 3 | - |
+| Debugger and notebooks | works | works | works | works | 11 / 11 / 11 of 11 | the walk through the app (tour.js): 3 | - |
 | Git, pull requests, git accounts | works | works | works | works | 38 / 38 / 38 of 41 | the walk through the app (tour.js): 6 | - |
 | Worktrees | works | works | works | works | 10 / 10 / 10 of 10 | the walk through the app (tour.js): 1 | - |
 | SSH, remote computers, containers, virtual machines | works | works | works | works | 19 / 16 / 21 of 24 | the walk through the app (tour.js): 3 | - |
 | Cloud tasks and sync | works | works | works | works | 29 / 29 / 29 of 30 | the walk through the app (tour.js): 1 | - |
-| MCP servers and connectors | works | works | works | works | 14 / 15 / 15 of 15 | the walk through the app (tour.js): 1 | - |
-| Skills, plugins, agents, hooks | works | works | works | works | 31 / 33 / 33 of 34 | the walk through the app (tour.js): 3 | - |
+| MCP servers and connectors | works | works | works | works | 15 / 15 / 15 of 15 | the walk through the app (tour.js): 1 | - |
+| Skills, plugins, agents, hooks | works | works | works | works | 33 / 33 / 33 of 34 | the walk through the app (tour.js): 3 | - |
 | Memory, notebooks, documents, notepads | works | works | works | works | 32 / 32 / 32 of 32 | the walk through the app (tour.js): 6 | - |
 | Automations and schedules | works | works | works | works | 5 / 5 / 5 of 6 | the walk through the app (tour.js): 1 | - |
 | Phone link | works | works | works | works | 8 / 8 / 8 of 8 | the walk through the app (tour.js): 1 | - |
@@ -106,58 +106,29 @@ Nothing.
 | `App.dock` | works | open | open | main.js, notifications.js |  |
 | `App.hide` | works | open | open | swoopdive-underneath.js |  |
 | `App.setAppUserModelId` | open | open | open | main.js | toasts carry the app's own id: written, not tried in the app yet |
-| `App.setAsDefaultProtocolClient` | open | works | works | main.js | written, not tried in the app yet; the schemes must also stand in the packages |
-| `App.setLoginItemSettings` | open | works | open | app-system.js | macOS 13 and newer, and Windows: written, not tried (a test build must not enter itself) |
+| `App.setLoginItemSettings` | works | works | open | app-system.js | macOS 13 and newer, and Windows: written, not tried (a test build must not enter itself) |
 | `BrowserWindow#query-session-end` | open | works | open | last-window-guard.js |  |
 | `BrowserWindow#session-end` | open | works | open | last-window-guard.js, quit-guard.js |  |
 | `BrowserWindow.flashFrame` | open | works | open | notifications.js |  |
-| `BrowserWindow.getOpacity` | open | works | open | swoopdive-underneath.js |  |
+| `BrowserWindow.getOpacity` | works | works | open | swoopdive-underneath.js |  |
 | `BrowserWindow.isContentProtected` | works | open | open | swoopdive-underneath.js |  |
 | `BrowserWindow.isFocusable` | works | open | open | ipc/ipc-swoopdive.js |  |
 | `BrowserWindow.maximize` | works | open | open | window-modes.js, windowstate.js |  |
 | `BrowserWindow.moveTop` | open | works | works | computer-hud.js |  |
-| `BrowserWindow.setEnabled` | open | works | works | bridge-approval.js, ipc/ipc-bugbot.js, ipc/ipc-features.js, ipc/ipc-windows-extensions.js +1 |  |
-| `BrowserWindow.setFullScreen` | open | works | works | window-modes.js |  |
 | `BrowserWindow.setShape` | open | works | works | swoopdive-underneath.js | SwoopDive, the hole in the window beneath: Windows written, not yet seen; macOS and Linux never ask for it (swoopdive-underneath.js) |
 | `BrowserWindow.setTitleBarOverlay` | open | works | open | ipc/ipc-features.js, main.js | the window's own strip with its buttons |
 | `BrowserWindow.unmaximize` | works | open | open | window-modes.js |  |
-| `Clipboard.readImage` | open | works | works | native-clipboard.js |  |
-| `Clipboard.readText` | open | works | works | commands.js, native-clipboard.js |  |
-| `Clipboard.write` | open | works | works | swoopdive/src/own/hands.js |  |
-| `Clipboard.writeImage` | open | works | works | ctx-image-items.js, ipc/ipc-features-2.js, window-modes.js |  |
-| `Clipboard.writeText` | open | works | works | ctx-image-items.js, native-clipboard.js |  |
-| `CommandLine.getSwitchValue` | open | works | works | app-system.js | as above |
-| `CommandLine.removeSwitch` | open | works | works | debug-port-guard.js | as above |
-| `DesktopCapturer.getSources` | open | works | works | computer.js, computeruse.js, ipc/ipc-swoopdive.js | the screens; macOS asks for the permission with it and makes the picture with its own tool, Windows and Linux in the shell (none on Wayland, where the desktop keeps it). Single windows are not in the list: computer.js takes those with the system's tools |
-| `Dialog.showErrorBox` | open | works | works | main.js |  |
-| `Dialog.showMessageBox` | open | works | works | ipc/ipc-phone.js, ipc/ipc-windows-extensions.js, ipc-confirm.js, last-window-guard.js +3 |  |
-| `Dialog.showOpenDialog` | open | works | works | ipc/ipc-features-2.js, ipc/ipc-features.js, ipc/ipc-runtimes.js, keybindings.js |  |
-| `Dialog.showSaveDialog` | open | works | works | ipc/ipc-features-2.js, ipc/ipc-runtimes.js, ipc/ipc-windows-extensions.js |  |
-| `Dock.bounce` | open | open | open | ipc/ipc-phone.js, notifications.js |  |
+| `Dock.bounce` | works | open | open | ipc/ipc-phone.js, notifications.js |  |
 | `Dock.setBadge` | works | open | open | notifications.js |  |
-| `Menu.setApplicationMenu` | open | works | works | ipc/ipc-windows-extensions.js |  |
-| `NativeTheme#updated` | open | works | works | main.js |  |
 | `PowerMonitor.getSystemIdleTime` | open | open | works | swoopdive-underneath.js | Linux: X11, GNOME and KDE; other Wayland desktops do not say it ("in use"), as with Electron |
-| `Protocol.handle` | open | works | works | main.js, window-security.js |  |
-| `Protocol.isProtocolHandled` | open | works | works | ipc/ipc-windows-extensions.js |  |
 | `SafeStorage.decryptString` | works | works | open | secretstore.js, swoopdive-host.js | with the key above |
 | `SafeStorage.encryptString` | works | works | open | secretstore.js, swoopdive-host.js | with the key above |
 | `Screen.dipToScreenRect` | open | works | open | swoopdive-underneath.js |  |
 | `Screen.screenToDipPoint` | open | works | open | ipc/ipc-swoopdive.js |  |
-| `Shell.beep` | open | works | works | desktop-recorder.js |  |
 | `SystemPreferences.getMediaAccessStatus` | works | open | open | computeruse.js, ipc/ipc-self-heal.js |  |
 | `SystemPreferences.isTrustedAccessibilityClient` | works | open | open | computer.js, computeruse.js, ipc/ipc-self-heal.js, ipc/ipc-swoopdive.js |  |
 | `Tray#click` | open | open | open | main.js |  |
 | `WebContents#did-navigate-in-page` | works | works | open | computer-hud.js |  |
-| `WebContents#input-event` | open | works | works | ipc/ipc-windows-extensions.js |  |
-| `WebContents.closeDevTools` | open | works | works | browser.js |  |
-| `WebContents.copyImageAt` | open | works | works | ctx-image-items.js |  |
-| `WebContents.getOSProcessId` | open | works | works | perf-probe.js |  |
-| `WebContents.postMessage` | open | works | works | ide/codebase-index.js, ide/pty-worker.js, ide/pty.js, ipc/ipc-voice.js +4 |  |
-| `WebContents.toggleDevTools` | open | works | works | main.js |  |
-| `WebRequest.onBeforeRequest` | open | works | works | verify-ui.js |  |
-| `WebRequest.onCompleted` | open | works | works | verify-ui.js |  |
-| `WebRequest.onErrorOccurred` | open | works | works | verify-ui.js |  |
 
 ## Channels not seen yet
 
@@ -165,7 +136,7 @@ Their handler is there. One that only refused in the trial (no account, no key) 
 
 | System | channels |
 |---|---|
-| macOS | 59: autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:configurePlugin, autobot:cu, autobot:depsInstallLsp, autobot:devcontainerStop, autobot:devcontainerUp, autobot:expandMcpPrompt, autobot:extBridgeInstallBrowser, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevAddMcp, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:replyRecap, autobot:repoPackAddWorkflow, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:runtimesUpdate, autobot:slidesUpload, autobot:testPlugin, autobot:tinySample, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ide:dapInstallAdapter, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
+| macOS | 50: autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:cu, autobot:depsInstallLsp, autobot:devcontainerStop, autobot:devcontainerUp, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:replyRecap, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:slidesUpload, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
 | Windows | 54: autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:cu, autobot:depsInstallLsp, autobot:devcontainerStop, autobot:devcontainerUp, autobot:envTestSsh, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:replyRecap, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:slidesUpload, autobot:speak, autobot:sshListDir, autobot:sshTrustHostKey, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
 | Linux | 49: autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:cu, autobot:depsInstallLsp, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:replyRecap, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:slidesUpload, autobot:speak, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
 
@@ -192,10 +163,10 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | components/ProactiveDashboard.jsx | 5 / 5 / 5 | 5 |
 | components/ProjectTrustCard.jsx | 1 / 1 / 1 | 1 |
 | components/QuestionDock.jsx | 13 / 12 / 13 | 14 |
-| components/StatusBar.jsx | 27 / 27 / 28 | 29 |
+| components/StatusBar.jsx | 28 / 27 / 28 | 29 |
 | components/browser/BrowserPaneView.jsx (has guest pages) | 28 / 27 / 28 | 29 |
 | components/chat/AddDocsDialog.jsx | 1 / 1 / 1 | 1 |
-| components/chat/AgentTerminal.jsx | 31 / 31 / 32 | 35 |
+| components/chat/AgentTerminal.jsx | 32 / 31 / 32 | 35 |
 | components/chat/AgentTerminals.jsx | 2 / 2 / 2 | 2 |
 | components/chat/CacheTimerChip.jsx | 1 / 1 / 1 | 1 |
 | components/chat/ClaudeImportBanner.jsx | 2 / 2 / 2 | 2 |
@@ -204,15 +175,15 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | components/chat/EnvExecRows.jsx | 3 / 3 / 4 | 4 |
 | components/chat/EnvPanelRows.jsx | 3 / 3 / 3 | 3 |
 | components/chat/EnvPanelView.jsx | 60 / 56 / 60 | 65 |
-| components/chat/InputBarView.jsx | 272 / 273 / 278 | 297 |
+| components/chat/InputBarView.jsx | 277 / 273 / 278 | 297 |
 | components/chat/IssuesPrCard.jsx | 31 / 30 / 31 | 33 |
-| components/chat/LibraryViews.jsx | 29 / 31 / 31 | 33 |
+| components/chat/LibraryViews.jsx | 31 / 31 / 31 | 33 |
 | components/chat/ModelPickerPopover.jsx | 23 / 22 / 23 | 27 |
 | components/chat/PaneControls.jsx | 14 / 13 / 14 | 15 |
 | components/chat/PlanUsageCard.jsx | 1 / 1 / 1 | 1 |
 | components/chat/PluginsMenu.jsx | 5 / 5 / 5 | 6 |
 | components/chat/PrReviewList.jsx | 27 / 26 / 27 | 29 |
-| components/chat/PromptSuggestions.jsx | 1 / 2 / 2 | 3 |
+| components/chat/PromptSuggestions.jsx | 2 / 2 / 2 | 3 |
 | components/chat/ReadAloudButton.jsx | 16 / 15 / 16 | 17 |
 | components/chat/RemoteControlRow.jsx | 7 / 7 / 7 | 7 |
 | components/chat/SideChatPane.jsx | 14 / 13 / 14 | 15 |
@@ -221,17 +192,17 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | components/chat/StreamingMarkdown.jsx | 13 / 12 / 13 | 14 |
 | components/chat/TokenUsageChip.jsx | 13 / 12 / 13 | 14 |
 | components/chat/VmLiveView.jsx | 1 / 1 / 1 | 3 |
-| components/chat/WorkspaceViews.jsx | 203 / 203 / 207 | 216 |
+| components/chat/WorkspaceViews.jsx | 207 / 203 / 207 | 216 |
 | components/chat/WorktreeChip.jsx | 18 / 17 / 18 | 19 |
 | components/common/ErrorBoundary.jsx | 1 / 1 / 1 | 1 |
 | components/customizations/ClaudeMarketplaces.jsx | 18 / 18 / 18 | 18 |
-| components/customizations/CustomizationsHub.jsx | 38 / 40 / 40 | 42 |
+| components/customizations/CustomizationsHub.jsx | 40 / 40 / 40 | 42 |
 | components/customizations/DesktopRecorderPanel.jsx | 1 / 1 / 1 | 1 |
-| components/customizations/FeaturedPacks.jsx | 4 / 5 / 5 | 6 |
+| components/customizations/FeaturedPacks.jsx | 5 / 5 / 5 | 6 |
 | components/customizations/OrcaPlugins.jsx | 20 / 20 / 20 | 21 |
 | components/customizations/PluginReviews.jsx | 3 / 3 / 3 | 3 |
-| components/firstrun/FirstRun.jsx | 73 / 71 / 75 | 85 |
-| components/firstrun/FirstRunSettings.jsx | 28 / 29 / 29 | 31 |
+| components/firstrun/FirstRun.jsx | 74 / 71 / 75 | 85 |
+| components/firstrun/FirstRunSettings.jsx | 29 / 29 / 29 | 31 |
 | components/firstrun/LookPicker.jsx | 3 / 3 / 3 | 3 |
 | components/inbox/ActivityInbox.jsx | 2 / 2 / 3 | 3 |
 | components/inbox/AgentHub.jsx | 11 / 11 / 12 | 12 |
@@ -263,7 +234,7 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | ide/FimSettingsButton.jsx | 14 / 13 / 14 | 15 |
 | ide/GitPanel.jsx | 22 / 22 / 22 | 22 |
 | ide/IdeStatusBar.jsx | 17 / 16 / 17 | 18 |
-| ide/IdeWorkbench.jsx | 93 / 93 / 94 | 96 |
+| ide/IdeWorkbench.jsx | 94 / 93 / 94 | 96 |
 | ide/InlineEditWidget.jsx | 4 / 4 / 4 | 4 |
 | ide/MindMapView.jsx | 1 / 1 / 1 | 1 |
 | ide/MonacoPane.jsx | 21 / 20 / 21 | 22 |
@@ -273,8 +244,8 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | ide/TerminalCmdK.jsx | 2 / 2 / 2 | 2 |
 | ide/TerminalPanel.jsx | 18 / 18 / 18 | 18 |
 | ide/ThemesPanel.jsx | 14 / 13 / 14 | 16 |
-| ide/debug/DebugView.jsx | 0 / 1 / 1 | 1 |
-| ide/lazyViews.jsx | 94 / 94 / 95 | 97 |
+| ide/debug/DebugView.jsx | 1 / 1 / 1 | 1 |
+| ide/lazyViews.jsx | 95 / 94 / 95 | 97 |
 | ide/preview/LivePreviewPane.jsx (has guest pages) | 4 / 4 / 4 | 4 |
 | ide/scm/MergeEditor.jsx | 5 / 5 / 5 | 5 |
 | ide/scm/ScmDiffView.jsx | 3 / 3 / 3 | 3 |
@@ -285,8 +256,8 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | components/settings/BugBotRelayCard.jsx | 9 / 9 / 9 | 9 |
 | components/settings/DocsIndexCard.jsx | 2 / 2 / 2 | 2 |
 | components/settings/ExecEnvCards.jsx | 2 / 2 / 4 | 4 |
-| components/settings/ExtendedSettingsPanels.jsx | 27 / 28 / 28 | 30 |
-| components/settings/HealthResetPanel.jsx | 27 / 28 / 28 | 30 |
+| components/settings/ExtendedSettingsPanels.jsx | 28 / 28 / 28 | 30 |
+| components/settings/HealthResetPanel.jsx | 28 / 28 / 28 | 30 |
 | components/settings/LinearAgentCard.jsx | 6 / 6 / 6 | 7 |
 | components/settings/LinkOpenRow.jsx | 2 / 2 / 2 | 2 |
 | components/settings/LookLayoutCard.jsx | 3 / 3 / 3 | 3 |
@@ -294,16 +265,16 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | components/settings/NetworkPrivacyCard.jsx | 2 / 2 / 2 | 2 |
 | components/settings/OrchPaidProvidersPanel.jsx | 13 / 13 / 13 | 16 |
 | components/settings/OrgSection.jsx | 2 / 2 / 2 | 2 |
-| components/settings/ParadevIntegrationCard.jsx | 2 / 3 / 3 | 5 |
+| components/settings/ParadevIntegrationCard.jsx | 3 / 3 / 3 | 5 |
 | components/settings/PartsSection.jsx | 1 / 1 / 1 | 1 |
 | components/settings/PhoneLinkCard.jsx | 6 / 6 / 6 | 6 |
 | components/settings/PlanUsagePanel.jsx | 1 / 1 / 1 | 1 |
 | components/settings/ProjectSettingsPanel.jsx | 1 / 1 / 1 | 1 |
 | components/settings/RemotePairing.jsx | 2 / 2 / 2 | 2 |
-| components/settings/SettingsModalBody.jsx | 325 / 328 / 333 | 360 |
-| components/settings/SettingsSections.jsx | 71 / 69 / 73 | 83 |
+| components/settings/SettingsModalBody.jsx | 332 / 328 / 333 | 360 |
+| components/settings/SettingsSections.jsx | 72 / 69 / 73 | 83 |
 | components/settings/SettingsSyncCard.jsx | 9 / 9 / 9 | 9 |
-| components/settings/SettingsView.jsx | 325 / 328 / 333 | 360 |
+| components/settings/SettingsView.jsx | 332 / 328 / 333 | 360 |
 | components/settings/ShortcutsEditor.jsx | 3 / 3 / 3 | 3 |
 | components/settings/StorageSection.jsx | 1 / 1 / 1 | 1 |
 | components/settings/UsageHistorySection.jsx | 13 / 12 / 13 | 14 |
@@ -311,7 +282,7 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | components/settings/YourServerSection.jsx | 1 / 1 / 1 | 1 |
 | App.jsx (has guest pages) | 84 / 84 / 84 | 85 |
 | main.jsx | 2 / 2 / 2 | 2 |
-| hooks/slashCommands.jsx | 25 / 26 / 26 | 26 |
+| hooks/slashCommands.jsx | 26 / 26 / 26 | 26 |
 | hooks/useAppResilience.js | 9 / 9 / 9 | 9 |
 | hooks/useAutobotEventStream.js | 3 / 3 / 3 | 3 |
 | hooks/useComposerVoice.js | 1 / 1 / 1 | 1 |
