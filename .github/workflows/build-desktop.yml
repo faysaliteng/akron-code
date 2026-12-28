@@ -79,11 +79,9 @@ jobs:
       - name: Performance budgets
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run perf:budgets -- --only cold,first-token
-          else
-            npm run perf:budgets -- --only cold,first-token
-          fi
+          # The starts need the program of a finished build, which this job has not got, and a graphics card, which
+          # these machines have not got: they are measured on a real computer before a release (docs/PERF-BUDGETS.md, --app).
+          npm run perf:budgets -- --only first-token
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

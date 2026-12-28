@@ -47,6 +47,9 @@ npm run perf:budgets -- --only installer --installers release
 npm run perf:budgets -- --runs 5 --out /tmp/perf.json --no-fail
 ```
 
+The starts need the program of a finished build (`--app <program>`) and a graphics card, which GitHub's machines have not got: CI
+measures the agent loop on every push, and the starts are measured on a real computer before a release.
+
 On Linux without a display, wrap it in `xvfb-run -a`. `AKRON_PERF_KEEP=1` keeps each run's throwaway home
 (its `.autobot/logs/debug.jsonl` has the turn's `run` stages and `perf` stalls).
 

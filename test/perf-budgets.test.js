@@ -193,7 +193,7 @@ test('the probes are wired but never run inside npm test, and the hooks stay sma
   // CI: a perf job on Linux (xvfb) and macOS that uploads the report, and the installer budget after packaging.
   const ci = read('.github', 'workflows', 'build-desktop.yml');
   assert.match(ci, /perf-budgets:\n/);
-  assert.match(ci, /xvfb-run -a [^\n]*npm run perf:budgets/);
+  assert.match(ci, /npm run perf:budgets -- --only first-token\n/, 'the starts need a finished build and a graphics card: a real computer, before a release');
   assert.match(ci, /macos-latest\]/);
   assert.match(ci, /path: perf-report\/perf-report\.json/);
   assert.match(ci, /run-budgets\.js --only installer --installers release/);
