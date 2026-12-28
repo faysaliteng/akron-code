@@ -18,6 +18,7 @@ const { sealedEnv } = require('../../test/helpers/sealed-env');
 // name, what it is, goal for the middle value, goal for the slowest one (ms)
 const GOALS = [
   ['longChat', 'chat with 2,000 messages, opened', 500],
+  ['staysAtEnd', 'that chat when its beginning is there too: pixels away from its end', 3, 3],
   ['longChatAgain', 'the same chat, opened again after another one', 500],
   ['chatLetters', 'a letter in the message field, that chat open', 50, 100],
   ['search', 'a word searched in all chats', 300],

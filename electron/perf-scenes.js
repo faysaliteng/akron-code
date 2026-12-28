@@ -35,6 +35,8 @@ const inPage = (body) => `(async () => { ${HELP} const B = ${B}; ${body} })()`;
 const SCENES = {
   // A chat of 2,000 messages: click in the list until its last message is on the screen. First, and after another chat.
   longChat: inPage('await until(composer, "the chat page"); return open(B.long.title, B.long.last);'),
+  // Its beginning comes in above the last messages: when all are there, the chat still stands at its end (pixels away from it).
+  staysAtEnd: inPage('const c = [...document.querySelectorAll(".chat")].find((e) => e.clientHeight > 0); await until(() => c.querySelectorAll(".msg[data-msg-id]").length >= B.long.messages, "all messages of the long chat", 40000); await rest(1200); return Math.max(0, Math.round(c.scrollHeight - c.scrollTop - c.clientHeight));'),
   longChatAgain: inPage('await open(B.small.title, B.small.last); await rest(500); return open(B.long.title, B.long.last);'),
   // A letter in the message field, with that chat open above it.
   chatLetters: inPage('const e = composer(); e.focus(); const n = e.value.length; const ms = await letters((c) => write(e, c), (k) => e.value.length === n + k); e.select(); document.execCommand("delete"); return ms;'),

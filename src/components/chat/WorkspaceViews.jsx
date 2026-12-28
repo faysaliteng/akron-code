@@ -56,6 +56,7 @@ import { ErrorBoundary } from '../common/ErrorBoundary.jsx';
 import { EnvExecRows } from './EnvExecRows.jsx'; // dev containers + WSL in the environment picker (1.8.1)
 import { envIcon } from '../../utils/envSwitch.js';
 import { inPacks } from './MessagePack.jsx';
+import { KeepPlace } from './KeepPlace.jsx';
 
 export function RunActivity({ live, thinking, startedAt, swarmInfo = null, subAgents = null, waitingOk = null }) {
   const now = useTicker(Boolean(live), 500);
@@ -1066,6 +1067,7 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
         </div>
       )}
       {MessageComponent && conv && <ArchivedHistory conv={conv} MessageComponent={MessageComponent} onRestore={onRestoreArchive} messageProps={{ convId, cwd, uiSettings, copyMessage, editMessage, deleteMessage, retryMessage, forkFromMessage, shareFromMessage, onOpenReview, onPromptAction, onOpenInIde, onOpenMediaStudio, onConfigureMediaKey }} />}
+      <KeepPlace box={chatRootRef} chat={convId} from={from} />
       {drawnMessages}
       {live && <div className="msg assistant">
         {(!uiSettings || uiSettings.showAvatars !== false) && <div className="avatar avatar-assistant"><Logo size={20} /></div>}
