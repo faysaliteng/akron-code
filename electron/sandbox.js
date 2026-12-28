@@ -573,7 +573,46 @@ function readChecker() {
     if (!kept || kept.key !== key || now - kept.at >= CHECKER_MS) kept = { key, at: now, forms: credentialForms(targets) };
     return kept.forms;
   };
-  return (p) => readVerdict(p, forms);
+  const check = (p) => readVerdict(p, forms);
+  /** The same question for files of one folder: their verdicts in the order of `names`, all as things are at this moment. The
+   *  folder and what is above it are looked up once for them; nothing of it is kept for the next call. */
+  check.folder = (dir, names) => {
+    const out = [];
+    for (let i = 0; i < names.length; i += 500) { // a large folder in parts, so that nothing gets older than CHECKER_MS says
+      let plain = null;
+      try { plain = plainFiles(dir, forms()); } catch (_) {}
+      for (const n of names.slice(i, i + 500)) out.push((plain && plain(n)) || check(path.join(dir, n)));
+    }
+    return out;
+  };
+  return check;
+}
+
+/**
+ * For the files of a folder: (name) => true when the full check would allow it for the same reasons as every plain file
+ * there; false: ask the full check. It never refuses by itself. null: this folder has no plain files, because the user's
+ * lists name paths, or the folder is protected, linked into ~/.ssh, or opened by an unusual path.
+ */
+function plainFiles(dir, { fileSet, dirList, sshDirs, byId, links }) {
+  const pol = load().sandbox; const lists = pol.filesystem || {};
+  if (pol.enabled && (lists.allowManagedReadPathsOnly || (lists.denyRead || []).length || (lists.allowRead || []).length)) return null;
+  if (typeof dir !== 'string' || expandPath(dir) !== dir) return null;
+  const { written, real, forms, here, memo } = askedPath(dir);
+  if (written !== dir || !here || !here.id || !here.st.isDirectory()) return null;
+  if (process.platform === 'darwin' && here.st.dev === same.look('/dev', memo).st.dev) return null;
+  if (!links.whole || (links.folders.length && [written, real].some((p) => [...same.upwards(p)].some((c) => { const l = same.look(c, memo); return l && links.ids.has(l.id || realpathOrResolved(c)); })))) return null;
+  const names = [...new Set([...forms, ...forms.flatMap((f) => same.otherNames(f, byId, memo))])];
+  const closed = [...dirList, ...sshDirs];
+  if (names.map(foldAll).some((t) => closed.some((d) => t === d || t.startsWith(d + path.sep)))) return null;
+  return (name) => {
+    if (!name || name === '.' || name === '..' || /[\\/\0]/.test(name) || (process.platform === 'win32' && /[~:]|[. ]$/.test(name))) return false;
+    const p = path.join(dir, name);
+    if (expandPath(p) !== p) return false;
+    let st = null;
+    try { st = fs.lstatSync(p, { bigint: true, throwIfNoEntry: false }); } catch (_) {}
+    if (!st || !st.isFile() || st.nlink !== 1n || !st.ino || st.dev !== here.st.dev || byId.has(`${st.dev}:${st.ino}`)) return false; // a link, a second name, a file that a rule names
+    return !names.some((d) => { const t = foldAll(path.join(d, name)); return fileSet.has(t) || closed.includes(t); });
+  };
 }
 
 function readVerdict(p, forms0) {

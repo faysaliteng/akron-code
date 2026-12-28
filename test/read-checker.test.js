@@ -4,6 +4,7 @@ require('./helpers/seal-home'); // sealed temp home (never the owner's real file
 // links, the policy and the homes change under it. The verdicts themselves: sandbox-verdicts.test.js. Every file is made up.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const fs = require('node:fs');
 const { H, O, sandbox, at, put, makeHome, POLICIES, policy, PATHS, letter, onSystem } = require('./helpers/made-up-home');
 
@@ -26,6 +27,35 @@ test('the same verdict for every path and policy, with one checker for all of th
 // Things that change between two questions to the SAME checker.
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const noLinks = process.platform === 'win32' && 'needs links';
+
+test('files asked together, folder by folder, get the verdicts they get one by one', () => {
+  makeHome(); process.chdir(at('work'));
+  const links = process.platform !== 'win32';
+  put('.zlinked/id_far'); fs.writeFileSync(at('.zlinked/id_far'), `-----BEGIN ${'PRIVATE'} KEY-----\nmade up\n`); put('.zlinked/notes.txt'); fs.linkSync(at('.ssh/id_rsa'), at('work/hard-key')); fs.linkSync(at('work/a.txt'), at('work/hard-a'));
+  const wrong = []; const seen = {}; let asked = 0; let plain = 0;
+  const all = []; const walk = (d) => { let e; try { e = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { return; } all.push([d, [...e.map((x) => x.name), 'new', '.', '..', '', '../work/a.txt', 'a.txt ', '~', '$HOME', 'ID_RSA', '\u212ano\u0077n_hosts', '.net\u0072c', '.NETRC', 'id_r\u017fa', 'x'.repeat(300)]]); for (const x of e) if (x.isDirectory()) walk(path.join(d, x.name)); };
+  walk(H); walk(O);
+  const more = links ? ['work/link-dir', 'work/link-up', 'other/to-deny', 'other/to-work', 'work/out', 'none', 'work/a.txt'].map(at) : [];
+  if (process.platform === 'darwin') more.push(...[at('.ssh'), at('work'), H, at('.autobot')].flatMap((d) => ['/System/Volumes/Data' + d, '/.nofollow' + d, d.toUpperCase()]), '/dev', '/dev/fd', '/');
+  for (const d of [...more, `${at('work')}/`, `${at('work')}/../.ssh`, '~/.ssh', '~/work', 'open', '.', '', at('work') + ' ']) all.push([d, ['id_rsa', 'config', 'a.txt', 'secrets.json', '.netrc', 'x.txt', 'y.txt', 'null', '0']]);
+  const some = Object.entries(POLICIES);
+  for (const linked of links ? [false, true] : [false]) {
+    if (linked) fs.symlinkSync(at('.zlinked'), at('.ssh/far'));
+    for (const system of new Set(['linux', process.platform])) onSystem(system, () => {
+      for (const [name, p] of some) {
+        policy(p); const one = sandbox.readChecker();
+        for (const [d, names] of all) {
+          const got = one.folder(d, names);
+          names.forEach((n, i) => { asked++; const want = sandbox.isReadAllowed(path.join(d, n)); const w = want === true ? '.' : 'x'; seen[w] = (seen[w] || 0) + 1; if (got[i] === true && want === true) plain++; if (JSON.stringify(got[i]) !== JSON.stringify(want)) wrong.push(`${system} ${name} ${d} | ${n}: ${JSON.stringify(got[i])}, but ${JSON.stringify(want)}`); });
+        }
+      }
+    });
+  }
+  policy({}); if (links) fs.rmSync(at('.ssh/far')); fs.rmSync(at('work/hard-key')); fs.rmSync(at('work/hard-a')); fs.rmSync(at('.zlinked'), { recursive: true });
+  assert.deepEqual(wrong.slice(0, 30), [], `${wrong.length} of ${asked}`);
+  assert.ok(asked > 5000 && plain > 500 && seen.x > 500, JSON.stringify({ asked, plain, seen }));
+  if (process.env.AKRON_COUNT) console.log(JSON.stringify({ asked, plain, seen }));
+});
 
 test('what changes between two questions counts at once: folders swapped for links, the policy, the homes', { skip: noLinks }, () => {
   makeHome(); process.chdir(H); policy({});
