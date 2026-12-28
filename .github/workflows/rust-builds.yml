@@ -287,6 +287,10 @@ jobs:
         timeout-minutes: 30
         run: |
           unset AKRON_RAN # nothing beside the app while it is measured
+          # With [frames] too: what one picture costs and which part of the page makes it dear, with the page's layers and without.
+          if ${{ contains(github.event.head_commit.message, '[frames]') }}; then
+            for plain in 0 1; do echo "== WEBKIT_DISABLE_COMPOSITING_MODE=$plain"; WEBKIT_DISABLE_COMPOSITING_MODE=$plain sh scripts/tauri/on-screen.sh node scripts/perf/frame-cost.js "$BIN"; done; exit 0
+          fi
           sh scripts/tauri/on-screen.sh node scripts/perf/scenes.js "$BIN" --runs 5 --out test-output/scenes.json
       # Windows, right-click menu, dialogs, pictures, PDF, browser pane and live preview on the running test build.
       # All of it visible: nobody sits here. On a person's computer the same scripts run unseen and leave these parts out.
