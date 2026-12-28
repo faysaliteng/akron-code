@@ -478,7 +478,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
         const a = agent;
         return { ok: true, enabled: flagOn(), platform, supported: SUPPORTED_PLATFORMS.has(platform), helper, engine: dd ? dd.status() : null, loop: loopStatus(), voice: voice.status(), grants: grants.list(), journal: journal.file,
           speeds: SPEEDS, monitor: a && a.monitor ? a.monitor.status() : null, watcher: a && a.watcher ? { on: a.watcher.isOn(), info: a.watcher.info() } : null, web: a && a.web ? { available: a.web.available(), page: a.web.page() } : null,
-          fastTier: !!(a && a.model && a.model.hasFast && a.model.hasFast()), live: liveInfo(), judge: a && a.judge ? a.judge.stats() : null, warmed: !!(a && a.status().warmed) };
+          fastTier: !!(a && a.model && a.model.hasFast && a.model.hasFast()), live: liveInfo(), judge: a && a.judge ? a.judge.stats() : null, answersComputer: answersSystem(), speak: settings().deepdiveSpeak === true, warmed: !!(a && a.status().warmed) };
       }
       // The button at the message box. `only`: this chat works through SwoopDive and nothing else, or not any more.
       if (op === 'only') {

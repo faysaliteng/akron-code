@@ -56,14 +56,15 @@ async function main(bin) {
   try {
     await app.until("document.querySelector('#root') && document.querySelector('#root').children.length > 0", { ms: 40000 });
     const MADE = ['a window that is made while others are closing stays', async () => {
-        const v = await node(`const channel = require('./channel'); const bad = []; const state = (w) => channel.host('window.call', { label: w._label, m: 'state' });
-          for (let i = 0; i < 40; i += 1) {
+        const v = await node(`const channel = require('./channel'); const bad = []; const end = Date.now() + 60000; let made = 0; // GitHub's Mac needs a second and more for each window
+          const soon = (p, what) => Promise.race([p, new Promise((_r, no) => setTimeout(() => no(new Error('no answer in 30 s: ' + what)), 30000))]); const state = (w) => channel.host('window.call', { label: w._label, m: 'state' });
+          for (let i = 0; i < 40 && Date.now() < end; i += 1) {
             const make = () => { const w = new BrowserWindow({ width: 400, height: 300, show: false, transparent: i % 2 === 0, frame: i % 2 === 1 }); w.loadURL('about:blank').catch(() => {}); return w; };
-            const old = [make(), make(), make()]; await Promise.all(old.map((w) => w._q)); for (const w of old) w.destroy(); const next = [make(), make()];
-            for (const w of next) try { await w._q; await state(w); await wait(15); await state(w); } catch (e) { bad.push(e.message); }
+            const old = [make(), make(), make()]; try { await soon(Promise.all(old.map((w) => w._q)), 'three new windows'); } catch (e) { bad.push(e.message); } for (const w of old) w.destroy(); const next = [make(), make()];
+            for (const w of next) try { await soon(w._q, 'the window made while others closed'); await soon(state(w), 'its state'); await wait(15); await soon(state(w), 'its state, later'); made += 1; } catch (e) { bad.push(e.message); }
             for (const w of next) w.destroy();
-          } return bad;`, { ms: 120000 });
-        assert.deepStrictEqual(v, []); return '80 windows';
+          } return { bad, made };`, { ms: 120000 });
+        assert.deepStrictEqual(v.bad, []); assert.ok(v.made >= 16, `only ${v.made} windows`); return `${v.made} windows`;
     }];
     if (mac) {
       await check('swoopdive', 'the window fades and is solid again', async () => {
@@ -134,7 +135,10 @@ async function main(bin) {
       await check('swoopdive', 'the first click on Stop counts, with the real mouse', async () => {
         const at = await node(`for (const w of BrowserWindow.getAllWindows()) if (w !== win && await w.webContents.executeJavaScript("Boolean(document.getElementById('stop'))")) {
           const r = await w.webContents.executeJavaScript("(() => { const r = document.getElementById('stop').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()"); const b = w.getBounds(); const k = electron.screen.getDisplayMatching(b).scaleFactor; return { x: (b.x + r.x) * k, y: (b.y + r.y) * k }; } return null;`);
-        require('./hands').click(at.x, at.y);
+        const hands = require('./hands'); const lies = hands.powershell(`Add-Type -Namespace A -Name W -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct P { public int X; public int Y; } [DllImport("user32.dll")] public static extern System.IntPtr WindowFromPoint(P p); [DllImport("user32.dll")] public static extern int GetClassName(System.IntPtr h, System.Text.StringBuilder s, int n); [DllImport("user32.dll")] public static extern System.IntPtr GetAncestor(System.IntPtr h, uint f);'; $p = New-Object A.W+P; $p.X = ${Math.round(at.x)}; $p.Y = ${Math.round(at.y)}; $h = [A.W]::WindowFromPoint($p); $s = New-Object System.Text.StringBuilder 200; [void][A.W]::GetClassName($h, $s, 200); "$h $s of $([A.W]::GetAncestor($h, 2))"`);
+        if (process.env.GITHUB_WORKSPACE) { const { screen } = require('./drive'); try { screen(require('path').join(process.env.GITHUB_WORKSPACE, 'test-output', 'stop.png')); } catch (_) { /* a picture is only for us */ } }
+        console.log(`     Stop at ${JSON.stringify(at)}; there lies ${lies}`);
+        hands.click(at.x, at.y);
         const v = await node("try { await until(() => globalThis.__stops.length, 'the stop'); } finally { await wait(200); globalThis.__shown = BrowserWindow.getAllWindows().filter((w) => w !== win).map((w) => w.isVisible()); for (const w of BrowserWindow.getAllWindows()) if (w !== win) w.destroy(); } return { why: globalThis.__stops, shown: globalThis.__shown };");
         assert.deepStrictEqual(v, { why: ['HUD Stop button'], shown: [false, false] });
       });

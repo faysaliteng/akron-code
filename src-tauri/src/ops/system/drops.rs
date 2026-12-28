@@ -2,7 +2,7 @@
 //! itself, which never says where they lie; src-tauri/bridge/drops.js holds the event back, asks here, and matches both.
 //!   macOS    the pasteboard of the drag, which stays until the next one
 //!   Windows  the page hands its files to WebView2, which tells us (`postMessageWithAdditionalObjects`)
-//!   Linux    what GTK gave the WebView during the drag
+//!   Linux    what GTK gave the WebView during the drag; the page itself got nothing, so the back end reads the files too
 
 use serde_json::{json, Value};
 use tauri::AppHandle;
@@ -87,6 +87,12 @@ mod system {
     static TOLD: Mutex<Option<HashMap<(String, u64), Vec<String>>>> = Mutex::new(None);
     static NEWS: Condvar = Condvar::new();
 
+    /// The number of the drop, when the message is ours: a text (bridge/drops.js says why) that holds an object.
+    fn number(message: &str) -> Option<u64> {
+        let text: String = serde_json::from_str(message).ok()?;
+        serde_json::from_str::<Value>(&text).ok()?.get("akronFiles")?.as_u64()
+    }
+
     pub fn heed(app: &AppHandle, a: &Value) -> Result<(), String> {
         let w = super::window(app, a)?;
         let label = w.label().to_string();
@@ -101,17 +107,23 @@ mod system {
                             let Some(args) = args else { return Ok(()) };
                             let mut text = PWSTR::null();
                             args.WebMessageAsJson(&mut text)?;
-                            // Text messages are Tauri's own; ours is an object with one number.
-                            let Some(n) = serde_json::from_str::<Value>(&take_pwstr(text)).ok().and_then(|v| v.get("akronFiles")?.as_u64()) else { return Ok(()) };
+                            let Some(n) = number(&take_pwstr(text)) else { return Ok(()) };
                             let mut paths = vec![];
-                            if let Ok(list) = args.cast::<ICoreWebView2WebMessageReceivedEventArgs2>().and_then(|a| a.AdditionalObjects()) {
+                            let objects = args.cast::<ICoreWebView2WebMessageReceivedEventArgs2>().and_then(|a| a.AdditionalObjects());
+                            if let Err(e) = &objects {
+                                eprintln!("[system] dropped files: WebView2 gave no objects: {e}");
+                            }
+                            if let Ok(list) = objects {
                                 let mut count = 0;
                                 list.Count(&mut count)?;
                                 for i in 0..count {
                                     let mut path = PWSTR::null();
                                     paths.push(match list.GetValueAtIndex(i).and_then(|o| o.cast::<ICoreWebView2File>()).and_then(|f| f.Path(&mut path)) {
                                         Ok(()) => take_pwstr(path),
-                                        Err(_) => String::new(), // its place counts
+                                        Err(e) => {
+                                            eprintln!("[system] dropped files: number {i} has no place: {e}");
+                                            String::new() // its place counts
+                                        }
                                     });
                                 }
                             }
@@ -170,7 +182,7 @@ mod system {
 
     pub fn paths(app: &AppHandle, _: &Value, paste: bool) -> Result<Vec<String>, String> {
         if !paste {
-            return Ok(LAST.lock().unwrap().clone());
+            return Ok(std::mem::take(&mut *LAST.lock().unwrap())); // each drag names its files anew
         }
         let (tx, rx) = std::sync::mpsc::channel();
         app.run_on_main_thread(move || {

@@ -1553,6 +1553,7 @@ function loadPermissions(cwd) {
   let ask = arr('ask');
   let customRules = Array.isArray(p.customRules) ? [...p.customRules] : [];
   let additionalDirectories = arr('additionalDirectories');
+  if (cwd) additionalDirectories = additionalDirectories.concat(require('./extra-folders').dirs(cwd));
   let defaultMode = p.defaultMode;
   if (cwd) {
     let trust = null;
@@ -2013,7 +2014,7 @@ function segWriteTargets(seg) {
 const PROTECTED_WRITE_NAMES = ['.zshrc', '.zshenv', '.zprofile', '.zlogin', '.zlogout', '.bashrc', '.bash_profile',
   '.bash_login', '.bash_logout', '.profile', '.kshrc', '.cshrc', '.tcshrc', '.inputrc', '.gitconfig', 'config',
   'config.toml', 'config.fish', 'hooks.json', 'settings.json', 'settings.local.json', 'permissions.json',
-  'features.json', 'project-trust.json', '.mcp.json'];
+  'features.json', 'project-trust.json', 'extra-folders.json', '.mcp.json'];
 const PROTECTED_WRITE_DIRS = /(^|[\\/])(hooks|LaunchAgents|autostart|conf\.d)[\\/]/i;
 // Hunt 47: a bare name only counts on its own when it is a dot-file (start-up code like .zshrc, .gitconfig, .mcp.json).
 // Plain names (config, settings.json, config.toml ...) count only in a folder known to hold tool config.

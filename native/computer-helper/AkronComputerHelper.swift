@@ -2459,7 +2459,11 @@ final class Track {
             let mx = (box.x0 + box.x1) / 2, my = (box.y0 + box.y1) / 2; dx = mx - at.x; dy = my - at.y; wide = (box.x1 - box.x0) / 2 + 5 * pt; high = (box.y1 - box.y0) / 2 + 5 * pt
             let nx = Swift.max(8, Swift.min(64, Int(wide * 2 / (3 * pt)))), ny = Swift.max(8, Swift.min(40, Int(high * 2 / (3 * pt))))
             for j in 0..<ny { for i in 0..<nx { let a = Int((-wide + 2 * wide * Double(i) / Double(nx - 1)).rounded()), b = Int((-high + 2 * high * Double(j) / Double(ny - 1)).rounded()), xx = Swift.max(0, Swift.min(w - 1, Int(mx.rounded()) + a)), yy = Swift.max(0, Swift.min(h - 1, Int(my.rounded()) + b)), q = yy * stride + xx * 4; ox.append(a); oy.append(b); c.append(Int32(p[q])); c.append(Int32(p[q + 1])); c.append(Int32(p[q + 2])) } }
-            stand = [(1.1, 0.0), (-1.1, 0.0), (0.0, 1.3), (0.0, -1.3)].map { d in cost(p, w, h, stride, Int(mx + d.0 * wide * 2), Int(my + d.1 * high * 2), 1) }.sorted()[1]
+            // In small steps: as one line it took the compiler 3 s here, and a slower Mac gave up on it.
+            let beside: [(Double, Double)] = [(1.1, 0.0), (-1.1, 0.0), (0.0, 1.3), (0.0, -1.3)]
+            var costs: [Double] = []
+            for d in beside { let x: Double = mx + d.0 * wide * 2, y: Double = my + d.1 * high * 2; costs.append(cost(p, w, h, stride, Int(x), Int(y), 1)) }
+            stand = costs.sorted()[1]
         }
         /// 0: just as it looked, 1: nothing of it. `every`: only each so-manieth point is looked at.
         func cost(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int, _ x: Int, _ y: Int, _ every: Int) -> Double {

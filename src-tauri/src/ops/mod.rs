@@ -28,6 +28,32 @@ pub fn run(app: &AppHandle, op: &str, a: &Value) -> Option<Result<Value, String>
     AREAS.iter().find(|(n, _)| *n == area).map(|(_, run)| run(app, name, a))
 }
 
+/// Does `f` and gives back what it gives. An exception of macOS inside it becomes an error with its reason: one that got out of
+/// a call on the main thread would end the whole app, with everything the person has open.
+#[cfg(target_os = "macos")]
+pub fn held<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+    objc2::exception::catch(std::panic::AssertUnwindSafe(f)).map_err(|e| {
+        let why = e.map_or("an exception without a reason".to_string(), |e| format!("{e}"));
+        eprintln!("macOS refused something: {why}");
+        format!("macOS refused it: {why}")
+    })
+}
+#[cfg(not(target_os = "macos"))]
+pub fn held<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+    Ok(f())
+}
+
+/// What a page does, line by line, for a check that failed (`AKRON_TRACE`; test builds only).
+#[allow(dead_code)]
+pub fn trace(what: impl FnOnce() -> String) {
+    #[cfg(feature = "drive")]
+    if std::env::var_os("AKRON_TRACE").is_some() {
+        eprintln!("[trace] {} {}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_millis() % 1_000_000), what());
+    }
+    #[cfg(not(feature = "drive"))]
+    let _ = what;
+}
+
 /// An event for the Node side: `channel.area('<area>').on('<event>', value => …)`.
 #[allow(dead_code)]
 pub fn event(area: &str, name: &str, value: Value) {

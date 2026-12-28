@@ -195,7 +195,11 @@ async function measure(app, win, times, cfg) {
   if (process.env.AKRON_PERF_MEMDUMP === '1') memory.afterStartAllocators = await allocatorDump().catch((e) => ({ error: String(e && e.message) }));
   const out = { times, memory, gpu: { compositing: gpuCompositing(app) } };
   out.gpu.enabled = /^enabled/.test(out.gpu.compositing);
-  if (cfg.scenes) out.scenes = await require('./perf-scenes').run((js) => wc.executeJavaScript(js), { sleep });
+  if (cfg.scenes) {
+    out.scenes = cfg.soFar;
+    const failed = async (name) => { if (cfg.pictures) fs.writeFileSync(path.join(cfg.pictures, `scene-${name}.png`), (await wc.capturePage()).toPNG()); };
+    await require('./perf-scenes').run((js) => wc.executeJavaScript(js), { sleep, out: cfg.soFar, failed });
+  }
   if (!cfg.mockUrl) { out.turn = { skipped: 'no AKRON_PERF_MOCK_URL' }; return out; }
   // New chats use the provider saved in the page (localStorage 'autobot:provider'): point it at
   // the mock model, load the page again so the app reads it, then send through the UI.
@@ -240,6 +244,8 @@ function install(app, env = process.env) {
     frameSampleMs: num(env.AKRON_PERF_FRAME_MS, 3000),
     timeoutMs: num(env.AKRON_PERF_TIMEOUT_MS, 90000),
     scenes: env.AKRON_PERF_SCENES === '1',
+    soFar: {}, // what the scenes gave until the time was over
+    pictures: String(env.AKRON_PERF_PICTURES || ''), // a folder: the page as it stood when a scene failed
     mockUrl: String(env.AKRON_PERF_MOCK_URL || ''),
     prompt: String(env.AKRON_PERF_PROMPT || 'Explain in detail how a hash map handles collisions, with an example.'),
   };
@@ -255,7 +261,7 @@ function install(app, env = process.env) {
     try { process.stdout.write(`${TAG} ${JSON.stringify(result)}\n`); } catch (_) {}
     setTimeout(() => app.exit(code), 50);
   };
-  const timer = setTimeout(() => finish(1, { error: 'probe timed out', times }), cfg.timeoutMs);
+  const timer = setTimeout(() => finish(1, { error: 'probe timed out', scenes: cfg.soFar, times }), cfg.timeoutMs);
   if (timer && typeof timer.unref === 'function') timer.unref();
   let picked = false;
   app.on('browser-window-created', (_e, win) => {

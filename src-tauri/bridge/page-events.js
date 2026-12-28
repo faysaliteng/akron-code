@@ -23,7 +23,7 @@
 
   function command(name) { try { return document.queryCommandEnabled(name); } catch (_) { return false; } }
 
-  // Linux: a right click only puts the caret there, and no word is marked. The word around the caret is remembered and
+  // Linux and Windows: a right click only puts the caret there, and no word is marked. The word around the caret is remembered and
   // marked when a better one is chosen for it: one that is marked at once would be overwritten by "Paste".
   var LETTER = /[\p{L}\p{M}'’-]/u; var kept = null;
   function caretWord(el, field) {

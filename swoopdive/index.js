@@ -277,7 +277,7 @@ module.exports = {
   ...require('./src/chat-driver'), // createChatDriver, findDoor, listModels, baseOf: jobs by any AI service, in the OpenAI or the Anthropic format
   services: require('./src/services'), // the services known by name, whose key it is, AI servers on this computer
   freshPath: require('./src/user-path').freshPath, // an app that was not started from a terminal gets the folders where one finds programs
-  ...(({ createCliLines, askAgent, findAgent, agentModels, NAMES }) => ({ createCliLines, askAgent, findAgent, agentModels, AGENTS: NAMES }))(require('./src/cli-lines')), // jobs through Codex, Grok, Copilot, Cursor, Kimi or OpenCode, with the plan the user has there
+  ...(({ createCliLines, askAgent, findAgent, versionSoon, versionsKnown, agentModels, NAMES }) => ({ createCliLines, askAgent, findAgent, versionSoon, versionsKnown, agentModels, AGENTS: NAMES }))(require('./src/cli-lines')), // jobs through Codex, Grok, Copilot, Cursor, Kimi or OpenCode, with the plan the user has there
   createAsker: require('./src/ask').createAsker, // short questions beside the jobs, with Claude Code's own search in the web where it is asked for
   createClaudeDriver: require('./src/claude-driver').createClaudeDriver, claudeInApp: require('./src/claude-driver').claudeInApp, // createClaudeDriver, findClaude: jobs without a key, through the Claude Code of this computer
   desktopFiles: require('./src/simple').desktopFiles, // the programs in the menu of a Linux desktop
@@ -297,6 +297,7 @@ module.exports = {
   planned: require('./src/planned'), // what a planned job may do when its time has come
   people: require('./src/people'), // who a chat, a mail or a call is with
   corrections: require('./src/corrections'), // what a correction of the user says for later jobs too: judged by a short question about their own words, looked at in code before it is kept
+  camera: require('./src/camera-words'), // looking through the camera of the computer: what the AI is told, and the words of an order that mean it
   guides: require('./src/guides'), // how one program is used quickly and by hand: told only when a job needs that program
   createFinder: require('./src/skill-finder').createFinder, // looks for a missing skill in the public directory skills.sh; only on `findskill`, only words
   skills: require('./src/skills'), // how the user wants a kind of job done, in their own words: a wish, never a permission

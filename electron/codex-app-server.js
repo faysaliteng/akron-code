@@ -52,6 +52,24 @@ function sandboxFor(permissions) {
   return 'workspace-write';
 }
 
+/**
+ * Further folders of the project (extra-folders.js) for one turn: Codex may write there as in the project's own folder. They
+ * can change while the thread lives, so they go with the turn, on top of what the thread said it may write.
+ */
+function foldersFor(sess, cwd, permissions) {
+  const extra = require('./extra-folders');
+  const dirs = extra.dirs(cwd); const now = dirs.join('\n'); const before = sess.folders;
+  if (now === before && !dirs.length) return {};
+  sess.folders = now;
+  const out = {};
+  if (now !== before && !(before === undefined && !dirs.length)) out.note = extra.line(cwd) || 'This project has no further folders any more.';
+  if (sandboxFor(permissions) === 'workspace-write') {
+    const own = sess.sandbox && sess.sandbox.type === 'workspaceWrite' ? sess.sandbox : { type: 'workspaceWrite', writableRoots: [], networkAccess: false };
+    out.sandboxPolicy = { ...own, writableRoots: [...new Set([...(own.writableRoots || []), ...dirs])] };
+  }
+  return out;
+}
+
 function keyOf({ bin, cwd, model, permissions, effort }) {
   return [String(bin || ''), path.resolve(String(cwd || '.')), String(model || ''), sandboxFor(permissions), String(effort || '')].join('|');
 }
@@ -297,11 +315,11 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
     try { proc = await startProcess({ bin, env, cwd, spawnImpl, convId: id, signal }); } catch (e) { if (e.name === 'AbortError') throw e; throw Object.assign(new Error(`codex app-server: ${e.message}`), { fallbackToExec: true }); }
     const base = { model: model || null, cwd, approvalPolicy: 'never', sandbox: sandboxFor(permissions) };
     const resume = planThreadResume(id, { key, incoming });
-    let threadId = '';
+    let threadId = ''; let sandbox = null;
     try {
       if (resume.ok) {
         const r = await orStop(proc.rpc.request('thread/resume', { threadId: resume.threadId, ...base, excludeTurns: true }, START_TIMEOUT_MS), signal);
-        threadId = (r && r.thread && r.thread.id) || resume.threadId;
+        threadId = (r && r.thread && r.thread.id) || resume.threadId; sandbox = (r && r.sandbox) || null;
         text = resume.text;
         how = 'resumed';
       }
@@ -309,13 +327,15 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
     if (!threadId) {
       try {
         const r = await orStop(proc.rpc.request('thread/start', { ...base, developerInstructions: systemPrompt || null, ephemeral: false }, START_TIMEOUT_MS), signal);
-        threadId = r && r.thread && r.thread.id;
+        threadId = r && r.thread && r.thread.id; sandbox = (r && r.sandbox) || null;
       } catch (e) { stopChild(proc.child); if (e.name === 'AbortError') throw e; throw Object.assign(new Error(`codex app-server: ${e.message}`), { fallbackToExec: true }); }
       if (!threadId) { stopChild(proc.child); throw Object.assign(new Error('codex app-server started no thread'), { fallbackToExec: true }); }
       text = prompt;
       how = 'new';
     }
-    s = { convId: id, key, child: proc.child, rpc: proc.rpc, threadId, history: [], busy: false, lastUsedAt: Date.now(), idleTimer: null, turns: 0 };
+    s = { convId: id, key, child: proc.child, rpc: proc.rpc, threadId, history: [], busy: false, lastUsedAt: Date.now(), idleTimer: null, turns: 0, sandbox };
+    // A new thread has the folders in its instructions; a resumed one may not know them yet.
+    if (how === 'new' && require('./extra-folders').dirs(cwd).length === 0) s.folders = '';
     const sess = s;
     proc.child.once('exit', () => { if (sessions.get(id) === sess) sessions.delete(id); });
     sessions.set(id, s);
@@ -514,8 +534,9 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
       if (timer.unref) timer.unref();
     }
     // The newest message's pictures go as pictures (plan item 45); earlier ones are path lines in the text.
-    const input = [{ type: 'text', text, text_elements: [] }, ...(Array.isArray(images) ? images : []).filter(Boolean).map((p) => ({ type: 'localImage', path: String(p) }))];
-    sess.rpc.request('turn/start', { threadId: sess.threadId, input, ...(effort && ['low', 'medium', 'high', 'xhigh', 'minimal'].includes(effort) ? { effort } : {}) }, START_TIMEOUT_MS)
+    const { note, sandboxPolicy } = foldersFor(sess, cwd, permissions);
+    const input = [{ type: 'text', text: note ? `${note}\n\n${text}` : text, text_elements: [] }, ...(Array.isArray(images) ? images : []).filter(Boolean).map((p) => ({ type: 'localImage', path: String(p) }))];
+    sess.rpc.request('turn/start', { threadId: sess.threadId, input, ...(effort && ['low', 'medium', 'high', 'xhigh', 'minimal'].includes(effort) ? { effort } : {}), ...(sandboxPolicy ? { sandboxPolicy } : {}) }, START_TIMEOUT_MS)
       .then((r) => {
         if (r && r.turn && r.turn.id) setTurnId(r.turn.id);
         else { turnIdUnknowable = true; const held = heldCompleted; heldCompleted = []; for (const h of held) handleCompletedUnchecked(h); } // no id given: cannot compare, take it

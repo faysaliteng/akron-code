@@ -61,14 +61,14 @@ function steadyLine() {
  * @param {string} [o.hands]    'lines': the model writes one action per line (see line-driver.js); 'calls': it calls functions
  * @param {string} [o.name]     how the service is called in an error
  */
-function createChatDriver({ baseUrl, apiKey, model, format = 'openai', sees = true, humanChecks = false, tools, name = '', fetchFn = plainFetch, maxMs = 12 * 3600000, afterMs = 300000, silentMs = 0, wordlessMs = 0, firstMs = 25000, maxRounds = 10000, now = Date.now, retryMs = 800, again = true, early: ahead = true, hands = 'calls' }) {
+function createChatDriver({ baseUrl, apiKey, model, format = 'openai', sees = true, humanChecks = false, tools, name = '', fetchFn = plainFetch, maxMs = 12 * 3600000, afterMs = 300000, silentMs = 0, wordlessMs = 0, firstMs = 25000, maxRounds = 10000, now = Date.now, retryMs = 800, again = true, early: ahead = true, hands = 'calls', thinks = 'auto' }) {
   const base = baseOf(baseUrl); const who = name || nameOf(base); const own = where(base); const f = formats[format] || formats.openai; const list = withSay(TOOLS); let live = null;
   const quietMs = silentMs || (own ? 300000 : 60000); // a model on this computer may have to be loaded first
   const muteMs = wordlessMs || (own ? 1200000 : 240000); // the line is alive, but no word is written: some services send a sign of life for ever
   const bend = {}; // what this service has refused once, it is not asked for again
   const clean = (t) => { let s = String(t || ''); if (apiKey) s = s.split(apiKey).join('(key)'); return s.replace(/\s+/g, ' ').trim().slice(0, 300); };
   const headers = () => ({ 'content-type': 'application/json', ...f.headers(apiKey, base) });
-  const wish = (talk) => (bend.plain ? {} : f.wish(model, !!(talk && (talk.hard || talk.long)), !!(talk && talk.muse), !!(talk && talk.deep)));
+  const wish = (talk) => (bend.plain ? {} : f.wish(model, thinks === 'high' || (thinks !== 'low' && !!(talk && (talk.hard || talk.long))), ['medium', 'high'].includes(thinks) || !!(talk && talk.muse), thinks === 'medium' || !!(talk && (talk.deep || talk.hard || talk.long))));
 
   let kept = []; // jobs that went well, when nobody else keeps them
   const firsts = []; // how long the first word took, the last times
