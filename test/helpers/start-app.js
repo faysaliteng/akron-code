@@ -99,8 +99,9 @@ boot().then((all) => {
     said('start over');
     await new Promise((r) => { later(r, 1000); }); // so that what was asked for until now can be told from what is asked for next
     // The other half of the test: the same process, and now something does need a part.
+    asksNow = true; said('asks'); // before the call: the look-up begins the moment Node is there, which may be before the call has come back
     const r = await require(path.join(REPO, 'electron', 'parts.js')).need('node').catch((e) => ({ ok: false, error: String(e) }));
-    asksNow = true; said('needed', Boolean(r.ok), r.error || '');
+    said('needed', Boolean(r.ok), r.error || '');
     // Over as soon as it has looked up who is signed in, or after a time that is long also for a small computer.
     const since = Date.now(); const look = () => { if (lookedUp || Date.now() - since > 45000) later(() => process.exit(0), 500); else later(look, 250); }; look();
   }, seconds * 1000);
