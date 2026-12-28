@@ -56,11 +56,13 @@ async function pull(file, to, during) {
       const x = (...a) => execFileSync('xdotool', a.map(String), { timeout: 10000 });
       x('mousemove', from.x, from.y); await sleep(200); x('mousedown', 1); await sleep(200); x('mousemove_relative', 12, 12); await sleep(150);
       for (const p of steps) { x('mousemove', p.x, p.y); await sleep(80); } await sleep(700);
-      await heard('pulled', 5000); if (during) await during();
+      await heard('pulled', 5000);
+      // A hand is never quite still, and the window below hears of the file only while the mouse moves.
+      if (during) { let over = false; const wait = Promise.resolve(during()).finally(() => { over = true; }); wait.catch(() => {}); for (let i = 0; !over; i++) { x('mousemove', to.x + (i % 2 ? 0 : 3), to.y + (i % 2 ? 0 : 2)); await sleep(150); } await wait; }
       x('mousemove_relative', 2, 1); await sleep(200); x('mouseup', 1); await heard('ended', 8000);
     }
     return said.trim().split(/\s*\n\s*/).slice(1).join(', ');
-  } catch (e) { throw new Error(`${e.message}; the other window said: ${said.trim().split(/\s*\n\s*/).join(', ')}`); } finally { other.kill(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } catch (e) { throw new Error(`${e.message}; the other window said: ${said.trim().split(/\s*\n\s*/).join(', ')}`); } finally { if (!win) { try { execFileSync('xdotool', ['mouseup', '1'], { timeout: 10000 }); } catch (_) {} } /* else the next pull begins with a button that is down already */ other.kill(); fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
 /** Copies `file` as the file managers do and presses the keys for pasting; the app has to be in front. */

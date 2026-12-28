@@ -166,8 +166,8 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
       await app.node("const x = electron.BrowserWindow.getAllWindows()[0]; const [a, b] = x.getSize(); x.setSize(a - 160, b - 120); return true");
       const s = await stands('smaller', BLUE); want(s.inside >= 74 && s.outside === 0, `${s.inside} inside, ${s.outside} outside (${s.p.file})`);
       await app.node("const x = electron.BrowserWindow.getAllWindows()[0]; const [a, b] = x.getSize(); x.setSize(a + 160, b + 120); return true");
-      const z = await inGuest('[innerWidth, innerHeight]'); await sleep(400); const r = await rect(); const e = await inGuest('[innerWidth, innerHeight]');
-      want(Math.abs(e[0] - r.w) < 2 && Math.abs(e[1] - r.h) < 2, `the page is ${e}, the tag ${r.w} x ${r.h}`); return `${z} -> ${e}`;
+      const z = await inGuest('[innerWidth, innerHeight]'); const t0 = Date.now(); let r; let e; do { await sleep(200); r = await rect(); e = await inGuest('[innerWidth, innerHeight]'); } while ((Math.abs(e[0] - r.w) >= 2 || Math.abs(e[1] - r.h) >= 2 || (r.h - z[1] < 60 && Date.now() - t0 < 1500)) && Date.now() - t0 < 5000);
+      want(Math.abs(e[0] - r.w) < 2 && Math.abs(e[1] - r.h) < 2, `the page is ${e}, the tag ${r.w} x ${r.h}`); return `${z} -> ${e} after ${Date.now() - t0} ms`;
     });
     await step('pane', 'the menu of the pane lies above it', async () => {
       await button('Browser options'); await app.until("document.querySelector('.browser-menu')"); await sleep(400);

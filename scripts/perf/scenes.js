@@ -18,6 +18,7 @@ const { sealedEnv } = require('../../test/helpers/sealed-env');
 // name, what it is, goal for the middle value, goal for the slowest one (ms)
 const GOALS = [
   ['longChat', 'chat with 2,000 messages, opened', 500],
+  ['staysAtEnd', 'that chat when its beginning is there too: pixels away from its end', 3, 3],
   ['longChatAgain', 'the same chat, opened again after another one', 500],
   ['chatLetters', 'a letter in the message field, that chat open', 50, 100],
   ['search', 'a word searched in all chats', 300],
@@ -67,7 +68,7 @@ async function startOnce(file, template, { limitMs = 600000, pictures = '' } = {
   const probe = B.parseProbeOutput(out);
   if (!probe || probe.error) return { error: (probe && probe.error) || `no answer (${code})`, scenes: (probe && probe.scenes) || {}, tail: out.slice(-3000) };
   const turn = probe.turn || {}; const scenes = probe.scenes || {};
-  scenes.firstWord = turn.firstWordAt && mock.stats.firstSentAt ? { ms: Math.round((turn.firstWordAt - mock.stats.firstSentAt) * 10) / 10 } : { error: turn.error || 'no answer was shown' };
+  scenes.firstWord = turn.firstWordAt && mock.stats.firstSentAt ? { ms: Math.round((turn.firstWordAt - mock.stats.firstSentAt) * 10) / 10, inPage: Math.round((turn.firstTokenAt - mock.stats.firstSentAt) * 10) / 10 } : { error: turn.error || 'no answer was shown' };
   return { scenes, frames: B.frameStats(turn.frameDeltas) };
 }
 

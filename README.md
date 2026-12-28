@@ -168,7 +168,7 @@ On Windows, get Akron Code from the [**Microsoft Store**](https://apps.microsoft
 
 #### System requirements
 
-Measured on a real Mac, not guessed: a working window with two agent CLIs used about 1.6 GB of memory and a third of one core, and the installed app is about 1.3 GB, plus 50 to 610 MB for each agent CLI the first time you use it (2.4 GB for all eight). Method and every reading are in [docs/SYSTEM-REQUIREMENTS.md](docs/SYSTEM-REQUIREMENTS.md).
+Measured on a real Mac, not guessed: the installed app takes 239 MB (Apple chip), and its open window about 430 MB of memory; with a chat of 2,000 messages and a project of 50,000 files open it was 1.3 GB. Each agent CLI adds roughly 150 to 250 MB while it works, and 50 to 610 MB on the disk the first time you use it (2.4 GB for all eight). Method and every reading are in [docs/SYSTEM-REQUIREMENTS.md](docs/SYSTEM-REQUIREMENTS.md).
 
 | | Minimum | Recommended |
 |---|---|---|
@@ -184,11 +184,7 @@ If your computer is below a minimum, Akron says so once, a few seconds after it 
 
 ### 2. First launch
 
-- **macOS:** community builds are not notarized. After moving the app to Applications, run once:
-  ```bash
-  xattr -cr "/Applications/Akron Code.app"
-  ```
-  Akron Code does **not** ask for your login password on launch: builds without an Apple Team ID keep their secrets in Akron's own encrypted key file instead of the keychain (the keychain cannot remember an unsigned app across updates). Grant **Screen Recording** and **Accessibility** once in System Settings if you use SwoopDive.
+- **macOS:** nothing to do. From 1.9.0 on the app is signed with an Apple Developer ID and checked by Apple (notarized), so it opens like any other app. It does not ask for your login password: Akron keeps its secrets in its own encrypted key file. Grant **Screen Recording** and **Accessibility** once in System Settings if you use SwoopDive.
 - **Windows:** nothing to do. The Microsoft Store version is signed by Microsoft and updates through the Store.
 - **Linux:** `chmod +x AkronCode-*.AppImage && ./AkronCode-*.AppImage` (or extract the `.tar.gz` and run `akronbot`). No keyring prompt is needed.
   If the AppImage says `error loading libfuse.so.2` (Kali, Ubuntu 22.04+ ship without it), either install it (`sudo apt install libfuse2`, or `libfuse2t64` on Ubuntu 24.04), run it with `--appimage-extract-and-run`, or use the `.tar.gz`, which needs no FUSE.

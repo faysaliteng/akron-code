@@ -134,13 +134,15 @@ test('README, guide and download page state the measured install size and the ch
     .filter((p) => !p.startsWith('website/') || fs.existsSync(path.join(__dirname, '..', p)));
   for (const p of pages) {
     const t = fs.readFileSync(path.join(root, p), 'utf8').replace(/<[^>]+>/g, ' ').replace(/[|\s]+/g, ' ');
-    assert.doesNotMatch(t, /installed app (is|takes) about 3\.3 GB/, `${p} still gives the pre-1.7.50 size`);
-    assert.match(t, /installed app (is|takes) about 1\.3 GB, plus 50 to 610 MB for each agent CLI/, `${p} gives the measured size`);
+    assert.doesNotMatch(t, /installed app (is|takes) about \d/, `${p} still gives a size from before 1.9.0`);
+    assert.match(t, /installed app takes 239 MB \(Apple chip\)/, `${p} gives the measured size`);
+    assert.match(t, /50 to 610 MB on the disk the first time you use it/, `${p} gives the size of the agent CLIs`);
     assert.ok(t.includes(`${sc.MIN.ramGiB} GB`) && t.includes(`${sc.MIN.recommendedRamGiB} GB`), `${p} states the memory minimum and recommendation`);
     assert.match(t, new RegExp(`macOS ${sc.MIN.macOS}\\b`), `${p} states macOS ${sc.MIN.macOS}`);
   }
   const req = fs.readFileSync(path.join(root, 'docs', 'SYSTEM-REQUIREMENTS.md'), 'utf8');
   assert.match(req, /Akron Code Demo\.app \(1\.7\.51\).*\| 1\.3 GB \|/);
+  assert.match(req, /Akron Code\.app for a Mac with an Apple chip \(1\.9\.0.*\| 239 MB;/);
   assert.match(req, /Agent CLIs installed on first use .*\| 2\.4 GB:/);
 });
 
