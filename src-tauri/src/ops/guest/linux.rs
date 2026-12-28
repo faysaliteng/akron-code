@@ -48,8 +48,20 @@ struct Guest {
     failed: Cell<bool>,
     own_page: Cell<bool>,
     no: Cell<u64>, // the back end's number of the load
+    running: Cell<u64>, // the number under which the load that is at work now has begun
+    asked: RefCell<String>, // the address of the last load
     at: RefCell<String>,
     inspected: Cell<bool>,
+}
+
+/// Under which number something ended. The page before may tell its end only after the next one was asked for: that end is
+/// the old one's, or an address nobody answers would count as loaded (seen on GitHub's Linux machine, 28 Dec 2026).
+fn number(g: &Guest, url: &str) -> u64 {
+    if !url.is_empty() && *g.asked.borrow() == url {
+        g.no.get()
+    } else {
+        g.running.get()
+    }
 }
 
 /// A question that the back end answers; until then WebKit holds the page.
@@ -177,6 +189,7 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
             g.going.set(true);
             g.mine.set(true);
             *g.expect.borrow_mut() = Some(url.to_string());
+            *g.asked.borrow_mut() = url.to_string();
             g.view.load_uri(url);
             Ok(Value::Null)
         }),
@@ -401,7 +414,7 @@ fn add(app: &AppHandle, id: u64, main: webkit2gtk::WebView, a: &Value) -> Result
     let g = Rc::new(Guest {
         id, main, frame, view,
         placed: Cell::new(0), size: Cell::new((0, 0)), stretched: Cell::new(false), seen: RefCell::new(None), expect: RefCell::new(None), mine: Cell::new(false),
-        going: Cell::new(false), failed: Cell::new(false), own_page: Cell::new(false), no: Cell::new(0), at: RefCell::new(String::new()), inspected: Cell::new(false),
+        going: Cell::new(false), failed: Cell::new(false), own_page: Cell::new(false), no: Cell::new(0), running: Cell::new(0), asked: RefCell::new(String::new()), at: RefCell::new(String::new()), inspected: Cell::new(false),
     });
     listen(&g);
     let own = Rc::downgrade(&g);
@@ -449,6 +462,7 @@ fn listen(g: &Rc<Guest>) {
                 LoadEvent::Started => {
                     g.going.set(true);
                     g.failed.set(false);
+                    g.running.set(g.no.get());
                     if !g.own_page.get() {
                         tell(id, "start", url);
                     }
@@ -466,7 +480,9 @@ fn listen(g: &Rc<Guest>) {
                     if g.own_page.replace(false) {
                         tell(id, "shown", Value::Null);
                     } else if !g.failed.replace(false) {
-                        tell(id, "finish", json!({ "url": address(v), "mine": g.mine.replace(false), "no": g.no.get() }));
+                        let no = number(g, "");
+                        let mine = no == g.no.get() && g.mine.replace(false);
+                        tell(id, "finish", json!({ "url": address(v), "mine": mine, "no": no }));
                     }
                 }
                 _ => {}
@@ -478,7 +494,9 @@ fn listen(g: &Rc<Guest>) {
             g.failed.set(true);
             g.going.set(false);
             if !g.own_page.get() {
-                tell(id, "fail", json!({ "url": url, "code": code, "domain": domain, "text": text, "early": e != LoadEvent::Committed, "mine": g.mine.replace(false), "no": g.no.get() }));
+                let no = number(g, url);
+                let mine = no == g.no.get() && g.mine.replace(false);
+                tell(id, "fail", json!({ "url": url, "code": code, "domain": domain, "text": text, "early": e != LoadEvent::Committed, "mine": mine, "no": no }));
             }
         });
         true // no page of WebKit's own
