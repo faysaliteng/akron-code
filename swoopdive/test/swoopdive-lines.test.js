@@ -184,7 +184,9 @@ test('lines: the page after the last click is still on its way: one question whe
   let v = await run({ text: '- "Send" button at 5,5', brings: false }, [{ ...page(3, '+ "Thanks" heading 9,9'), whole: false }]); assert.equal(v.r.status, 'done'); assert.equal(v.asked.length, 2); assert.match(v.asked[1], /Screen 2, only[\s\S]*Screen 3, only[\s\S]*Thanks/); assert.deepStrictEqual(v.looks, [700]);
   v = await run({ text: '+ "Thanks" heading 9,9', brings: true }, []); assert.deepStrictEqual(v.looks, [], 'there is something to go on with: no waiting'); assert.equal(v.asked.length, 2);
   v = await run({ text: '+ text = "1701" 9,9', brings: false, figures: ['1701'] }, []); assert.deepStrictEqual(v.looks, [], 'a result is news');
-  v = await run({ text: '~ "Size" slider = "81" 9,9', brings: false, figures: ['81'] }, [], 'set Size = 81'); assert.deepStrictEqual(v.looks, [700], 'the number that was just set is none');
+  v = await run({ text: '~ "Size" slider = "81" 9,9', brings: false, figures: ['81'] }, [], 'set Size = 81'); assert.deepStrictEqual(v.looks, [], 'what is set is there at once: nobody stands still for it');
+  for (const line of ['type Hello', 'key delete', 'scroll 20', 'key delete\nwait 1']) { v = await run({ text: '- "Send" button at 5,5', brings: false }, [], line); assert.deepStrictEqual(v.looks, [], `${line}: asked in the same moment`); }
+  for (const line of ['key return', 'key cmd+r']) { v = await run({ text: '- "Send" button at 5,5', brings: false }, [], line); assert.deepStrictEqual(v.looks, [700], `${line}: a page may be on its way`); }
 });
 
 test('lines: each time something new stands at a place, the line is done with it', () => {

@@ -1,4 +1,4 @@
-'use strict'; require('./helpers/seal');
+'use strict';
 require('./helpers/seal');
 /** What is made ready for later in the hands themselves, a thing that is followed, and what ends when something was heard. */
 const test = require('node:test'); const assert = require('node:assert'); const { computer, button, until, tick } = require('./helpers/computer'); const { readLine } = require('../src/hand-lines');
@@ -46,8 +46,16 @@ test('follow: a thing is kept in view while its moment is waited for; then the p
   const w = pc.do('react', { when: 'follow', x: 300, y: 200, rest: true, ms: 60000 }); for (let i = 0; i < 50; i++) await tick(); x.done = 1; x.spot = [420, 260]; x.on = false; const r = await w; assert.ok(r.ok, r.reason); assert.match(r.note, /Clicked it at 420 260/); await pc.end();
 });
 
-test('follow: on Windows it says that it is not there yet, and the line is read as it is written', async () => {
-  const pc = computer({ native: { react: chase().react }, deps: { platform: 'win32' } }); await pc.begin('Follow it'); const r = await pc.do('react', { when: 'follow', x: 1, y: 2, press: true }); assert.ok(!r.ok); assert.match(r.reason, /only on a Mac/); await pc.end();
+test('follow: on Windows and Linux the live eyes do it, by the place in the picture; it can always be let go of; and the line is read as it is written', async () => {
+  const did = []; let pc = null; const at = (t) => 100 + (t - 1000) * 0.05; const native = { react: chase().react, moving: async () => ({ ok: true, moves: [{ x: at(pc.now()), y: 200, w: 40, h: 40, vx: 50, vy: 0, color: [220, 40, 40] }] }), hand: async (q) => { did.push({ ...q, t: pc.now() }); return { ok: true }; },
+    eyes: async (q) => { const x = at(pc.now()); return { ok: true, frame: pc.now(), at: pc.now(), saw: q.ask.map(() => [[x, 200, x - 20, 180, x + 20, 220, 1600]]) }; } };
+  pc = computer({ native, deps: { platform: 'win32' }, changes: false }); await pc.begin('Follow it'); const go = async (ms) => { const end = pc.now() + ms; for (let i = 0; i < 200000 && pc.now() < end; i++) await tick(); }; await go(1500);
+  const f = pc.frames[pc.frames.length - 1]; const r = await pc.do('react', { when: 'follow', x: Math.round(at(f.capturedAt)), y: 200, press: true }); assert.ok(r.ok, r.reason); assert.match(r.note, /followed from now on with the button held/); await go(1500);
+  const l = did.filter((d) => d.do === 'move').pop(); assert.ok(l && Math.abs(l.x - at(l.t)) < 14, JSON.stringify(l)); assert.ok(did.some((d) => d.do === 'down')); const o = await pc.do('react', { when: 'follow', off: true, frame_id: undefined }); assert.match(String(o.note || o.reason), /let go of/); assert.strictEqual(did[did.length - 1].do, 'up');
+  assert.match((await pc.do('react', { when: 'follow', name: 'Red ticket' })).reason, /by its place/); await pc.end();
+  pc = computer({ native: { react: chase().react }, deps: { platform: 'linux' } }); await pc.begin('Follow it'); assert.match((await pc.do('react', { when: 'follow', name: 'Red ticket' })).reason, /by its place/); await pc.end();
+  // Whatever is held can always be let go of, also when nobody can tell which app is in front.
+  pc = computer({ native: { react: chase().react, front: async () => null }, deps: { platform: 'darwin' }, front: null }); await pc.begin('Follow it'); const letGo = await pc.do('react', { when: 'follow', off: true }); assert.doesNotMatch(String(letGo.reason || ''), /which app is in front/); await pc.end();
   const s = (l) => readLine(l).steps[0]; assert.deepStrictEqual(s('follow 320 200 hold 8 s'), { action: 'react', when: 'follow', x: 320, y: 200, press: true, ms: 8000 }); assert.deepStrictEqual(s('follow 320 200 click'), { action: 'react', when: 'follow', x: 320, y: 200, rest: true, ms: 60000 }); assert.strictEqual(readLine('follow the car'), null); const w = readLine('when heard the left one: follow 3 4 hold'); assert.strictEqual(w.steps[0].does, 'follow'); assert.ok(w.when.quick); assert.ok(!readLine('when heard it: follow 3 4 click').when.quick);
 });
 

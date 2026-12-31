@@ -114,6 +114,8 @@ function withScreen(h, { platform, mapRole, backgroundPosting, always = null }) 
     /** Start an app by its Start-menu name, or bring the running one to the front; `fresh`: a window of its own in any case. */
     open: (app, { fresh = false } = {}) => h.call('open', compact({ app: String(app || ''), fresh: fresh || undefined })),
     watchStart: (a = {}) => { if (own) h.call('beside', { on: true }).catch(() => null); return h.call('watch_start', compact({ fps: a.fps, scale: a.scale, pid: a.pid, crop: a.crop, maxSide: a.maxSide, hide: a.hide && a.hide.length ? a.hide : undefined, own: a.own && a.own.length ? a.own : undefined, ...(always ? always() : {}) })); }, // 2.4.0: `hide`, programs whose windows are black in every picture
+    /** 2.10.0: its voice as a microphone, for calls; the same words as on the Mac. */
+    line: (a) => h.call('line', a),
     /** The displays, and a program's window brought to one of them. */
     screens: () => h.call('screens', {}), toScreen: ({ display, app }) => h.call('to_screen', { display, app }),
     patch: (a = {}) => h.call('patch', a),
@@ -158,6 +160,8 @@ function createLinuxNative({ helper, spawnFn, bin, scriptPath: sp, leaveAsks = n
   return { ...withScreen(h, { platform: 'linux', mapRole: atspiRole, backgroundPosting: false, always }),
     /** Open a file of the person's: in the app of this name, or in the usual one; `usualApp` says which that is ('' for none). */
     openFile: ({ file, app = '' }) => h.call('open', compact({ file, app: app || undefined })), usualApp: async (file) => (await h.call('usual_app', { file })).name,
+    // The live eyes (live-things.js), as on the Mac and on Windows.
+    eyes: (q = {}) => h.call('eyes', compact({ after: q.after, old: q.old, ask: q.ask && q.ask.length ? q.ask : undefined, mask: q.mask && q.mask.length ? q.mask : undefined })), moving: (q = {}) => h.call('moving', compact({ mask: q.mask && q.mask.length ? q.mask : undefined })), hand: (q = {}) => h.call('hand', compact(q)),
     ...require('./linux-line').createLinuxLine(), // its voice as a microphone, for calls
     monitorBin: () => program, monitorSpawn: start };
 }

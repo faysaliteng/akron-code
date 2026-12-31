@@ -140,3 +140,10 @@ test('"done" is not passed on when nothing was done, because the lines that shou
   const g = fake([bad, 'click Next\n', 'done Finished | It is there.\n']); const q = await make(g, desk(['"Next" button 5,5', '"Finished" text 9,9'])).run({ task: 'Put a screenshot into the mail' }); assert.equal(q.status, 'done', q.message); assert.match(q.message, /it is there/i, 'who then does it is through');
   const h = fake(['done | July was the best month.\n']); const z = await make(h, desk(['"July" text 5,5'])).run({ task: 'Which month was the best?' }); assert.equal(z.status, 'done'); assert.equal(z.message, 'July was the best month.', 'an answer that needs no hands is an answer');
 });
+
+test('where one thing has to be kept in sight it begins with lines at once: how programs are written is told only when it asks, and it never waits for the end', async () => {
+  const f = fake(['click Start\nwait Results\n', 'follow 300 200 click at "Pick now"\n', 'how program\n', 'done Finished | It is finished.\n']); const t = desk(['"Finished" text 9,9']); t.plays = true; const did = []; let n = 0; t.begin = () => ({ push(s) { did.push(s); }, end: async () => ({ content: [{ type: 'text', text: 'Done.' }], screen: `Part ${++n} is new.`, whole: false, rich: true }), drop: async () => {} });
+  const task = 'Click Start once. A coin is shown for a moment under one of several cards that look the same. Remember which card hides it and keep track of that card while they change places, and click it when they have come to rest.'; const r = await make(f, t).run({ task, onEvent() {} }); assert.equal(r.status, 'done', r.message);
+  const asked = f.made[0].heard.filter((m) => m.type === 'user').map((m) => JSON.stringify(m)); const at = (s) => asked.findIndex((x) => x.includes(s)); assert.equal(at('begin at once'), 0); assert.equal(at('you may write a small program'), 3, 'only after it has asked');
+  assert.deepEqual(did.map((s) => [s.action, s.text || '', s.ms && s.ms <= 1200 ? 'short' : '', s.cue || '']), [['click', '', '', ''], ['wait', '', 'short', ''], ['react', '', '', 'Pick now']]);
+});

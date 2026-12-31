@@ -32,7 +32,7 @@ const GROK_LIST = '\n\nThe tool todo_write is there for technical reasons only. 
 const ACP_ARGS = {
   grok: ({ model, effort }) => ['agent', '--no-leader', ...(model ? ['--model', model] : []), ...(effort ? ['--reasoning-effort', effort] : []), 'stdio'],
   copilot: ({ model, effort }) => ['--acp', ...(model ? ['--model', model] : []), ...(effort ? ['--reasoning-effort', effort] : []), '--disable-builtin-mcps', '--no-custom-instructions', '--deny-tool=shell', '--deny-tool=write'],
-  cursor: ({ model }) => [...(model ? ['--model', model] : []), 'acp'],
+  cursor: ({ model }) => ['--trust', ...(model ? ['--model', model] : []), 'acp'], // it trusts the empty folder that SwoopDive has just made, nothing else (since December 2026 it does not begin without); its commands stay refused
   kimi: () => ['acp'], opencode: () => ['acp'],
 };
 /** OpenCode takes its settings from the environment: every tool denied, in the words of its first and of its second version. */

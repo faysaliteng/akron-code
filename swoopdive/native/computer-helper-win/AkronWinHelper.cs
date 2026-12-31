@@ -168,7 +168,7 @@ public static class Native {
 }
 
 public static class Helper {
-  public const string VERSION = "2.9.0"; // 2.9.0: the sign draws on top of the screen (`draw`), and takes a picture or a film for the user (`shoot`); 2.8.0: a program of the AI looks at every picture and acts by itself (`eyes`, `hand`), and what moves is told with its speed (`moving`). `--record` tells what the user does by hand, by the names of the controls, so that it can be repeated as steps. 2.7.0: before every letter of a text it is looked whether the window and the field are still those of the first one, and `type` says how much went out (`sent`, `left`, `into`). 2.6.0: which screen; a question of Windows for a permission or a password is a window like any other, unless a request says `leave`. 2.4.0: a locked screen, or one on which Windows asks for a permission, is told as that, and no picture of before is given; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture. 2.3.0: `paste`, a long text at once; the keys of a program that draws itself; Enter and the slash of the number pad
+  public const string VERSION = "2.10.0"; // 2.10.0: its voice as a microphone for calls (`line`), and an app that is being opened is not waited for after a stop; 2.9.0: the sign draws on top of the screen (`draw`), and takes a picture or a film for the user (`shoot`); 2.8.0: a program of the AI looks at every picture and acts by itself (`eyes`, `hand`), and what moves is told with its speed (`moving`). `--record` tells what the user does by hand, by the names of the controls, so that it can be repeated as steps. 2.7.0: before every letter of a text it is looked whether the window and the field are still those of the first one, and `type` says how much went out (`sent`, `left`, `into`). 2.6.0: which screen; a question of Windows for a permission or a password is a window like any other, unless a request says `leave`. 2.4.0: a locked screen, or one on which Windows asks for a permission, is told as that, and no picture of before is given; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture. 2.3.0: `paste`, a long text at once; the keys of a program that draws itself; Enter and the slash of the number pad
   // Every event SwoopDive sends carries this mark, so that its own monitor never takes it for the user.
   static readonly IntPtr MARK = new IntPtr(0x414B524E);
   static readonly object outLock = new object();
@@ -221,12 +221,12 @@ public static class Helper {
     static readonly string[] LOOKS = { "ax_tree", "shapes" };
     [ThreadStatic] static bool aside;
     readonly object gate = new object(); bool over, byHand; int rings, hands, seen, seenHands, looking;
-    readonly List<Dictionary<string, object>> main = new List<Dictionary<string, object>>(), eyes = new List<Dictionary<string, object>>(), looks = new List<Dictionary<string, object>>();
+    readonly List<Dictionary<string, object>> main = new List<Dictionary<string, object>>(), eyes = new List<Dictionary<string, object>>(), looks = new List<Dictionary<string, object>>(), calls = new List<Dictionary<string, object>>();
     static bool IsLook(Dictionary<string, object> r) { return Array.IndexOf(LOOKS, Str(r, "cmd")) >= 0; }
     static void Begin(ThreadStart what) { Thread t = new Thread(what); t.SetApartmentState(ApartmentState.MTA); t.IsBackground = true; t.Start(); }
     public Inbox() {
       StreamReader input = Input(); SetStdHandle(-10, IntPtr.Zero); // a program that is opened from here must not get this pipe as its own: it would wait for as long as it is being read
-      Begin(delegate () { Lane(eyes, false); }); Begin(delegate () { Lane(looks, true); });
+      Begin(delegate () { Lane(eyes, false); }); Begin(delegate () { Lane(looks, true); }); Begin(delegate () { Lane(calls, false); });
       Begin(delegate () {
         JavaScriptSerializer json = Json(); try { string line; while ((line = input.ReadLine()) != null) Came(line, json); } catch (IOException) { }
         lock (gate) { over = true; System.Threading.Monitor.PulseAll(gate); }
@@ -244,7 +244,7 @@ public static class Helper {
       if (line.Trim().Length == 0) { lock (gate) { rings++; hands++; } return; }
       Dictionary<string, object> r = null; try { r = json.DeserializeObject(line) as Dictionary<string, object>; } catch (Exception) { }
       if (r == null) { Send(D("ok", false, "code", "bad_json", "error", "request is not a JSON object")); return; }
-      string cmd = Str(r, "cmd"); lock (gate) { if (cmd == "eyes") eyes.Add(r); else { main.Add(r); if (!IsLook(r)) rings++; if (cmd == "hand") hands++; } System.Threading.Monitor.PulseAll(gate); }
+      string cmd = Str(r, "cmd"); lock (gate) { if (cmd == "eyes") eyes.Add(r); else if (cmd == "line") calls.Add(r); else { main.Add(r); if (!IsLook(r)) rings++; if (cmd == "hand") hands++; } System.Threading.Monitor.PulseAll(gate); }
     }
     /// The next one for this thread, or null: whoever started this program is gone.
     public Dictionary<string, object> Next() {
@@ -259,6 +259,137 @@ public static class Helper {
     }
     public bool Calls { get { lock (gate) { return over || (!aside && (byHand ? hands > seenHands : rings > seen)); } } }
   }
+  // ---------------------------------------------------------------- its voice as a microphone, for calls
+  /// Windows takes a microphone only from a driver. VB-CABLE by VB-Audio is one that people install for this: what is played into its loudspeaker comes out of its microphone. While a call goes on that microphone
+  /// is the computer's, and before and after it everything is as the user had it: what they had is written down first, so it comes back after a crash too. The same words as the Mac's helper (`line`).
+  static class Line {
+    const string NAME = "SwoopDive Voice"; static readonly System.Text.RegularExpressions.Regex CABLE = new System.Text.RegularExpressions.Regex("^(\\d+- ?)?VB-Audio (Virtual Cable|Cable [A-D])$");
+    [StructLayout(LayoutKind.Sequential)] struct Key { public Guid Of; public int Nr; public Key(string g, int n) { Of = new Guid(g); Nr = n; } }
+    [StructLayout(LayoutKind.Sequential)] struct Value { public ushort Kind, A, B, C; public IntPtr P, Q; }
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class Devices { }
+    [ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")] class Policy { }
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevices { [PreserveSig] int All(int flow, int states, out IList l); [PreserveSig] int Usual(int flow, int role, out IDevice d); [PreserveSig] int One([MarshalAs(UnmanagedType.LPWStr)] string id, out IDevice d); }
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IList { [PreserveSig] int Count(out int n); [PreserveSig] int Item(int i, out IDevice d); }
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevice { [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); [PreserveSig] int Props(int mode, out IProps p); [PreserveSig] int Id([MarshalAs(UnmanagedType.LPWStr)] out string id); [PreserveSig] int State(out int s); }
+    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IProps { [PreserveSig] int Count(out int n); [PreserveSig] int At(int i, out Key k); [PreserveSig] int Get(ref Key k, out Value v); }
+    [ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPolicy { [PreserveSig] int A(); [PreserveSig] int B(); [PreserveSig] int C(); [PreserveSig] int D1(); [PreserveSig] int E(); [PreserveSig] int F(); [PreserveSig] int G(); [PreserveSig] int H(); [PreserveSig] int I(); [PreserveSig] int J(); [PreserveSig] int Usual([MarshalAs(UnmanagedType.LPWStr)] string id, int role); }
+    [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISounds { [PreserveSig] int A(); [PreserveSig] int B(); [PreserveSig] int All(out ISoundList l); }
+    [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISoundList { [PreserveSig] int Count(out int n); [PreserveSig] int Item(int i, [MarshalAs(UnmanagedType.IUnknown)] out object s); }
+    [ComImport, Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISound { [PreserveSig] int State(out int s); [PreserveSig] int A(); [PreserveSig] int B(); [PreserveSig] int C(); [PreserveSig] int D1(); [PreserveSig] int E(); [PreserveSig] int F(); [PreserveSig] int G(); [PreserveSig] int H(); [PreserveSig] int I(); [PreserveSig] int J(); [PreserveSig] int Pid(out uint p); }
+    [DllImport("ole32.dll")] static extern int PropVariantClear(ref Value v);
+    [StructLayout(LayoutKind.Sequential)] struct Format { public ushort Tag, Channels; public uint Rate, Bytes; public ushort Block, Bits, More; }
+    [StructLayout(LayoutKind.Sequential)] struct Head { public IntPtr Data; public uint Length, Recorded; public IntPtr User; public uint Flags, Loops; public IntPtr Next, Reserved; }
+    [DllImport("winmm.dll")] static extern int waveOutGetNumDevs();
+    [DllImport("winmm.dll")] static extern int waveOutMessage(IntPtr h, uint m, ref int a, IntPtr b);
+    [DllImport("winmm.dll")] static extern int waveOutMessage(IntPtr h, uint m, IntPtr a, IntPtr b);
+    [DllImport("winmm.dll")] static extern int waveOutOpen(out IntPtr h, uint id, ref Format f, IntPtr cb, IntPtr inst, uint flags);
+    [DllImport("winmm.dll")] static extern int waveOutPrepareHeader(IntPtr h, IntPtr head, int size);
+    [DllImport("winmm.dll")] static extern int waveOutUnprepareHeader(IntPtr h, IntPtr head, int size);
+    [DllImport("winmm.dll")] static extern int waveOutWrite(IntPtr h, IntPtr head, int size);
+    [DllImport("winmm.dll")] static extern int waveOutReset(IntPtr h);
+    [DllImport("winmm.dll")] static extern int waveOutClose(IntPtr h);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Row { public int Size, Usage, Pid; public IntPtr Heap; public int Module, Threads, Parent, Base, Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string File; }
+    [DllImport("kernel32.dll")] static extern IntPtr CreateToolhelp32Snapshot(int flags, int pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32FirstW(IntPtr h, ref Row r);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr h, ref Row r);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+
+    sealed class End { public string Id = "", Name = "", Of = ""; public bool Cable { get { return CABLE.IsMatch(Of); } } }
+    const int PLAYS = 0, HEARS = 1; static bool on; static IntPtr way = IntPtr.Zero; static int rate; static readonly List<IntPtr> heads = new List<IntPtr>();
+    static string Kept { get { return Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SwoopDive"), "call-line.txt"); } }
+    static string Prop(IProps p, string g, int n) { Key k = new Key(g, n); Value v; if (p.Get(ref k, out v) != 0) return ""; try { return v.Kind == 31 && v.P != IntPtr.Zero ? Marshal.PtrToStringUni(v.P) : ""; } finally { PropVariantClear(ref v); } }
+    static End Of(IDevice d) { End e = new End(); if (d == null) return null; d.Id(out e.Id); IProps p; if (d.Props(0, out p) == 0 && p != null) { e.Name = Prop(p, "a45c254e-df1c-4efd-8020-67d146a850e0", 14); e.Of = Prop(p, "026e516e-b814-414b-83cd-856d6fef4822", 2); } return e; }
+    static IDevices Sys() { return (IDevices)new Devices(); }
+    static List<End> All(int flow) { List<End> all = new List<End>(); IList l; int n; if (Sys().All(flow, 1, out l) != 0 || l == null) return all; l.Count(out n); for (int i = 0; i < n; i++) { IDevice d; if (l.Item(i, out d) == 0 && d != null) all.Add(Of(d)); } return all; }
+    static End Usual(int flow, int role) { IDevice d; return Sys().Usual(flow, role, out d) == 0 && d != null ? Of(d) : null; }
+    static bool Make(string id, int role) { return ((IPolicy)new Policy()).Usual(id, role) == 0; }
+    /// The two ends of the cable. A newer one has a second loudspeaker with 16 channels: the usual one is taken.
+    static bool Find(out End plays, out End hears) {
+      plays = null; hears = null; foreach (End e in All(HEARS)) if (e.Cable && hears == null) hears = e; if (hears == null) return false;
+      foreach (End e in All(PLAYS)) if (e.Of == hears.Of && (plays == null || (plays.Name.IndexOf("16") >= 0 && e.Name.IndexOf("16") < 0))) plays = e; return plays != null;
+    }
+    static End Other(int flow) { foreach (End e in All(flow)) if (!e.Cable) return e; return null; }
+
+    /// What the user had: written down before anything is changed, one line for each part that Windows tells apart, and the program that has changed it.
+    static void Keep() {
+      if (File.Exists(Kept)) return; StringBuilder b = new StringBuilder(); b.Append(Process.GetCurrentProcess().Id).Append('\n');
+      foreach (int flow in new int[] { PLAYS, HEARS }) for (int role = 0; role < 3; role++) { End e = Usual(flow, role); if (e != null) b.Append(flow).Append(' ').Append(role).Append(' ').Append(e.Id).Append('\n'); }
+      Directory.CreateDirectory(Path.GetDirectoryName(Kept)); File.WriteAllText(Kept, b.ToString());
+    }
+    static void Back() {
+      string[] all; try { if (!File.Exists(Kept)) return; all = File.ReadAllLines(Kept); } catch (IOException) { return; }
+      End plays, hears; bool there = Find(out plays, out hears);
+      for (int i = 1; i < all.Length; i++) {
+        string[] x = all[i].Split(new char[] { ' ' }, 3); if (x.Length < 3) continue; int flow = x[0] == "0" ? PLAYS : HEARS, role = x[1][0] - '0'; End now = Usual(flow, role);
+        if (now != null && now.Id != x[2] && (flow == HEARS ? there && now.Id == hears.Id : moved.Contains(now.Id) || !on)) Make(x[2], role); // what the user has chosen themselves in the meantime stays
+      }
+      moved.Clear(); try { File.Delete(Kept); } catch (IOException) { }
+    }
+    static readonly List<string> moved = new List<string>();
+    /// A program that was cut off in the middle of a call has left its microphone behind.
+    static void Mend() { if (on) return; try { if (!File.Exists(Kept)) return; int pid; string[] l = File.ReadAllLines(Kept); if (l.Length > 0 && int.TryParse(l[0], out pid) && pid != Process.GetCurrentProcess().Id) { try { Process p = Process.GetProcessById(pid); if (!p.HasExited && p.ProcessName == Process.GetCurrentProcess().ProcessName) return; } catch (ArgumentException) { } } Back(); } catch (IOException) { } }
+
+    static Dictionary<string, object> Open() {
+      End plays, hears; if (!Find(out plays, out hears)) return D("ok", false, "there", false, "error", "VB-CABLE is not installed");
+      End loud = Other(PLAYS); if (loud == null) return D("ok", false, "there", true, "error", "there is neither a loudspeaker nor headphones, so the other side could not be heard");
+      if (!on) { Mend(); Keep(); }
+      bool ok = true; for (int role = 0; role < 3; role++) {
+        End m = Usual(HEARS, role); if (m == null || m.Id != hears.Id) ok = Make(hears.Id, role) && ok;
+        End s = Usual(PLAYS, role); if (s != null && s.Cable) { moved.Add(loud.Id); Make(loud.Id, role); } // Windows likes to make a new one the usual one: then nobody hears the call, and the other side hears itself
+      }
+      End at = Usual(HEARS, 2); on = ok && at != null && at.Id == hears.Id; if (!on) { on = true; Back(); on = false; return D("ok", false, "there", true, "error", "Windows did not take it as the microphone"); }
+      return D("ok", true, "there", true, "on", true);
+    }
+    static void Sweep(bool all) { int size = Marshal.SizeOf(typeof(Head)); for (int i = heads.Count - 1; i >= 0; i--) { Head h = (Head)Marshal.PtrToStructure(heads[i], typeof(Head)); if (!all && (h.Flags & 1) == 0) continue; waveOutUnprepareHeader(way, heads[i], size); Marshal.FreeHGlobal(h.Data); Marshal.FreeHGlobal(heads[i]); heads.RemoveAt(i); } }
+    static void Shut() { if (way == IntPtr.Zero) return; waveOutReset(way); Sweep(true); waveOutClose(way); way = IntPtr.Zero; }
+    static int Number(string id) {
+      for (int i = 0; i < waveOutGetNumDevs(); i++) { int size = 0; if (waveOutMessage(new IntPtr(i), 0x812, ref size, IntPtr.Zero) != 0 || size <= 0) continue; IntPtr b = Marshal.AllocHGlobal(size + 2); try { if (waveOutMessage(new IntPtr(i), 0x811, b, new IntPtr(size)) == 0 && Marshal.PtrToStringUni(b) == id) return i; } finally { Marshal.FreeHGlobal(b); } }
+      return -1;
+    }
+    static Dictionary<string, object> Say(string pcm, int hz) {
+      if (!on) return D("ok", false, "error", "the line is not open"); long t = clock.ElapsedMilliseconds; byte[] b = Convert.FromBase64String(pcm); if (b.Length < 2) return D("ok", true, "ms", 0); if (hz < 8000 || hz > 192000) hz = 24000;
+      if (way != IntPtr.Zero && rate != hz) Shut();
+      if (way == IntPtr.Zero) {
+        End plays, hears; if (!Find(out plays, out hears)) return D("ok", false, "error", "VB-CABLE is gone"); int n = Number(plays.Id); if (n < 0) return D("ok", false, "error", "VB-CABLE cannot be played to");
+        Format f = new Format(); f.Tag = 1; f.Channels = 1; f.Rate = (uint)hz; f.Bytes = (uint)hz * 2; f.Block = 2; f.Bits = 16; int bad = waveOutOpen(out way, (uint)n, ref f, IntPtr.Zero, IntPtr.Zero, 0); if (bad != 0) { way = IntPtr.Zero; return D("ok", false, "error", "VB-CABLE did not open (" + bad + ")"); } rate = hz;
+      }
+      Sweep(false); int size = Marshal.SizeOf(typeof(Head)); Head h = new Head(); h.Data = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, h.Data, b.Length); h.Length = (uint)b.Length; IntPtr at = Marshal.AllocHGlobal(size); Marshal.StructureToPtr(h, at, false);
+      if (waveOutPrepareHeader(way, at, size) != 0) { Marshal.FreeHGlobal(h.Data); Marshal.FreeHGlobal(at); Shut(); return D("ok", false, "error", "the sound was not taken"); } heads.Add(at); if (waveOutWrite(way, at, size) != 0) { Shut(); return D("ok", false, "error", "the sound was not played"); }
+      return D("ok", true, "ms", clock.ElapsedMilliseconds - t);
+    }
+    /// The program itself and everything it has started: a program made of web pages records in a process of its own.
+    static Dictionary<int, int> Parents() { Dictionary<int, int> all = new Dictionary<int, int>(); IntPtr h = CreateToolhelp32Snapshot(2, 0); if (h == new IntPtr(-1)) return all; Row r = new Row(); r.Size = Marshal.SizeOf(typeof(Row)); if (Process32FirstW(h, ref r)) do all[r.Pid] = r.Parent; while (Process32NextW(h, ref r)); CloseHandle(h); return all; }
+    static List<string> Uses(int pid) {
+      List<string> uses = new List<string>(); Dictionary<int, int> up = Parents(); IList l; int n; if (Sys().All(HEARS, 1, out l) != 0 || l == null) return uses; l.Count(out n);
+      for (int i = 0; i < n; i++) {
+        IDevice d; if (l.Item(i, out d) != 0 || d == null) continue; Guid g = typeof(ISounds).GUID; object o; if (d.Activate(ref g, 23, IntPtr.Zero, out o) != 0 || o == null) continue; ISoundList s; int c; if (((ISounds)o).All(out s) != 0 || s == null) continue; s.Count(out c);
+        for (int k = 0; k < c; k++) { object x; if (s.Item(k, out x) != 0) continue; ISound one = x as ISound; int st; uint p; if (one == null || one.State(out st) != 0 || st != 1 || one.Pid(out p) < 0) continue; int at = (int)p; for (int deep = 0; deep < 8 && at > 4; deep++) { if (at == pid) { End e = Of(d); string w = e.Cable ? NAME : e.Name; if (!uses.Contains(w)) uses.Add(w); break; } int above; if (!up.TryGetValue(at, out above) || above == at) break; at = above; } }
+      }
+      return uses;
+    }
+    static Dictionary<string, object> State(int pid) {
+      Mend(); End plays, hears; bool there = Find(out plays, out hears); End m = Usual(HEARS, 2), s = Usual(PLAYS, 1);
+      Dictionary<string, object> r = D("ok", true, "there", there, "on", on && there && m != null && m.Id == hears.Id, "mic", m == null ? "" : m.Cable ? NAME : m.Name, "deaf", !on && s != null && s.Cable && Other(PLAYS) != null);
+      if (pid > 0) { List<string> u = Uses(pid); if (u.Count > 0) r["uses"] = u.ToArray(); } return r;
+    }
+    /// Asked for by the user: the loudspeaker and the microphone are their own again when Windows has made the cable the usual one.
+    static Dictionary<string, object> Own() { if (on) return D("ok", false, "error", "a call is going on"); foreach (int flow in new int[] { PLAYS, HEARS }) { End o = Other(flow); if (o == null) continue; for (int role = 0; role < 3; role++) { End e = Usual(flow, role); if (e != null && e.Cable) Make(o.Id, role); } } return State(0); }
+    public static Dictionary<string, object> Do(Dictionary<string, object> r) {
+      switch (Str(r, "do")) {
+        case "state": return State((int)Num(r, "pid", 0));
+        case "open": return Open();
+        case "say": return Say(Str(r, "pcm"), (int)Num(r, "rate", 24000));
+        case "hush": if (way != IntPtr.Zero) { waveOutReset(way); Sweep(false); } return D("ok", true);
+        case "close": Close(); return D("ok", true);
+        case "own": return Own();
+        case "fresh": return D("ok", true, "restarted", new string[0]); // a program for calls asks Windows for the microphone at each call: none has to be started anew
+        case "dress": return D("ok", true);
+      }
+      return D("ok", false);
+    }
+    public static void Close() { Shut(); if (on) Back(); on = false; }
+  }
+
   static Inbox post;
   [DllImport("kernel32.dll")] static extern bool SetStdHandle(int n, IntPtr h);
 
@@ -275,6 +406,7 @@ public static class Helper {
   static void Serve() {
     ReadMenu(); post = new Inbox();
     for (Dictionary<string, object> req; (req = post.Next()) != null; ) Answer(req);
+    try { Line.Close(); } catch (Exception) { } // the user's own microphone is theirs again
     WatchStop(); lock (acting) { } // a click that a reflex has begun is brought to its end: no button stays down
     // A pointer that was cut off (see Badge) must not leave its arrow behind.
     Native.SystemParametersInfo(0x57, 0, IntPtr.Zero, 0);
@@ -289,6 +421,7 @@ public static class Helper {
       case "trusted": return D("ok", true, "trusted", true);
       case "browser": return D("ok", true, "name", Browser());
       case "caret": return CaretPlace();
+      case "line": return Line.Do(r);
       case "keys": return Keys();
       case "front": return D("ok", true, "front", AppOf(FrontNow()), "secureInput", false);
       case "activate": return Activate(Str(r, "app"));
@@ -514,6 +647,12 @@ public static class Helper {
   static readonly string[] SHELLS = { "terminal", "windows terminal", "powershell", "windows powershell", "command prompt", "cmd", "console" };
   /// Starts an app by the name it has in the Start menu, or brings the one that runs to the front. Never a path, a link or a command line.
   static Dictionary<string, object> Open(string app, bool fresh) {
+    if (app.Trim().ToLowerInvariant() == "notes") { // Windows has no app of that name: its own is Notepad, unless one called Notes is installed
+      int exact; StartMenu("notes"); InMenu("notes", out exact); if (exact != 0) { Dictionary<string, object> d = OpenApp("Notepad", fresh); d["as"] = "Notepad"; return d; }
+    }
+    return OpenApp(app, fresh);
+  }
+  static Dictionary<string, object> OpenApp(string app, bool fresh) {
     string q = app.Trim(), low = q.ToLowerInvariant();
     if (q.Length == 0 || q.Length > 120 || q.IndexOfAny(new char[] { '/', '\\', ':', '"', '<', '>', '|', '~', '\n', '\r' }) >= 0) throw new HelperError("bad_target", "apps are opened by name only");
     if (!fresh) {
@@ -539,7 +678,7 @@ public static class Helper {
     long asked = clock.ElapsedMilliseconds; // a browser's very first start takes ten seconds and more
     string program = low.IndexOf("edge") >= 0 ? "msedge" : low.IndexOf("chrome") >= 0 ? "chrome" : low.IndexOf("brave") >= 0 ? "brave" : low.IndexOf("firefox") >= 0 ? "firefox" : null; bool again = false;
     for (int k = 0; clock.ElapsedMilliseconds - asked < (again ? 22000 : 15000); k++) {
-      Thread.Sleep(15);
+      Thread.Sleep(15); if (post != null && post.Calls) break; // the job was stopped: nobody waits for this app any more
       // Once in a while Windows starts a browser and nothing comes of it, not even a process: then it is asked a second time.
       if (!again && !fresh && program != null && clock.ElapsedMilliseconds - asked > 5000) { again = true; if (Process.GetProcessesByName(program).Length == 0) { string id2 = StartMenu(low), exe2 = id2 == null ? Program(low) : null; if (id2 != null) StartApp(id2); else if (exe2 != null) Process.Start(new ProcessStartInfo(exe2) { UseShellExecute = true }); via += ", twice"; } }
       foreach (IntPtr h in AppWindows()) if (!before.Contains(h)) {
@@ -578,12 +717,14 @@ public static class Helper {
     if (menu == null || rank > 0 && age > 30000) { ReadMenu(); menuReader.Join(6000); id = InMenu(low, out rank); }
     return id;
   }
+  static readonly System.Text.RegularExpressions.Regex PAPER = new System.Text.RegularExpressions.Regex("\\.(txt|md|rtf|pdf|html?|url|chm|hlp|docx?|log|ini|xml|xps)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
   static string InMenu(string low, out int rank) {
     List<string[]> items = menu ?? new List<string[]>();
     string best = null; int len = 0; rank = 99;
     foreach (string[] i in items.ToArray()) {
       string n = (i[0] ?? "").ToLowerInvariant(), id = i[1] ?? "";
       if (id.Length == 0 || id.IndexOf('"') >= 0 || id.StartsWith("http", StringComparison.OrdinalIgnoreCase)) continue;
+      if (n != low && PAPER.IsMatch(id)) continue; // "Release Notes" beside a program is a text, no app
       int k = n == low ? 0 : n == "microsoft " + low || n == "windows " + low || n == "google " + low ? 1 : n.StartsWith(low + " ") ? 2 : n.EndsWith(" " + low) ? 3 : 99;
       if (k < rank || (k == rank && k < 99 && n.Length < len)) { rank = k; best = id; len = n.Length; }
     }
