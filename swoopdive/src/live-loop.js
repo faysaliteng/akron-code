@@ -724,6 +724,8 @@ function createLiveLoop(deps = {}) {
     // Safari opens a list of its own at a name or password field. It covers the field below, and a Return goes to it as long as it is there: it
     // would offer the user's own accounts instead of sending the form. So once something is typed the list is let go, or put away.
     const lists = (appInfo, pid) => platform === 'darwin' && !pid && !!native.listAt && /^com\.apple\.Safari/.test(String((appInfo && appInfo.bundleId) || ''));
+    /** One part of a date or a time in a page: the month, the day, the year, the hour. */
+    const datePart = (f) => !!(f && f.frame && /incrementor/i.test(`${f.kind || ''} ${f.role || ''}`));
     const listGone = async (frame, appInfo, at = 0) => {
       if (!frame) return; const open = async () => { try { return !!(await native.listAt({ ...frame, pid: appInfo.pid })).open; } catch (_) { return false; } };
       for (let from = now(), away = false; stillGood() && !r.paused && await open();) {
@@ -1033,7 +1035,7 @@ function createLiveLoop(deps = {}) {
     /** The entry of that name in an open menu or list of a look: of the last one, if nothing was done since it was taken. `told` below: the AI read it in such a list. */
     const openEntry = (name, snap = ((v) => (v && v.at >= (r.actedAt || 0) ? v : null))(engine && engine.last && engine.last())) => [...((snap && snap.elements) || []), ...((snap && snap.away) || [])].find((e) => /menu item/.test(e.kind) && e.label && (bears(e, name) || isNamed(e, name))) || null;
     const byItsName = async (name, told = false) => {
-      let near = []; let many = 0; let covers = null; let offered = false; let count = 0; let grewAt = now(); let shown = false; let whole = 0; const meant = told || !!openEntry(name); const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+      let near = []; let many = 0; let covers = null; let offered = false; let onward = false; let count = 0; let grewAt = now(); let shown = false; let whole = 0; const meant = told || !!openEntry(name); const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
       for (const t1 = now(); stillGood() && !r.paused;) {
         const [snap, entries] = await Promise.all([appSnapshot(whole === 1), menusNow()]); const menu = await inMenus(name, true, entries); noteApp(snap); if (whole === 1) whole = 2;
         if (menu) return menu; // an open menu lies on top of everything else
@@ -1059,6 +1061,11 @@ function createLiveLoop(deps = {}) {
           const box = own[0].frame; const inIt = (f) => !!(f && box && f.x >= box.x - 2 && f.y >= box.y - 2 && f.x + f.w <= box.x + box.w + 2 && f.y + f.h <= box.y + box.h + 2); const low = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
           const words = ((snap && snap.elements) || []).filter((e) => e.kind === 'text' && e.center && e.windowIndex === own[0].windowIndex && low(e.value || e.label).length > 1 && low(own[0].label).includes(low(e.value || e.label)) && inIt(e.frame)).sort((m, n) => low(n.value || n.label).length - low(m.value || m.label).length)[0];
           if (words) { const w = words.center; const h = elFromHit(await elementAt(w)); if (h && (bears(h, name) || isNamed(h, name) || low(h.value || h.label) === low(words.value || words.label))) return { pt: { x: Math.round(w.x), y: Math.round(w.y) }, el: h, state: null }; }
+          // Safari lays its calendar over what stands below a date, and no Escape closes it. It goes when the keyboard moves on, so it is moved to the very thing that comes next.
+          if (!onward && el && /DateTimeArea/i.test(String(el.role || '')) && platform === 'darwin' && r.mode !== 'background' && gate.isBrowser(snap && snap.app) && own[0].index != null && typeof native.node === 'function' && stillGood() && !r.paused) {
+            onward = true; const did = await native.node({ snap: snap.snap, index: own[0].index, action: 'focus' }).catch(() => null);
+            if (did && did.ok !== false) { log({ kind: 'calendar_closed', name }); r.changedAt = now(); for (const t2 = now(); now() - t2 < 400 && stillGood();) { const h = elFromHit(await elementAt(c)); if (!h || !/DateTimeArea/i.test(String(h.role || ''))) break; await sleep(10); } continue; }
+          }
           // Only the browser's own list of earlier entries lies there: it is put away, as a person would, and the field is free.
           const o = snap && snap.offers; if (o && !offered && platform !== 'darwin' && r.mode !== 'background' && gate.isBrowser(snap.app) && c.x >= o.x && c.x <= o.x + o.w && c.y >= o.y && c.y <= o.y + o.h && stillGood() && !r.paused) { offered = true; await native.key({ combo: 'escape' }); log({ kind: 'offers_closed', name }); r.changedAt = now(); await sleep(120); continue; }
           // It lies under a bar at the edge of the page: the page rolls a little, as a person would do it, and it is free.
@@ -1440,7 +1447,8 @@ function createLiveLoop(deps = {}) {
         if (call.name === 'key' ? /^esc(ape)?$/i.test(String(a.combo || '').trim()) : call.name === 'click' && NOT_NOW.test(String(byName || '').trim())) return finish({ ok: true, note: 'The browser had asked whether to save the password; that is closed now, nothing was saved in the browser.' });
         if (put !== 'popup' && call.name === 'key' && /^(return|enter|space)$/i.test(String(a.combo || '').trim())) return finish({ ok: false, stale: true, reason: 'the browser had asked whether to save the password; that was answered with "not now", so this key was not pressed. Look at the fresh picture' });
       }
-      if (r.list) { const l = r.list; r.list = null; if (call.name !== 'type' && !(call.name === 'key' && /\+/.test(String(a.combo || '')))) await listGone(l.f, l.appInfo, l.at); }
+      if (r.list) { const l = r.list; r.list = null; if (call.name !== 'type' && !l.part && !(call.name === 'key' && /\+/.test(String(a.combo || '')))) await listGone(l.f, l.appInfo, l.at); }
+      if (call.name !== 'type') r.part = '';
       if (a.again && byName) { // words that only stand in a text are no thing to press; what is not there yet is waited for beside everything else
         const it = await pressable(byName); if (!it) { soon(a); return finish({ ok: true, via: 'arm', note: `"${byName.slice(0, 60)}" is not there yet; it is pressed by itself as soon as it comes up.` }); }
       }
@@ -1567,6 +1575,11 @@ function createLiveLoop(deps = {}) {
       if (call.name === 'type' && !(await keepFront(appInfo))) return finish({ ok: false, reason: `${(appInfo && appInfo.name) || 'the app'} is not in front` });
       let focused = null; let view = null; const plain = !a.fill && r.fresh && (call.name === 'type' || (call.name === 'key' && /(^|\+)(a|delete|backspace|return|enter)$/i.test(String(a.combo || '')))); if (call.name === 'type' || call.name === 'key') r.fresh = false; const home = (a.fill || plain) && (call.name === 'type' || call.name === 'key') ? r.clicked : null; if (home && engine && call.name === 'key') { try { view = await appSnapshot(); focused = view && view.focus ? view.focus : null; } catch (_) {} }
       if (engine) { try { view = (fence && (!fence.on || fence.on())) || call.name === 'type' || (call.name === 'key' && r.blind && /(^|\+)(return|enter|space|delete|backspace)$/i.test(String(a.combo || ''))) ? await appSnapshot() : engine.last && engine.last(); if (!view && engine.last) view = engine.last(); focused = view && view.focus ? view.focus : null; if (focused && focused.filled && !(r.field && r.field.open)) focused = { ...focused, filled: false }; } catch (_) {} }
+      // Other browsers go on to the next part of a date by themselves once one is full. Safari stays, and the day would be written over the month: so it is taken there, as a person does with the arrow key.
+      if (call.name === 'type' && r.part && datePart(focused) && spot(focused.frame) === r.part && /^(?:\d{1,4}|[ap]m?)\n?$/i.test(String(a.text || '')) && lists(appInfo) && r.mode !== 'background' && stillGood() && !r.paused) {
+        const from = r.part; r.part = ''; await native.key({ combo: 'right' });
+        for (const t1 = now(); stillGood() && !r.paused && now() - t1 < 400;) { const v = await appSnapshot(); if (v) { view = v; focused = v.focus || null; if (!focused || !focused.frame || spot(focused.frame) !== from) break; } await sleep(10); }
+      } else if (call.name === 'type') r.part = '';
       // Return and space press whatever has the keyboard: in a page it may have moved there with the key before (Tab), and nobody has looked since. In a game, where nothing has it, the same key is not looked at each time.
       if (engine && call.name === 'key' && PRESSES.test(cmd.combo) && r.bareKey !== cmd.combo && !(view && view.at >= (r.actedAt || 0)) && (gate.isBrowser(appInfo) || ((view && view.elements) || []).some((e) => e.page))) { const v = await appSnapshot(); if (v) { view = v; focused = v.focus ? { ...v.focus, filled: !!(v.focus.filled && r.field && r.field.open) } : null; } }
       if (call.name === 'key' && PRESSES.test(cmd.combo) && (!focused || PAGES.test(`${focused.kind || ''} ${focused.role || ''}`))) r.bareKey = cmd.combo;
@@ -1918,7 +1931,7 @@ function createLiveLoop(deps = {}) {
             // It came up while the address was being typed: the letters went to it. Once more into the field, and only then Return.
             if (platform !== 'darwin' && stillGood() && !r.paused && !(await inBar())) { const why = await barHeld(); if (why) return finish({ ok: false, typed, reason: why }); await native.key({ combo: 'ctrl+l' }); await sleep(60); const again = await native.type({ text: body, keyDelayMs: Math.min(keyDelayMs, longTextDelayMs), chunks: true }); log({ kind: 'address_again' }); if (again && again.left) return finish({ ok: false, typed, reason: `${typing.SAID.window} while the address was typed; it is not opened. Look, and open it again` }); }
             if (!stillGood() || r.paused) return finish({ ok: false, typed, reason: `${r.paused ? 'the user took over' : 'stopped'} after ${typed} characters` }); await native.key({ combo: 'forwarddelete' }); await native.key({ combo: 'return' }); typed++; r.goesTo = { at: now(), title: pageTitle(r.pageWas) };
-          } else if (bar) r.bar = 'typed'; else if (lists(appInfo, pid)) { const f = (focused && focused.frame) || r.clicked; if (sends) await listGone(f, appInfo); else r.list = { f, appInfo, at: now() }; }
+          } else if (bar) r.bar = 'typed'; else if (lists(appInfo, pid)) { const f = (focused && focused.frame) || r.clicked; const part = datePart(focused); if (sends) { if (!part) await listGone(f, appInfo); } else { r.list = { f, appInfo, at: now(), part }; if (part && /^(?:\d{2}|\d{4}|[4-9])$/.test(text)) r.part = spot(focused.frame); } }
           if (sends) { if (!stillGood() || r.paused) return finish({ ok: false, typed, reason: `${r.paused ? 'the user took over' : 'stopped'} after ${typed} characters` }); await native.key({ combo: 'return' }); await sent(); typed++; }
           else if (/\n$/.test(text)) await sent();
           const tell = r.ending ? 'The name went in without its ending: this window adds that itself, after the format chosen there.' : exact.nameAlone(own, text, appInfo); r.ending = false; r.selected = false; return finish({ ok: true, typed, ...(tell ? { tell } : {}), ...(fresh ? { note: 'This went into a new tab, so that the page the user had open stays as it is.' } : whole ? { note: 'It went in at once, exactly as you wrote it; the caret stands behind it.' } : lines ? { note: 'The lines stand there as you wrote them, whatever the editor indents by itself; a further part begins on an empty line. In a console, where Return runs the line, this does not work: give it the code as one line.' } : {}) }); }
@@ -1930,6 +1943,12 @@ function createLiveLoop(deps = {}) {
           if (Array.isArray(a.row)) { // several keys at their own times, like a phrase of music: each at its moment from the first one on, whatever the one before took
             const t0 = now(); let n = 0; for (const [combo, at] of a.row) { while (now() - t0 < at && stillGood() && !r.paused && !(r.cutAt >= t0)) await sleep(Math.min(40, Math.max(1, at - (now() - t0)))); if (!stillGood() || r.paused || r.cutAt >= t0) break; await native.key({ combo: keyName(String(combo).toLowerCase()), pid }); r.actedAt = now(); n++; }
             log({ kind: 'played', keys: n, of: a.row.length, ms: now() - t0 }); return finish(n === a.row.length ? { ok: true, note: `Played ${n} keys.` } : { ok: false, reason: `${r.paused ? 'the user took over' : !stillGood() ? 'stopped' : 'something was heard'}; ${n} of ${a.row.length} keys were played before that` });
+          }
+          // Escape does not close the calendar Safari opens at a date: it goes when the keyboard leaves the date. The day that was written stays.
+          if (/^esc(?:ape)?$/i.test(cmd.combo) && lists(appInfo, pid) && r.mode !== 'background' && datePart(focused)) {
+            const open = async () => { try { return !!(await native.listAt({ ...focused.frame, pid: appInfo.pid })).open; } catch (_) { return false; } }; let on = await open(); const had = on;
+            for (let i = 0; on && i < 6 && stillGood() && !r.paused; i++) { await native.key({ combo: 'tab' }); for (const t1 = now(); on && now() - t1 < 150;) { await sleep(15); on = await open(); } }
+            if (had && !on) { r.changedAt = now(); return finish({ ok: true, note: 'The calendar is closed; what was written in the date stays, and the keyboard is behind it now.' }); }
           }
           r.selected = /^(?:cmd|command|meta|ctrl|control)\+a$/i.test(cmd.combo.replace(/\s/g, ''));
           await holding(Number(a.ms) > 0, () => native.key({ combo: cmd.combo, pid, ...(/\+./.test(cmd.combo) ? asKeys() : {}), ...(Number(a.ms) > 0 ? { holdMs: Math.min(5000, Number(a.ms)) } : {}) })); if (Number(a.ms) > 0 && (!stillGood() || r.paused)) return finish({ ok: false, reason: r.paused ? 'the user took over' : 'stopped' });
