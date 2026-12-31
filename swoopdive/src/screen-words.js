@@ -254,8 +254,11 @@ async function markCovered(native, snap, { most = 48, budgetMs = 120 } = {}) {
   if (typeof native.hit !== 'function') return; const web = snap.elements.find((e) => e.kind === 'web area' && e.frame && e.frame.w > 200); if (!web) return;
   const own = snap.elements.filter((e) => e.frame && e.center && e.windowIndex === web.windowIndex && /button|field|text area|check|radio|combo|link|slider/.test(e.kind) && inside(e.center.x, e.center.y, web.frame)).slice(0, most); if (own.length < 2) return;
   const over = new Map(); const t0 = Date.now(); const same = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
-  for (const e of own) {
-    if (Date.now() - t0 > budgetMs) return; const h = await native.hit({ x: Math.round(e.center.x), y: Math.round(e.center.y) }); const n = h && h.hit && h.node; if (!n) continue;
+  // Asked for all of them at once, a handful at a time: one after the other every look at a page would take a tenth of a second longer.
+  const found = new Array(own.length); let next = 0; let late = false; const ask = async () => { while (next < own.length && !late) { if (Date.now() - t0 > budgetMs) { late = true; return; } const i = next++; const e = own[i]; found[i] = await native.hit({ x: Math.round(e.center.x), y: Math.round(e.center.y) }); } };
+  await Promise.all(Array.from({ length: 6 }, ask)); if (late) return;
+  for (const [i, e] of own.entries()) {
+    const h = found[i]; const n = h && h.hit && h.node; if (!n) continue;
     if (same(n.title, e.label) || same(n.desc, e.label) || !(n.w * n.h > e.frame.w * e.frame.h * 4)) continue; const key = `${n.role}@${n.x},${n.y},${n.w},${n.h}`; over.set(key, [...(over.get(key) || []), e]);
   }
   for (const l of over.values()) if (l.length > 1 && l.length < own.length && l.some((e) => /button|field|text area/.test(e.kind))) for (const e of l) e.covered = true;
@@ -284,11 +287,13 @@ async function readScreen({ agent, frame, before, told = false, kept = null, isB
   }
   // Where no word reader looks along (Windows), the color of the words is asked for by their places.
   let inks = null; if (!lines && v && v.snapshot && typeof native.shapes === 'function') { const t = (v.snapshot.elements || []).filter((e) => e.frame && e.frame.h >= 8 && /^(?:text|heading.*|static text|button)$/.test(e.kind) && !e.secure).slice(0, 160).map((e) => e.frame); const r = t.length ? await quiet(native.shapes({ boxes: t })) : null; if (r && Array.isArray(r.inks)) inks = t.map((f, i) => ({ ...f, ink: r.inks[i] })).filter((x) => Array.isArray(x.ink)); }
-  if (v && v.snapshot && isBrowser(v.snapshot.app || {})) await quiet(markCovered(native, v.snapshot));
-  icons = await icons; if (icons.view !== v) icons = await looks(v); // the page came up in between
+  // What lies over the page, and below what came and went: both are looked up at the same time.
+  const lying = v && v.snapshot && isBrowser(v.snapshot.app || {}) ? quiet(markCovered(native, v.snapshot)) : null;
   const snapshot = (v && v.snapshot) || null; const hidden = [...((snapshot && snapshot.secureFrames) || []), ...((snapshot && snapshot.cardsLately) || [])]; // password fields and those for a card stay out of it, as they stay out of the pictures
   // What came and went since the last time it was told.
-  const past = typeof native.diary === 'function' ? await quiet(native.diary({ mark: told, ago: Date.now() - began, area: (snapshot && snapshot.windowFrame) || undefined, mask: hidden })) : null; const heard = Date.now();
+  const passed = typeof native.diary === 'function' ? quiet(native.diary({ mark: told, ago: Date.now() - began, area: (snapshot && snapshot.windowFrame) || undefined, mask: hidden })) : null;
+  await lying; icons = await icons; if (icons.view !== v) icons = await looks(v); // the page came up in between
+  const past = await passed; const heard = Date.now();
   // What stood in a field for a card is in the diary as soon as the page goes away, and nobody can tell any more where the field was then. So for the time in which there was one, no words of the diary are told, only lights.
   const cardsAt = snapshot && snapshot.cardsAgo != null ? heard - snapshot.cardsAgo : 0; if (cardsAt && past && past.events && (cardsAt >= (toldAt.get(agent) || 0) - 4000 || heard - cardsAt < 120000)) past.events = past.events.filter((e) => !e.text); if (told && past) toldAt.set(agent, heard);
   // The number of a card that was typed out of the wallet stands in no word that goes out, also where the page or a word reader shows it once more.

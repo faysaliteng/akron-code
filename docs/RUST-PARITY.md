@@ -1,6 +1,6 @@
 # Rust version: parity with the Electron version
 
-Made by `node scripts/tauri/parity.js --write` from the code of version 1.9.0; do not edit by hand. The reasons come from `src-tauri/sidecar/electron-shim/gaps.js`, what was seen from `docs/rust-parity-tried.json` (`scripts/tauri/seen.js`).
+Made by `node scripts/tauri/parity.js --write` from the code of version 1.9.1; do not edit by hand. The reasons come from `src-tauri/sidecar/electron-shim/gaps.js`, what was seen from `docs/rust-parity-tried.json` (`scripts/tauri/seen.js`).
 
 - **works**: seen in a running app of that system, by every proof that `scripts/tauri/proofs.js` asks for.
 - **open**: the code is there and reaches no gap, but not everything of it was seen yet. "From the code" has a column of its own.

@@ -1,4 +1,4 @@
-'use strict'; require('./helpers/seal');
+'use strict';
 /** What the wallet may do: when, into which field, what is asked before paying, how much it costs, and the lines an AI writes for it. */
 const test = require('node:test'); const assert = require('node:assert');
 const { amountOf, pricesIn } = require('../src/amounts'); const rules = require('../src/wallet-rules'); const { readLine } = require('../src/hand-lines'); const { says, likewise } = require('../src/wallet'); const { lasting } = require('../src/early'); const { createSwoopDiveTools, TOOLS } = require('../src/mcp');

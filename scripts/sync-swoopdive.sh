@@ -11,6 +11,9 @@ cp "$FROM/index.js" "$FROM/package.json" "$FROM/LICENSE.md" "$TO/" # its MIT lic
 rsync -a --delete --include='swoopdive-*.test.js' --include='windows-live.js' --include='hands.html' --include='helpers/***' --exclude='*' "$FROM/test/" "$TO/test/"
 rm -f "$TO/test/swoopdive-name.test.js" "$TO/test/swoopdive-package.test.js" # its own name, and its npm package
 for t in "$TO"/test/swoopdive-*.test.js; do if grep -q "require('\.\./\(app\|bench\)/" "$t"; then rm -f "$t"; fi; done # these need its own app
+# and these need it through one of their helpers
+for h in "$TO"/test/helpers/*.js; do grep -qE "require\('\.\./\.\./(app|bench|tiny)/" "$h" || continue; n="$(basename "$h" .js)"; for t in "$TO"/test/swoopdive-*.test.js; do if grep -q "require('\./helpers/$n')" "$t"; then rm -f "$t"; fi; done; rm -f "$h"; done
+if [ "${WITH_VOICE:-}" = 1 ]; then # only when it is asked for: Akron has a wake name and a talk of its own, tested apart from the engine
 # Its voice: hearing, the wake name, the natural voices and the list of speech models with their checksums. What is Akron's own stands in electron/voice/ itself.
 VOICE="$TO/../electron/voice/lib"; mkdir -p "$VOICE"; for f in ears hear words letters names one-ear spotter models unpack mouth; do cp "$FROM/app/lib/$f.js" "$VOICE/$f.js"; done
 swap() { grep -qF "$2" "$VOICE/$1" || { echo "$1 has changed: \"$2\" is not in it any more" >&2; exit 1; }; FROM_TEXT="$2" TO_TEXT="$3" perl -0pi -e 's/\Q$ENV{FROM_TEXT}\E/$ENV{TO_TEXT}/g' "$VOICE/$1"; }
@@ -23,5 +26,6 @@ swap ears.js "const { heard } = require('./quick');" "const heard = () => ''; //
 swap ears.js "nameIs } = require('./words');" "nameIs } = require('../call');"
 swap models.js "or a newer SwoopDive." "or a newer Akron Code."
 swap models.js "your own name for SwoopDive:" "the name you call:"
+fi
 cp "$FROM/native/computer-helper-mac/AkronComputerHelper.swift" "$TO/../native/computer-helper/AkronComputerHelper.swift"
 echo "SwoopDive $(node -p "require('$FROM/package.json').version") ($(git -C "$FROM" rev-parse --short HEAD)) is in $TO"

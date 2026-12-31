@@ -86,8 +86,8 @@ function createHelperClient(o = {}) {
    */
   const lanes = o.lanes !== undefined ? !!o.lanes : platform !== 'linux'; // the Linux one does one thing after the other
   const flying = new Map(); // id → { resolve, reject, timer, cmd, kind }
-  const kindOf = (cmd, a) => (cmd === 'shoot_cut' ? 'cut' : cmd === 'shoot' || cmd === 'shoot_end' ? 'shoot' : !lanes ? 'main' : cmd === 'eyes' ? 'eyes' : cmd === 'ocr' && a && a.aside ? 'aside' : cmd === 'hand' ? 'hand' : LOOKS.has(cmd) ? 'look' : 'main');
-  const NEXT = { cut: [], shoot: ['shoot'], eyes: ['eyes'], aside: ['aside'], hand: ['hand', 'main'], look: ['look', 'main'], main: ['hand', 'look', 'main'] }; // none of these before it, sent or waiting
+  const kindOf = (cmd, a) => (cmd === 'shoot_cut' ? 'cut' : cmd === 'shoot' || cmd === 'shoot_end' ? 'shoot' : !lanes ? 'main' : cmd === 'eyes' ? 'eyes' : cmd === 'ocr' && a && a.aside ? 'aside' : cmd === 'hand' ? 'hand' : cmd === 'line' ? 'line' : LOOKS.has(cmd) ? 'look' : 'main');
+  const NEXT = { cut: [], shoot: ['shoot'], eyes: ['eyes'], aside: ['aside'], line: ['line'], hand: ['hand', 'main'], look: ['look', 'main'], main: ['hand', 'look', 'main'] }; // none of these before it, sent or waiting
   const queue = [];
   let nextId = 1;
   let failures = [];
@@ -218,7 +218,7 @@ function createHelperClient(o = {}) {
   /** Is a click, a drag, a key, a text or a turn of the mouse going on just now? Until it is over nothing else is answered. */
   const holds = () => [...flying.values()].some((f) => /^(?:click|drag|key|turn|type)$/.test(f.cmd));
   /** Ends a long press, a rest, a held key, a text, a long line or turn that is going on: the helper lets go as soon as anything comes in. An empty line is no request. */
-  function letGo() { if (child && holds()) { try { child.stdin.write('\n'); return true; } catch (_) {} } return false; }
+  function letGo() { if (child && (holds() || (platform === 'win32' && [...flying.values()].some((f) => f.cmd === 'open')))) { try { child.stdin.write('\n'); return true; } catch (_) {} } return false; }
 
   /** Raw call: resolves the helper's JSON answer (ok true or false); rejects HelperUnavailable. */
   function request(cmd, args = {}, { timeoutMs, renew: fresh } = {}) {

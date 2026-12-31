@@ -8,7 +8,7 @@ const { RULES, lastWord, describe, outcome, goesOn } = require('./claude-driver'
 const { TOOLS, withSay } = require('./mcp');
 
 const formats = require('./formats'); const { createCallReader, MOST } = require('./early'); const { wayOf, likeIt, asHint, asWay, settled } = require('./habits'); const { createUsed } = require('./used'); const { lineJob, TEACH, placeOf, panelOn } = require('./line-driver'); const { ours, begins, BY_TOOL } = require('./guides'); const { HOW } = require('./screen-stream');
-const { baseOf, where, nameOf, doors } = require('./services');
+const { baseOf, where, nameOf, byEffort, doors } = require('./services');
 const zlib = require('zlib');
 /** 64 by 64 pixels, red: the only picture that is sent when the connection is tried. */
 const RED = (() => {
@@ -68,7 +68,7 @@ function createChatDriver({ baseUrl, apiKey, model, format = 'openai', sees = tr
   const bend = {}; // what this service has refused once, it is not asked for again
   const clean = (t) => { let s = String(t || ''); if (apiKey) s = s.split(apiKey).join('(key)'); return s.replace(/\s+/g, ' ').trim().slice(0, 300); };
   const headers = () => ({ 'content-type': 'application/json', ...f.headers(apiKey, base) });
-  const wish = (talk) => (bend.plain ? {} : f.wish(model, thinks === 'high' || (thinks !== 'low' && !!(talk && (talk.hard || talk.long))), ['medium', 'high'].includes(thinks) || !!(talk && talk.muse), thinks === 'medium' || !!(talk && (talk.deep || talk.hard || talk.long))));
+  const wish = (talk) => (bend.plain ? {} : f.wish(model, thinks === 'high' || (thinks !== 'low' && !!(talk && (talk.hard || talk.long))), ['medium', 'high'].includes(thinks) || !!(talk && talk.muse), thinks === 'medium' || !!(talk && (talk.deep || talk.hard || talk.long)), byEffort(base)));
 
   let kept = []; // jobs that went well, when nobody else keeps them
   const firsts = []; // how long the first word took, the last times
@@ -283,7 +283,7 @@ async function listModels({ baseUrl, apiKey = '', detail = false, fetchFn = (...
       const r = await fetchFn(`${d.base}/models${d.format === 'anthropic' ? '?limit=200' : ''}`, { headers: f.headers(apiKey, d.base), redirect: 'error', signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error(`${r.status} ${hide(await r.text().catch(() => ''))}`);
       const j = await r.json(); const all = (Array.isArray(j) ? j : Array.isArray(j.data) ? j.data : Array.isArray(j.models) ? j.models : []).filter((m) => m && typeof m.id === 'string'); if (!all.length && d !== doors(baseUrl, apiKey).pop()) { last = new Error('The service lists no models.'); continue; }
       const eyes = (m) => { const i = m.input_modalities || (m.architecture && m.architecture.input_modalities); if (Array.isArray(i)) return i.includes('image'); const c = m.capabilities; const v = c && (c.image_input ? c.image_input.supported : c.vision); return typeof v === 'boolean' ? v : null; };
-      const works = (m) => { const o = m.output_modalities || (m.architecture && m.architecture.output_modalities); return !/embed|whisper|tts|rerank|moderation|guard/i.test(m.id) && !(Array.isArray(o) && !o.includes('text')); };
+      const works = (m) => { const o = m.output_modalities || (m.architecture && m.architecture.output_modalities); return !/embed|whisper|tts|rerank|moderation|guard|(?:^|[/-])(?:gpt-image|nano-banana|seedream|seedance|dall-e|imagen)/i.test(m.id) && !(Array.isArray(o) && !o.includes('text')); };
       const ok = all.filter(works); return [...ok.filter((m) => eyes(m) !== false), ...ok.filter((m) => eyes(m) === false)].slice(0, 1000).map((m) => { const id = m.id.slice(0, 120); return detail ? { id, name: String(m.name || m.display_name || '').replace(/\s+/g, ' ').trim().slice(0, 120), sees: eyes(m) } : id; });
     } catch (e) { last = e.cause ? new Error(e.cause.code || e.cause.message) : e; if (e.cause) break; }
   }
