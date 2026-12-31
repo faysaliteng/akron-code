@@ -35,6 +35,7 @@ All notable changes to **Akron Code** are documented here.
 - **Read aloud.** Every answer has a small speaker. A switch reads each new answer while it is still being written. It falls silent when you speak or press stop.
 - **Talk.** Say "Hey Akron", or start a voice conversation: it listens, sends, reads the answer and listens again. You can cut in. You can give it another name.
 - **Bengali and its neighbours.** Voice typing writes Bengali in its own letters: choose Bengali under Settings, Voice, and the precise model. Answers in Bengali, Assamese, Kannada, Malayalam, Marathi, Nepali, Punjabi, Tamil, Telugu and more can be read by a natural voice, one download of 117 MB. The voices were recorded in India by AI4Bharat, IIT Madras (CC BY 4.0).
+- **Older processors.** The precise model wrote nonsense on processors without a function called VNNI: most Intel ones from before 2020 or so, AMD's from before Zen 4, nearly every Intel Mac. Akron Code now writes the numbers of that model another way there, once, in a few seconds; it stays the same model. The name of a language no longer stands in front of a sentence either.
 - **On your computer.** The speech models run on your own computer: 328 MB for the quick one, 560 MB for the precise one, fetched once when you choose it. Everything about voice is off until you switch it on, and the microphone opens only then.
 - We tested voice with recorded and computer-made speech, not yet with many people in a noisy room.
 
@@ -50,7 +51,7 @@ All notable changes to **Akron Code** are documented here.
 
 - **Perplexity.** With one Perplexity API key you can work with the models it offers: Claude, GPT, Gemini, Grok, DeepSeek, GLM and Kimi. It is built by Perplexity's own documentation; we had no key to try it with.
 
-**SwoopDive, with the engine of 0.15.5**
+**SwoopDive, with the engine of 0.15.6**
 
 - **It waits while you use the computer.** Click, type or scroll, in whatever window, and it steps back and says so. It goes on about half a second after you let go of the mouse, and about a second after the last key.
 - **Stop ends a job at once,** also while the AI is thinking or an app is being opened. Before, it could go on saying that it works for seconds.
