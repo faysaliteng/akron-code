@@ -48,7 +48,7 @@ All notable changes to **Akron Code** are documented here.
 
 - **Perplexity.** With one Perplexity API key you can work with the models it offers: Claude, GPT, Gemini, Grok, DeepSeek, GLM and Kimi. It is built by Perplexity's own documentation; we had no key to try it with.
 
-**SwoopDive, with the engine of 0.15.4**
+**SwoopDive, with the engine of 0.15.5**
 
 - **It waits while you use the computer.** Click, type or scroll, in whatever window, and it steps back and says so. It goes on about half a second after you let go of the mouse, and about a second after the last key.
 - **Stop ends a job at once,** also while the AI is thinking or an app is being opened. Before, it could go on saying that it works for seconds.
