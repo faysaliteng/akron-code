@@ -8,7 +8,7 @@ const click = (...names) => names.map((name) => ({ action: 'click', name }));
 test('memory: a fact is kept once, the fuller one takes its place, and it is there after a new start', () => {
   let file = null; const o = { read: () => file && JSON.parse(file), write: (x) => { file = JSON.stringify(x); } }; const m = createMemory(o);
   assert.ok(m.add('My sister is called Anna').ok); assert.ok(m.add('  “my sister is called Anna” ').ok); assert.strictEqual(m.list().facts.length, 1); m.add('My sister is called Anna and lives in Bonn'); m.add('My brother is called Tom');
-  const again = createMemory(o); assert.deepStrictEqual(again.list().facts.map((f) => f.text), ['My brother is called Tom', 'My sister is called Anna and lives in Bonn']); assert.match(again.told('write to Anna'), /About the user:\n- My sister is called Anna and lives in Bonn\n- My brother is called Tom$/);
+  const again = createMemory(o); assert.deepStrictEqual(again.list().facts.map((f) => f.text), ['My brother is called Tom', 'My sister is called Anna and lives in Bonn']); assert.match(again.told('write to Anna'), /About the user:\n- My sister is called Anna and lives in Bonn\n- My brother is called Tom\nWhat a note says about replies/);
   assert.strictEqual(again.find('my sister').text, 'My sister is called Anna and lives in Bonn'); assert.strictEqual(again.find('the weather in Paris'), null); again.drop(again.find('my brother').id); assert.strictEqual(createMemory(o).list().facts.length, 1);
   again.clear(); assert.deepStrictEqual(createMemory(o).list(), { facts: [], ways: [] }); assert.strictEqual(again.told('x'), '');
 });
@@ -62,6 +62,13 @@ test('memory: words about the memory itself are understood in several languages,
 test('lines: remember and learn are no actions; they count also behind the end, and prose is not taken for them', () => {
   assert.deepStrictEqual(readLine('remember Signs mails with Best, Sam'), { steps: [], keep: { text: 'Signs mails with Best, Sam' } }); assert.deepStrictEqual(readLine('learn Preview | cmd+shift+a shows the tools'), { steps: [], keep: { app: 'Preview', text: 'cmd+shift+a shows the tools' } }); assert.strictEqual(readLine('Learn more about it'), null); assert.strictEqual(readKeep('learn', 'x'), null);
   const r = createLineReader(); r.feed('click Send\nremember Signs with Sam\ndone Sent | It is sent.\nlearn Mail | return sends', true); assert.deepStrictEqual([r.steps.length, r.keeps.length, r.end.say, r.odd.length], [1, 2, 'It is sent.', 0]);
+});
+
+test('memory: a wish about replies to other people is not taken for the answers to the user, and a language once spoken is not one for always', () => {
+  const m = createMemory(); m.add('Use the link of our shop with every reply'); const t = m.told('what is on the screen'); const [notes, rule] = [t.indexOf('- Use the link of our shop with every reply'), t.search(/is for those texts, which you write for other people\. It is not for your own answers to the user/)];
+  assert.ok(notes > 0 && rule > notes, 'behind the notes, where it is read last'); assert.match(t, /In which language you talk with the user a note decides only when it says that they want that one always/);
+  const only = createMemory(); only.keep({ app: 'Mail', text: 'cmd+shift+d sends the mail' }, 'x'); assert.doesNotMatch(only.told('write a mail'), /your own answers to the user/, 'nothing about the user, nothing to say');
+  assert.match(m.told('x', { lines: true }), /Name in it what it is for, when it is about one kind of text, one site, one person or one app only/);
 });
 
 test('memory: a job is told what fits, what it writes down goes there, and the user sees it', async () => {
