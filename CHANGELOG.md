@@ -19,6 +19,7 @@ All notable changes to **Akron Code** are documented here.
 - **Very long chats are light.** Messages far from what you read cost no time any more, so typing beside a chat of 2,000 messages is quick, and such a chat stays at its end while its beginning loads.
 - **On a small screen the window fits.** On a laptop at 150 %, for example, it opens no taller than the screen has room, so the message field is not below the edge.
 - **A file you changed is not lost by accident.** Akron asks before a window with unsaved files closes, loads again or the app quits.
+- **Two helpers of a Swarm that start at the same moment both start.** Git could trip over the folder that it was just making for the other one; then one helper did nothing, and the reason was not shown. In our test that was 2 of 240 times. The folders are made one after the other now: 240 of 240.
 
 **Beside the chat**
 

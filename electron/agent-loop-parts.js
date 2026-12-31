@@ -317,7 +317,7 @@ function makeRunSubagentBody(env) {
           worktreeInfo = { gitRoot, wtDir, wtBranch, baseHead, reused: taken.reused };
           try { worktreeInfo.lane = await lanes.prepareLane({ gitRoot, wtDir, index: lanes.nextLaneId(), runHooks: require('./git').runWorktreeHooks }); } catch (_) { worktreeInfo.lane = null; }
           try { env.emit({ type: 'notice', text: `${name}: own worktree${taken.reused ? ' (prepared in advance)' : ''}${worktreeInfo.lane && worktreeInfo.lane.port ? `, port ${worktreeInfo.lane.port}` : ''}.` }); } catch (_) {}
-        } catch (_) {} // worktreeInfo is set only once the worktree exists, so the finally below always removes it
+        } catch (e) { try { env.emit({ type: 'notice', text: `${name}: no worktree of its own (${require('./git-turns').reasonOf(e).slice(0, 200)}), so it works in ${subCwd}.` }); } catch (_) {} } // worktreeInfo is set only once the worktree exists, so the finally below always removes it
       }
       // Per-role parallelism cap (pool `maxConcurrent`): the N+1th coder waits
       // for a slot instead of piling onto rate-limited free tiers.
