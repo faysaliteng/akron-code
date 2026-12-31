@@ -20,6 +20,8 @@ All notable changes to **Akron Code** are documented here.
 - **On a small screen the window fits.** On a laptop at 150 %, for example, it opens no taller than the screen has room, so the message field is not below the edge.
 - **A file you changed is not lost by accident.** Akron asks before a window with unsaved files closes, loads again or the app quits.
 - **Two helpers of a Swarm that start at the same moment both start.** Git could trip over the folder that it was just making for the other one; then one helper did nothing, and the reason was not shown. In our test that was 2 of 240 times. The folders are made one after the other now: 240 of 240.
+- **A mouse that only lies there chooses nothing.** The list of commands could open under the pointer, and Enter then ran the row under it: `/diff` became `/review`. The same held for the @ list, the command palette, the search for files and the question whether a tool may run. Now the pointer counts when it moves. And a command typed whole comes first: `/mcp` and `/plugin` used to pick another one.
+- **Speech that comes out garbled is not sent.** When the listening part repeats one sound without an end, it hears the sentence once more; what stays garbled goes nowhere.
 
 **Beside the chat**
 
