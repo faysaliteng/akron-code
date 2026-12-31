@@ -32,7 +32,7 @@ The Rust version replaces the old one on a system when none of its features is o
 | Features | 50 | 50 / 0 / 0 | 50 / 0 / 0 | 50 / 0 / 0 |
 | Channels | 715 | 715 / 0 / 0 | 715 / 0 / 0 | 715 / 0 / 0 |
 | Electron calls and events in use | 199 | 199 / 0 / 0 | 199 / 0 / 0 | 199 / 0 / 0 |
-| Pages and views (files) | 192 | 192 / 0 / 0 | 192 / 0 / 0 | 192 / 0 / 0 |
+| Pages and views (files) | 193 | 193 / 0 / 0 | 193 / 0 / 0 | 193 / 0 / 0 |
 | Browser abilities the window uses | 20 | 20 / 0 / 0 | 20 / 0 / 0 | 20 / 0 / 0 |
 
 ## Features

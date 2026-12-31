@@ -9,7 +9,8 @@ const { createEars, RATE, LIMITS } = require('./lib/ears');
 const { createWriter, CUTS } = require('./writer');
 const { createCutIn } = require('./cut-in');
 const { loadEngine } = require('./engine');
-const { circles, outOf } = require('./circles');
+const { circles, outOf, labelled } = require('./circles');
+const { forThis } = require('./unsigned');
 LIMITS.more = 1100; // ms of silence after "Hey Akron, …": people think while they talk to an AI
 const port = process.parentPort; const say = (m) => port.postMessage(m); const line = (e) => String((e && e.message) || e).split('\n')[0].slice(0, 200);
 const LANG = { en: 'English', de: 'German', fr: 'French', es: 'Spanish', it: 'Italian', pt: 'Portuguese', nl: 'Dutch', pl: 'Polish', ru: 'Russian', uk: 'Ukrainian', tr: 'Turkish', ar: 'Arabic', hi: 'Hindi', bn: 'Bengali', zh: 'Chinese', ja: 'Japanese', ko: 'Korean', sv: 'Swedish', da: 'Danish', fi: 'Finnish', cs: 'Czech', el: 'Greek', ro: 'Romanian', hu: 'Hungarian', id: 'Indonesian', vi: 'Vietnamese', th: 'Thai', fa: 'Persian' };
@@ -23,10 +24,11 @@ function hearName({ dir, name, tmp }) { if (spotted === (dir ? name : '')) retur
 async function load({ dir, model, precise, vad: file, platform, lang, cut }) {
   const t0 = Date.now(); engine = loadEngine(dir); language = precise ? LANG[lang] || '' : ''; cuts = CUTS[cut] || CUTS.quick;
   const numThreads = Math.max(1, Math.min(4, Math.floor(require('os').cpus().length / 2)));
+  forThis(model); // older processors: the numbers of the Precise model are written another way, once
   const recogniser = await engine.OfflineRecognizer.createAsync({ featConfig: { sampleRate: RATE, featureDim: 80 }, modelConfig: { ...model, numThreads, provider: 'cpu', debug: 0 }, decodingMethod: 'greedy_search' });
   vad = () => { const v = new engine.Vad({ sileroVad: { model: file, threshold: 0.5, minSilenceDuration: 0.1, minSpeechDuration: 0.06, windowSize: 512, maxSpeechDuration: 3600 }, sampleRate: RATE, numThreads: 1, provider: 'cpu', debug: 0 }, 5); return { accept: (s) => { v.acceptWaveform(s); while (!v.isEmpty()) v.pop(); return v.isDetected(); }, reset: () => v.reset() }; };
   let chain = Promise.resolve(); // one sentence at a time, whoever asks
-  const once = async (samples, l) => { const s = recogniser.createStream(); if (l) s.setOption('language', l); s.acceptWaveform({ sampleRate: RATE, samples }); return (await recogniser.decodeAsync(s)).text; };
+  const once = async (samples, l) => { const s = recogniser.createStream(); if (l) s.setOption('language', l); s.acceptWaveform({ sampleRate: RATE, samples }); const { text } = await recogniser.decodeAsync(s); const says = labelled(text); return !says ? text : says.text || l || says.name === 'None' ? says.text : once(samples, says.name); }; // only the name of a language and no sentence: it is heard once more as that one
   // It wrote in circles: the same sound comes once more a little later and softer, then without the language, and what is only a circle is nothing that anybody has said.
   const read = async (samples, l) => { const t = await once(samples, l); if (!circles(t)) return t; const x = new Float32Array(samples.length + 2400); samples.forEach((v, i) => { x[i + 2400] = v * 0.8; }); const again = await once(x, l); return outOf([t, again, ...(circles(again) && l ? [await once(x, '')] : [])]); };
   const one = async (samples, lang1) => { writing = Date.now(); long = Math.round((samples.length * 1000) / RATE); try { const l = lang1 === undefined ? language : lang1; const text = await read(samples, l); failed = 0; return text; } catch (e) { failed++; throw e; } finally { writing = 0; } };

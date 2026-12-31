@@ -331,7 +331,8 @@ test('ready: what closes over a thing that was seen is followed only once it has
   const begin = () => call({ cmd: 'react_start', to: 'follow', x: 400, y: 207, pid: 500, ms: 8000, click: true, was: seen }); await call(shot(coin, lid(400, 130))); const g = await call({ cmd: 'frame', glance: true, region: { x: 0, y: 0, w: 800, h: 400 }, shortSide: 300 }); assert.ok(g.jpeg, g.error); const seen = g.frameId; const none = (r) => { assert.strictEqual(r.ok, false); assert.strictEqual(r.code, 'moves', r.error); };
   none(await begin()); await sleep(140); none(await begin()); // it lies there open, and rests: nothing has closed over it yet
   await call(shot(coin, lid(400, 170))); none(await begin()); await call(shot(lid(400, 210))); none(await begin()); await sleep(140); const r = await begin(); assert.ok(r.ok, r.error); assert.strictEqual(r.kind, 'follow'); await sleep(20);
-  for (let i = 1; i <= 12; i++) await call(shot(lid(400 + i * 8, 210))); const st = await call({ cmd: 'react_status' }); assert.ok(st.on, st.why); assert.ok(Math.abs(st.spots.at(-1)[0] - 496) < 14, JSON.stringify(st.spots));
+  for (let i = 1; i <= 12; i++) { await call(shot(lid(400 + i * 8, 210))); await sleep(16); } // a screen shows a picture every 16 ms, however fast this one is painted
+  const st = await call({ cmd: 'react_status' }); assert.ok(st.on, st.why); assert.ok(Math.abs(st.spots.at(-1)[0] - 496) < 14, JSON.stringify(st.spots));
 });
 test('ready: "there" stands for the place where something was seen, in one line that is done at once', () => {
   const w = readLine('when seen a parcel with a red label in 100 200 > 900 500 always: click there').when; assert.deepStrictEqual([w.where, w.quick, w.seen, w.says], [true, false, 'a parcel with a red label', 'click there']); const f = readLine('when seen the coin from "Watch" always: follow there click').when; assert.deepStrictEqual([f.where, f.from, f.quick], [true, 'Watch', false]);

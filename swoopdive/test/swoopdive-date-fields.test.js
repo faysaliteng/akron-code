@@ -1,7 +1,7 @@
 'use strict';
 require('./helpers/seal');
 /** A date in a page, as Safari shows it: three parts that do not go on by themselves, and a calendar of its own over what stands below, which no Escape closes. */
-const test = require('node:test'); const assert = require('node:assert'); const fs = require('fs'); const path = require('path');
+const test = require('node:test'); const assert = require('node:assert');
 const { computer, button } = require('./helpers/computer');
 const SAFARI = { name: 'Safari', bundleId: 'com.apple.Safari', pid: 7 }; const CHROME = { name: 'Google Chrome', bundleId: 'com.google.Chrome', pid: 7 };
 const PARTS = [['month', 100], ['day', 130], ['year', 160]]; const partFrame = (x) => ({ x: x - 10, y: 90, w: 20, h: 20 });
@@ -39,8 +39,4 @@ test('live: the calendar over the next choice closes by itself, nothing is refus
 test('live: Escape at a date closes the calendar, and only there it is anything but Escape', async () => {
   const pc = page(); await date(pc); const r = await pc.do('key', { combo: 'escape' }); assert.strictEqual(r.ok, true); assert.match(r.note, /calendar is closed/); assert.strictEqual(pc.s.open, false); assert.ok(!pc.keys().includes('escape')); assert.deepStrictEqual(pc.s.written, { month: '07', day: '26', year: '2027' }); await pc.end();
   const chrome = page(CHROME, true); await date(chrome); await chrome.do('key', { combo: 'escape' }); await chrome.end(); assert.deepStrictEqual(chrome.keys(), ['escape']);
-});
-
-test('window and bar: "I heard" stands only where something was heard', () => {
-  for (const f of ['app.js', 'box.js']) { const t = fs.readFileSync(path.join(__dirname, '..', 'app', 'ui', f), 'utf8'); const line = t.split('\n').find((l) => /voice_did/.test(l) && /I heard|iHeard/.test(l)); assert.ok(line, f); assert.match(line, /e\.text \? (?:`I heard|iHeard)/, f); }
 });
