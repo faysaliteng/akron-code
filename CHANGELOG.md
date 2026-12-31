@@ -2,7 +2,9 @@
 
 All notable changes to **Akron Code** are documented here.
 
-## [1.9.0] - 2026-12-28
+## [1.9.1] - 2027-01-01
+
+1.9.0 was never published; what it held is in here.
 
 **Akron Code is a Rust app now**
 
@@ -41,11 +43,22 @@ All notable changes to **Akron Code** are documented here.
 
 - **"Publish it", "send it" or "wipe it, please" always reach the AI with its tools.** A small helper model could take such a short order for small talk, above all in other languages, and then the AI could only answer in words. Now only greetings, thanks and praise are answered without tools.
 
-**SwoopDive, with the engine of 0.14.1**
+**More AIs**
 
-- **Shorter waits.** It goes on as soon as a page is ready, instead of sitting out the time it meant to wait. In SwoopDive's own test a written plan with 15 things to check took 138 seconds instead of 289.
+- **Perplexity.** With one Perplexity API key you can work with the models it offers: Claude, GPT, Gemini, Grok, DeepSeek, GLM and Kimi. It is built by Perplexity's own documentation; we had no key to try it with.
+
+**SwoopDive, with the engine of 0.15.4**
+
+- **It waits while you use the computer.** Click, type or scroll, in whatever window, and it steps back and says so. It goes on about half a second after you let go of the mouse, and about a second after the last key.
+- **Stop ends a job at once,** also while the AI is thinking or an app is being opened. Before, it could go on saying that it works for seconds.
+- **It no longer waits.** After typing, keys and scrolling the AI is asked in the same moment, and everything on the screen is looked at at the same time.
+- **A long text goes in at once** on the Mac, instead of letter by letter, and your clipboard holds afterwards what it held before.
+- **Live eyes.** What moves is followed on your computer while the AI thinks, and the click lands on the thing that was meant. A mark that has leaped to another row is not run after.
+- **A text field called "Post text" is no "Send" button,** so nothing stops there any more when you said "don't send it".
+- **Windows: "Open Notes" opens Notepad,** and a text in the Start menu is no longer taken for an app.
+- **Shorter waits before that, too.** It goes on as soon as a page is ready, instead of sitting out the time it meant to wait. In SwoopDive's own test a written plan with 15 things to check took 138 seconds instead of 289.
 - **Fewer lost clicks and letters:** in a list that has just opened, and in a field that the page draws anew while you change to it.
-- SwoopDive's phone calls, dictation and scrolling by itself are in SwoopDive's own app, not in Akron Code yet.
+- SwoopDive's phone calls, dictation, scrolling by itself and "listen only to my language" are in SwoopDive's own app, not in Akron Code yet.
 
 - **It draws on your screen:** "Explain this chart to me", "Show me where I have to press". Arrows, circles, boxes and short notes on top of what is there; "Clear the drawing" takes them away.
 - **A screenshot or a short film for a mail or a document:** only the part you mean, in the clipboard and in Pictures/SwoopDive.

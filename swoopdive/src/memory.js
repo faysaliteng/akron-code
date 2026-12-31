@@ -65,7 +65,7 @@ function createMemory({ read = null, write = null, now = Date.now, version = req
   const tidy = (x) => ({
     facts: (x && Array.isArray(x.facts) ? x.facts : []).filter((f) => f && typeof f.text === 'string' && f.text && (!f.until || f.until === version)).slice(0, FACTS).map((f) => ({ id: String(f.id || idOf()), text: cut(f.text, LONG), app: cut(f.app, 60), by: f.by === 'user' ? 'user' : 'job', at: Number(f.at) || now(), ...(f.until ? { until: version } : {}), ...(f.lesson ? { lesson: cut(f.lesson, 80) } : {}) })),
     ways: (x && Array.isArray(x.ways) ? x.ways : []).filter((w) => w && w.task && Array.isArray(w.way) && w.way.length).slice(0, WAYS).map((w) => ({ id: String(w.id || idOf()), task: cut(w.task, 600), app: cut(w.app, 60), way: w.way, at: Number(w.at) || now(), ms: Number(w.ms) || 0, times: Number(w.times) || 1, missed: Number(w.missed) || 0, sure: Number(w.sure) || 1, slips: Number(w.slips) || 0 })),
-    ...((plays) => (plays.length ? { plays } : {}))((x && Array.isArray(x.plays) ? x.plays : []).filter((p) => p && p.task && typeof p.source === 'string' && p.source && p.source.length <= SOURCE).slice(0, PLAYS).map((p) => ({ id: String(p.id || idOf()), task: cut(p.task, 600), source: p.source, note: cut(p.note, 1200), at: Number(p.at) || now(), times: Number(p.times) || 1 }))),
+    ...((plays) => (plays.length ? { plays } : {}))((x && Array.isArray(x.plays) ? x.plays : []).filter((p) => p && p.task && typeof p.source === 'string' && p.source && p.source.length <= SOURCE).slice(0, PLAYS).map((p) => ({ id: String(p.id || idOf()), task: cut(p.task, 600), source: p.source, note: cut(p.note, 1200), at: Number(p.at) || now(), times: Number(p.times) || 1, ...(p.ready ? { ready: true } : {}) }))),
     ...(ownOf(x && x.own) ? { own: ownOf(x.own) } : {}),
   });
   const load = () => all || (all = tidy(read ? read() : null)); const save = () => { if (write) write(all); };
@@ -90,10 +90,16 @@ function createMemory({ read = null, write = null, now = Date.now, version = req
   }
   const like = (task) => likeIt(task, load().ways);
   /** The program that was kept from a job like this one, or null; and one to be kept, in the place of the one from before. */
-  const playFor = (task) => { const l = load().plays || []; const f = likeIt(task, l.map((p) => ({ task: p.task, way: [p] }))); return f ? { ...f.way[0] } : null; };
+  const playFor = (task, ready = false) => { const l = (load().plays || []).filter((p) => !!p.ready === ready); const f = likeIt(task, l.map((p) => ({ task: p.task, way: [p] }))); return f ? { ...f.way[0] } : null; };
   function keepPlay({ task, source, note = '' }) {
     const s = String(source || '').trim(); const t = cut(note, 1200); if (!task || !s) return { ok: false, why: 'no program of yours has run in this job' }; if (s.length > SOURCE) return { ok: false, why: 'that program is too long to be kept' }; if (tells(s) || covered(s) || tells(t) || covered(t)) return { ok: false, why: 'Passwords and codes are not kept in the memory.' }; if (POWER.test(t)) return { ok: false, why: 'that is not about how the program works' };
     const m = load(); const old = playFor(task); const p = { id: old ? old.id : idOf(), task: cut(task, 600), source: s, note: t, at: now(), times: (old ? old.times : 0) + 1 }; m.plays = [p, ...(m.plays || []).filter((x) => !old || x.id !== old.id)].slice(0, PLAYS); save(); return { ok: true, item: { ...p, text: t || 'a program of its own' } };
+  }
+  /** Lines that were made ready in a job (when … always: …) and went off right by themselves: its reflexes. They are kept word for word, without asking the AI for it, and stand there at the next job of that kind. */
+  const readyFor = (task) => { const p = playFor(task, true); return p ? { id: p.id, lines: p.source.split('\n'), times: p.times } : null; };
+  function keepReady({ task, lines }) {
+    const l = [...new Set((Array.isArray(lines) ? lines : []).map((x) => String(x || '').trim()).filter((x) => x && x.length <= 300 && !tells(x) && !covered(x) && !POWER.test(x)))].slice(0, 24); if (!task || !l.length) return { ok: false, why: 'nothing that was made ready went off right' };
+    const m = load(); const old = playFor(task, true); const p = { id: old ? old.id : idOf(), task: cut(task, 600), source: l.join('\n'), note: 'What it made ready, and what went off right by itself', at: now(), times: (old ? old.times : 0) + 1, ready: true }; m.plays = [p, ...(m.plays || []).filter((x) => !old || x.id !== old.id)].slice(0, PLAYS); save(); return { ok: true, lines: l.length };
   }
   /** A job went smoothly. The best way there stays: fewer steps, or as many and not slower. */
   function learn({ task, app = '', way, ms = 0 }) {
@@ -123,7 +129,7 @@ When the user asks you to remember or to forget something, only these lines do i
     return [has, how].filter(Boolean).join('\n\n');
   }
   return {
-    add, keep, playFor, keepPlay, learn, missed, like, starts, slipped, told, PER_JOB,
+    add, keep, playFor, keepPlay, readyFor, keepReady, learn, missed, like, starts, slipped, told, PER_JOB,
     /** For the window: without the steps themselves. */
     list: () => { const m = load(); return { facts: m.facts.map((f) => ({ ...f })), ways: m.ways.map(({ way, ...w }) => ({ ...w, steps: way.length })), ...(m.plays && m.plays.length ? { plays: m.plays.map(({ source, ...p }) => ({ ...p, lines: source.split('\n').length })) } : {}), ...(m.own ? { own: m.own } : {}) }; },
     find, drop,

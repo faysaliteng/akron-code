@@ -181,12 +181,13 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   const ownPid = () => shellProcess().pid || process.pid;
   /** The window makes itself narrow while it is still the one in front; then the app underneath has the front again. */
   async function goUnder() { try { if (ownSign && theHud && typeof theHud.showAction === 'function') await Promise.race([theHud.showAction({ label: 'SwoopDive' }), new Promise((r) => setTimeout(r, 1000))]); } catch (_) {} await underneath.begin(); }
+  const givesWay = () => true; // whoever clicks, types or scrolls has the computer; it goes on by itself the moment they let go
   function getAgent() {
     if (agent) return agent;
     const eng = engine();
     const nat = theNative();
     agent = swoopdive.createAgent({
-      platform, native: nat, engine: eng, model: theModel(), journal, grants, enabled: flagOn, systemQuestions: answersSystem,
+      platform, native: nat, engine: eng, model: theModel(), journal, grants, enabled: flagOn, systemQuestions: answersSystem, givesWay,
       monitor: monitorDep !== undefined ? monitorDep : (nat && nat.monitorBin ? swoopdive.createMonitor({ binPath: nat.monitorBin(), ...(nat.monitorSpawn ? { spawnFn: nat.monitorSpawn } : {}) }) : null),
       watcher: watcherDep, judge: judgeDep, realtime,
       web: webDep !== undefined ? webDep : swoopdive.createWebSurface({ browser: (() => { try { return require('../browser'); } catch (_) { return null; } })() }),
@@ -323,7 +324,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       createAgent: (o) => {
         const nat = theNative();
         const a = (createStepAgent || swoopdive.createAgent)({
-          ...o, platform, native: nat, enabled: flagOn, systemQuestions: answersSystem, openApp: theOpenApp(), excludeBundle: ownBundle(), ownPid: ownPid(), ownName: 'Akron', hud: hudHooks, audit: theAudit, mail: theMail(),
+          ...o, platform, native: nat, enabled: flagOn, systemQuestions: answersSystem, givesWay, openApp: theOpenApp(), excludeBundle: ownBundle(), ownPid: ownPid(), ownName: 'Akron', hud: hudHooks, audit: theAudit, mail: theMail(),
           asksFirst: abilities.asksFirst, saidBefore: abilities.saidBefore,
           emit: (e) => { hand(e); minded(e); sign.emit(e); if (e && e.kind === 'ended' && e.status === 'stopped') { try { require('../swoopdive-drive').stop(); } catch (_) {} } }, // Esc twice: the AI is not waited for
           ...(monitorDep !== undefined ? { monitor: monitorDep } : {}), ...(watcherDep !== undefined ? { watcher: watcherDep } : {}),
