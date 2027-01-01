@@ -103,8 +103,8 @@ document.getElementById('login').addEventListener('submit', async (e) => {
       assert.strictEqual(PNG.sync.read(fs.readFileSync(to)).width, 60);
       return `asked for ${path.basename(asked.a.defaultPath)}`;
     });
-    await check('menu', 'a misspelt word in a text field', async () => { const m = await menuAt('pt', "document.getElementById('pt').focus()", 65); assert.strictEqual(m.params.selectionText, mac ? 'recieve' : '', 'on a Mac alone the click selects the word'); assert.strictEqual(m.params.isEditable, true); assert.strictEqual(m.params.misspelledWord, 'recieve', JSON.stringify(m.params)); assert.ok(m.params.dictionarySuggestions.includes('receive'), JSON.stringify(m.params.dictionarySuggestions)); return `${JSON.stringify(m.items)} ${JSON.stringify(m.params.dictionarySuggestions)}`; });
     // Windows loads its dictionaries for the first word, which can take seconds; on the main thread the whole app would stand still meanwhile.
+    // Before the checks of the word itself: what replaces a word wants it to be the last thing that was clicked.
     if (win32) await check('menu', 'while a word is looked up the app works on, and a click elsewhere is the one that counts', async () => {
       const spelling = (more = '') => node(`return await area.call('test', { label: win._label, do: 'spelling'${more} });`); await spelling(', hold: 6000');
       try {
@@ -114,6 +114,7 @@ document.getElementById('login').addEventListener('submit', async (e) => {
         await sleep(500); assert.strictEqual((await spelling()).open, 0); assert.deepStrictEqual((await app.held()).filter((h) => h.op === 'menu.popup'), [], 'the menu of the word came over the other one');
       } finally { await spelling(', hold: 0'); }
     });
+    await check('menu', 'a misspelt word in a text field', async () => { const m = await menuAt('pt', "document.getElementById('pt').focus()", 65); assert.strictEqual(m.params.selectionText, mac ? 'recieve' : '', 'on a Mac alone the click selects the word'); assert.strictEqual(m.params.isEditable, true); assert.strictEqual(m.params.misspelledWord, 'recieve', JSON.stringify(m.params)); assert.ok(m.params.dictionarySuggestions.includes('receive'), JSON.stringify(m.params.dictionarySuggestions)); return `${JSON.stringify(m.items)} ${JSON.stringify(m.params.dictionarySuggestions)}`; });
     const value = () => app.page("document.getElementById('pt').value");
     await check('menu', 'the word is replaced; undo and redo', async () => {
       await node("win.webContents.replaceMisspelling('receive'); await wait(400); return true;"); assert.strictEqual(await value(), 'alice receive bob');
