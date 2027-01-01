@@ -28,6 +28,8 @@ module.exports = (x) => {
 
   F('Asked before, done now',
     ['a chat of a command line AI goes on in the terminal, under the number that program gave it', async () => {
+      // An earlier step fetched the real OpenCode, which comes before the made-up one on PATH and has no such model (Linux, 1 Jan 2027). This home is made up, too.
+      const real = await call("A.runtimeResolve('opencode')"); const lies = real && real.source === 'installed' ? path.resolve(real.bin, '..', '..', '..') : ''; if (path.basename(lies) === 'opencode') fs.rmSync(lies, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       const was = await app.page("localStorage.getItem('autobot:provider')"); await as(J({ oauthProvider: 'opencode', transport: 'opencode', cliId: 'opencode', cliMode: true, model: 'opencode/made-up-free', routingMode: 'direct' }));
       try { await answers('Who goes on in the terminal?', 'The made-up agent answers'); } finally { await as(was); }
       const all = await until(async () => { try { return JSON.parse(fs.readFileSync(path.join(await data(), 'opencode-sessions.json'), 'utf8')).entries; } catch (_) { return null; } }, 'the record of the chat'); const conv = Object.keys(all).sort((a, b) => all[b].at - all[a].at)[0];
@@ -44,6 +46,7 @@ module.exports = (x) => {
       const c = await fine(`A.cliTerminalTurns('chatgpt', { sessionId: '${id}', cwd: ${p}, since: ${t0} })`); assert.deepStrictEqual(c.messages.map((m) => m.content), ['And how many plums?', 'Seven plums.']);
     }],
     ['slides go to a connector that keeps files, and a full one says so', async () => {
+      await call('A.gdriveDisconnect()'); // a folder that an earlier step connected as the drive comes first
       const dir = at('kept'); fs.mkdirSync(dir, { recursive: true }); const file = path.join(app.home, 'made-up-drive.js'); fs.writeFileSync(file, DRIVE(dir)); const node = await app.node('return process.execPath'); const made = await yes(() => fine(`A.mcpConnect(${J({ id: 'made-up-drive', name: 'Made up Drive', command: node, args: [file] })})`, { ms: 40000 }));
       try {
         const r = await fine("A.slidesUpload({ name: 'six', html: '<h1>Six</h1>' })"); ok(r.tool === 'upload_file', 'by which tool', r); assert.strictEqual(fs.readFileSync(path.join(dir, 'six.html'), 'utf8'), 'text/html <h1>Six</h1>');
@@ -76,12 +79,12 @@ module.exports = (x) => {
       } finally { await call('A.licenseSignOut()'); acct.on = false; }
     }],
     ['a question of the chat is allowed from the phone, by its short number', async () => {
-      const came = []; const s = require('http').createServer(async (q, r) => { let b = ''; for await (const c of q) b += c; came.push(b); r.end('{}'); }); await new Promise((r) => s.listen(0, '127.0.0.1', r)); const f = at('phone.txt').replace(/\\/g, '/');
+      const came = []; const s = require('http').createServer(async (q, r) => { let b = ''; for await (const c of q) b += c; came.push(b); r.end('{}'); }); await new Promise((r) => s.listen(0, '127.0.0.1', r)); const f = at('phone.txt').replace(/\\/g, '/'); const written = () => fs.readFileSync(at('phone.txt'), 'utf8').replace(/\0/g, ''); // PowerShell writes two bytes for a letter
       const mode = async (m) => { await yes(() => call(`A.setSettings({ permissionMode: '${m}', uiState: { permissions: '${m}' } })`)); await app.page(`localStorage.setItem('autobot:permissions', ${J(m === 'auto' ? '"auto"' : m)}); setTimeout(() => location.reload(), 50); true`); await sleep(1500); await loaded(); };
       try {
         await call(`A.pushSaveConfig({ enabled: true, ntfy: { enabled: true, topicUrl: 'http://127.0.0.1:${s.address().port}/six' } })`); await mode('ask'); await fresh(); const order = (w) => `DO Bash ${J({ command: `echo ${w} >> "${f}"`, description: 'writes' })}`; const number = async () => { const t = await until(() => came.find((b) => /approve [0-9a-f]{6,}/.test(b)), 'the message on the phone', 30000).catch(async (e) => { throw new Error(`${e.message}; the page: ${(await app.page('document.body.innerText.slice(-500)')).replace(/\s+/g, ' ')}; kept: ${J((await call('A.pushGetConfig()')) || '').slice(0, 300)}; came: ${J(came).slice(0, 200)}`); }); came.length = 0; return /approve ([0-9a-f]{6,})/.exec(t)[1]; };
-        await send(order('one')); const a = await number(); await sleep(400); assert.ok(!fs.existsSync(at('phone.txt')), 'it ran before the answer'); await fine(`A.pushCommand('approve ${a}')`); await until(() => fs.existsSync(at('phone.txt')) && /one/.test(fs.readFileSync(at('phone.txt'), 'utf8')), 'it runs after the yes', 30000);
-        ok((await call(`A.pushCommand('approve ${a}')`)).ok === false, 'a number counts once', a); await sleep(2500); await loaded(); await send(order('two')); const b = await number(); await fine(`A.pushCommand('deny ${b} not now')`); await sleep(2500); assert.ok(!/two/.test(fs.readFileSync(at('phone.txt'), 'utf8')), 'it ran after a no');
+        await send(order('one')); const a = await number(); await sleep(400); assert.ok(!fs.existsSync(at('phone.txt')), 'it ran before the answer'); await fine(`A.pushCommand('approve ${a}')`); await until(() => fs.existsSync(at('phone.txt')) && /one/.test(written()), 'it runs after the yes', 30000);
+        ok((await call(`A.pushCommand('approve ${a}')`)).ok === false, 'a number counts once', a); await sleep(2500); await loaded(); await send(order('two')); const b = await number(); await fine(`A.pushCommand('deny ${b} not now')`); await sleep(2500); assert.ok(!/two/.test(written()), 'it ran after a no');
       } finally { await call('A.pushSaveConfig({ enabled: false, ntfy: { enabled: false } })'); await mode('auto'); s.close(); s.closeAllConnections(); }
     }]);
 
@@ -92,13 +95,14 @@ module.exports = (x) => {
       const all = await (await fetch(from, { headers: { accept: 'application/vnd.npm.install-v1+json' } })).json(); const num = (v) => v.split('.').map(Number); const sorted = Object.keys(all.versions).filter((v) => /^\d+\.\d+\.\d+$/.test(v)).sort((a, b) => { const [q, w] = [num(a), num(b)]; return q[0] - w[0] || q[1] - w[1] || q[2] - w[2]; }); const newest = all['dist-tags'].latest; const older = sorted[sorted.indexOf(newest) - 1]; const o = all.versions[older].dist;
       await app.node(`${R} globalThis.__meta = d.meta; d.meta = async () => (${J({ version: older, url: o.tarball, integrity: o.integrity, kind: 'tgz' })}); return true;`); try { const r = await fine(`A.runtimesUpdate('${id}', true)`, { ms: 300000 }); ok(r.version === older || J(r).includes(older), 'the older one', { version: r.version }); } finally { await app.node(`${R} d.meta = globalThis.__meta; return true;`); }
       const says = async () => { const r = await fine(`A.runtimeResolve('${id}')`); ok(r.source === 'installed' && r.bin, 'where it lies', r); return execFileSync(r.bin, ['--version'], { encoding: 'utf8', timeout: 60000, env: { ...process.env, HOME: app.home, USERPROFILE: app.home } }).trim(); };
-      assert.ok((await says()).includes(older)); await fine(`A.runtimesUpdate('${id}', false)`, { ms: 300000 }); assert.ok((await says()).includes(newest), 'the newest one runs'); const b = await fine(`A.runtimesRollback('${id}')`, { ms: 60000 }); assert.strictEqual(b.version, older); assert.ok((await says()).includes(older), 'the one before runs again');
+      assert.ok((await says()).includes(older)); await fine(`A.runtimesUpdate('${id}', false)`, { ms: 300000 }); assert.ok((await says()).includes(newest), 'the newest one runs'); const lies = fs.readdirSync(path.join(path.dirname(path.dirname((await call(`A.runtimeResolve('${id}')`)).bin)), '..')); const b = await fine(`A.runtimesRollback('${id}')`, { ms: 60000 }).catch((e) => { throw new Error(`${lies.join(' ')}; ${e.message}`); }); assert.strictEqual(b.version, older); assert.ok((await says()).includes(older), 'the one before runs again');
       const no = await call(`A.runtimesRollback('${id}')`); ok(no.ok === false && /no previous version/.test(no.error), 'there is none before that', { error: no.error }); await fine(`A.runtimesUpdate('${id}', false)`, { ms: 300000 }); assert.ok((await says()).includes(newest), 'and up again when a person asks for it'); return `${older} and ${newest}`;
     }, net],
     ['a language server with one click', async () => {
       const r = await fine("A.depsInstallLsp('python')", { ms: 240000 }); ok(fs.existsSync(r.path) && r.version && /^sha512-/.test(r.integrity), 'it lies there, checked', { path: r.path, version: r.version }); const l = await call('A.depsStatus()'); const one = l.lspServers.find((i) => i.id === 'python'); ok(one && one.installed && one.installedVersion === r.version, 'and the list says so', one); return r.version;
     }, net],
     ['the reverse-engineering kit is put in, connected, and looks at itself', async () => {
+      const first = await fine('A.reaConnect()', { ms: 120000 }); ok(first.status.connected && first.status.toolCount > 20, 'fetched for the moment (npx), before it is put in', first.status);
       const i = await fine('A.reaInstall()', { ms: 240000 }); ok(i.status.available && i.status.version, 'put in', i.status); const c = await fine('A.reaConnect()', { ms: 120000 }); ok(c.status.connected && c.status.toolCount > 20, 'its tools', c.status); const s = await call('A.reaStatus()'); ok(s.ok && s.connected, 'its page says so', s);
       const d = await call('A.reaDoctor()', { ms: 60000 }); ok(typeof d.exitCode === 'number' && d.output.length > 40, 'what it finds', d); const id = (await call('A.mcpStatus()')); ok(J(id).includes('rea'), 'in the list of servers', ''); return `${s.version}, ${s.toolCount} tools, doctor ${d.exitCode}: ${d.output.replace(/\s+/g, ' ').slice(0, 90)}`;
     }, net],

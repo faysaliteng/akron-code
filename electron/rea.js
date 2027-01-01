@@ -272,6 +272,44 @@ async function fetchNodeIfNone() {
   if (!(await resolveNodeRuntimeAsync()) && (await require('./parts').needAll(['node'])).ok) await resolveNodeRuntimeAsync({ force: true });
 }
 
+/**
+ * A Node with npm and npx beside it, for putting REA in and for running it through npx. The Node that the Rust version's
+ * back end runs on (paths.appNode) has neither and is found first, so REA could not be put in at all there (1 Jan 2027).
+ * fetch: with no such Node on this computer, the app's own part (parts.js) is fetched; work in the background never does that.
+ */
+let cachedNpmNode = null;
+const beside = (nodePath, name) => path.join(path.dirname(nodePath), process.platform === 'win32' ? `${name}.cmd` : name);
+const hasNpm = (rt) => Boolean(rt) && (!path.isAbsolute(rt.nodePath) || fs.existsSync(beside(rt.nodePath, 'npm')));
+async function nodeWithNpm({ fetch = true } = {}) {
+  if (cachedNpmNode && path.isAbsolute(cachedNpmNode.nodePath) && hasNpm(cachedNpmNode)) return cachedNpmNode;
+  const parts = require('./parts');
+  const look = async () => {
+    const first = await resolveNodeRuntimeAsync();
+    if (hasNpm(first)) return first;
+    const exe = process.platform === 'win32' ? 'node.exe' : 'node'; const own = require('./paths').bundledNodeDir();
+    // The stand-ins on PATH (parts.js) are no Node: to ask one for its version would fetch it.
+    const onPath = String(process.env.PATH || '').split(path.delimiter).filter((d) => d && !isStandInDir(d)).map((d) => path.join(d, exe));
+    for (const c of new Set([...nodeSearch.candidates(), ...onPath, ...(own ? [path.join(own, exe)] : [])])) {
+      if (!path.isAbsolute(c) || !hasNpm({ nodePath: c })) continue;
+      const hit = await nodeSearch.probeAsync(c);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  cachedNpmNode = await look();
+  if (!cachedNpmNode && fetch && parts.canFetch('node') && (await parts.need('node')).ok) cachedNpmNode = await look();
+  return cachedNpmNode;
+}
+function isStandInDir(dir) { try { return path.resolve(dir).startsWith(path.join(require('./parts').root(), 'bin') + path.sep); } catch (_) { return false; } }
+
+/** Before REA is started: a Node, and where REA itself is not on this computer one that can fetch it (npx). */
+async function readyToStart(opts) {
+  await resolveNodeRuntimeAsync(); // fills the cache, so buildSpawnSpec() never blocks on `node -v`
+  await fetchNodeIfNone();
+  const inst = resolveReaInstallation(opts);
+  if (!inst || inst.mode === 'npx') await nodeWithNpm();
+}
+
 function probeNodeBinaryAsync(binPath) {
   return new Promise((resolve) => {
     try {
@@ -409,10 +447,8 @@ function resolveReaInstallation(opts = {}) {
   }
 
   // Fallback: npx
-  const nodeRt = resolveNodeRuntime();
-  const npxPath = nodeRt && path.isAbsolute(nodeRt.nodePath)
-    ? path.join(path.dirname(nodeRt.nodePath), process.platform === 'win32' ? 'npx.cmd' : 'npx')
-    : (process.platform === 'win32' ? 'npx.cmd' : 'npx');
+  const nodeRt = cachedNpmNode || resolveNodeRuntime();
+  const npxPath = nodeRt && path.isAbsolute(nodeRt.nodePath) ? beside(nodeRt.nodePath, 'npx') : (process.platform === 'win32' ? 'npx.cmd' : 'npx');
   if (fs.existsSync(npxPath) || !path.isAbsolute(npxPath)) {
     const npxInstall = { mode: 'npx', command: npxPath, argsPrefix: ['-y', `rea-agents@${REA_VERSION}`], version: REA_VERSION };
     cachedInstall = npxInstall;
@@ -423,8 +459,8 @@ function resolveReaInstallation(opts = {}) {
 }
 
 function buildSpawnSpec(opts = {}) {
-  const nodeRt = resolveNodeRuntime();
   const inst = resolveReaInstallation(opts);
+  const nodeRt = (inst && inst.mode === 'npx' && cachedNpmNode) || resolveNodeRuntime(); // npx is a script for the Node beside it
   if (!inst) return { error: 'rea-agents is not installed and npx is unavailable.' };
   const env = { ...process.env };
   if (nodeRt && path.isAbsolute(nodeRt.nodePath)) {
@@ -458,8 +494,7 @@ async function ensureConnected(mcpClient, opts = {}) {
   if (inflightConnect && !opts.force) return inflightConnect;
 
   inflightConnect = (async () => {
-    await resolveNodeRuntimeAsync(); // fills the cache, so the line below never blocks on `node -v`
-    await fetchNodeIfNone();
+    await readyToStart(opts);
     const spec = buildSpawnSpec(opts);
     if (spec.error) throw new Error(spec.error);
     if (existing) {
@@ -510,8 +545,7 @@ async function callReaTool(mcpClient, toolName, toolArgs, opts = {}) {
 }
 
 async function runCli(cliArgs, opts = {}) {
-  await resolveNodeRuntimeAsync();
-  await fetchNodeIfNone();
+  await readyToStart(opts);
   const spec = buildSpawnSpec(opts);
   if (spec.error) {
     return Promise.resolve({ ok: false, exitCode: 1, stdout: '', stderr: spec.error });
@@ -607,13 +641,15 @@ async function doctor(mcpClient, opts = {}) {
   };
 }
 
-async function installOrUpdate({ userDataDir, mcpClient } = {}) {
-  const nodeRt = resolveNodeRuntime({ force: true });
-  if (!nodeRt) throw new Error('Node.js ^22.23.4 || ^24.22.1 || >=26.12.1 is required to install REA.');
+/** unattended: the daily upkeep. It fetches no Node for that. */
+async function installOrUpdate({ userDataDir, mcpClient, unattended = false } = {}) {
+  await resolveNodeRuntimeAsync({ force: true });
+  const nodeRt = await nodeWithNpm({ fetch: !unattended });
+  if (!nodeRt) throw new Error('Node.js ^22.23.4 || ^24.22.1 || >=26.12.1 with npm is required to install REA.');
   const targetDir = path.join(userDataDir || path.join((process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot'))), 'rea');
   fs.mkdirSync(targetDir, { recursive: true });
   const npmBin = path.isAbsolute(nodeRt.nodePath)
-    ? path.join(path.dirname(nodeRt.nodePath), process.platform === 'win32' ? 'npm.cmd' : 'npm')
+    ? beside(nodeRt.nodePath, 'npm')
     : (process.platform === 'win32' ? 'npm.cmd' : 'npm');
   const env = { ...process.env };
   if (path.isAbsolute(nodeRt.nodePath)) {
@@ -645,6 +681,7 @@ async function installOrUpdate({ userDataDir, mcpClient } = {}) {
 
 function resetCaches() {
   cachedNode = null;
+  cachedNpmNode = null;
   nodeMissAt = 0;
   cachedInstall = null;
 }
@@ -658,6 +695,7 @@ function isReaServerConfig(name, def = {}) {
 
 module.exports = {
   resolveNodeRuntimeAsync,
+  nodeWithNpm,
   REA_BUILTIN_PROMPTS,
   expandReaPrompt,
   enrichProcessPath,

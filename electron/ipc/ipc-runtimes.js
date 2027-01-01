@@ -300,7 +300,7 @@ async function startRuntimes() {
               let last = 0;
               try { last = fs.statSync(stamp).mtimeMs; } catch (_) { last = 0; }
               if (Date.now() - last > 24 * 3600 * 1000 && typeof rea.installOrUpdate === 'function') {
-                reaRes = await rea.installOrUpdate({ userDataDir: app.getPath('userData'), mcpClient: mcp }).catch(() => null);
+                reaRes = await rea.installOrUpdate({ userDataDir: app.getPath('userData'), mcpClient: mcp, unattended: true }).catch(() => null);
                 try { fs.mkdirSync(path.dirname(stamp), { recursive: true }); fs.writeFileSync(stamp, new Date().toISOString()); } catch (_) {}
               }
             } catch (_) { reaRes = null; }

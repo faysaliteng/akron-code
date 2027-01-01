@@ -82,7 +82,7 @@ function install(electron, platform, channel) {
   Menu.setApplicationMenu = (menu) => {
     current = menu || null;
     if (!mac) return;
-    if (!menu) real.call(Menu, null); else channel.hostQuiet('menu.setApplication', { template: template(menu, electron, platform) });
+    if (!menu) real.call(Menu, null); else channel.hostInTurn('menu', 'menu.setApplication', { template: template(menu, electron, platform) });
   };
   if (mac) return;
   const press = (w, input) => {
