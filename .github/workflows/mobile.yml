@@ -189,7 +189,7 @@ jobs:
           timeout 120 adb wait-for-device
           for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
           [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { tail -30 emulator.txt; exit 1; }
-          sleep 15; adb install -r app-debug.apk
+          sleep 15; adb logcat -G 16M; adb install -r app-debug.apk
       - name: The whole way, with the Android app
         timeout-minutes: 40
         run: |
@@ -199,7 +199,7 @@ jobs:
       - if: always()
         shell: bash
         run: |
-          timeout 60 "$ANDROID_HOME/platform-tools/adb" logcat -d 2>/dev/null | grep -iE 'akron|capacitor|chromium|AndroidRuntime|SpeechRecogn' | tail -400 > test-output/android/log.txt || true
+          timeout 60 "$ANDROID_HOME/platform-tools/adb" logcat -d 2>/dev/null | grep -E 'Capacitor/Console|chromium|AndroidRuntime|AkronSpeech|SpeechRecogn|ANR in' | tail -3000 > test-output/android/log.txt || true
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

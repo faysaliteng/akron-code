@@ -147,7 +147,7 @@ if (require.main === module) (async () => {
   const android = opt('--phone', 'chrome') === 'android'; const relay = await startRelay({ port: Number(opt('--port', 0)) }); let pc = null; let phone = null; let ok = false;
   try {
     pc = await startComputer({ bin: path.resolve(a[0]), relay }); console.log(`     the computer runs; the relay is ${relay.site}`);
-    if (android) { const A = require('./android.cjs'); phone = await A.phone({ shots, port: relay.port }); const steps = stepper({ shots, take: (n) => phone.shot(n), tidy: () => phone.js(TIDY) }); await A.before({ phone, steps, relay }); await chain({ phone, pc, relay, steps, offline: phone.offline }); await A.after({ phone, pc, relay, steps }); ok = steps.done(); } else {
+    if (android) { const A = require('./android.cjs'); phone = await A.phone({ shots, port: relay.port }); const steps = stepper({ shots, take: (n) => phone.shot(n), tidy: async () => { console.log(`     the page heard: ${await phone.heard()}`); return phone.js(TIDY); } }); await A.before({ phone, steps, relay }); await chain({ phone, pc, relay, steps, offline: phone.offline }); await A.after({ phone, pc, relay, steps }); ok = steps.done(); } else {
       phone = await chrome({ url: `${relay.site}/remote/`, shots }); phone.unlock = async () => {};
       const steps = stepper({ shots, take: (n) => phone.shot(n), tidy: () => phone.js(TIDY) }); const offline = async (on) => { relay.noPhones(on); await phone.ask('Network.enable'); await phone.ask('Network.emulateNetworkConditions', { offline: on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }); };
       await chain({ phone, pc, relay, steps, offline }); await pc.shot(path.join(shots, 'computer.png')); ok = steps.done();

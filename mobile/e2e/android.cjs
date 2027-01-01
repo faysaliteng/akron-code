@@ -16,6 +16,12 @@ function seen() {
   let x = ''; try { sh('uiautomator', 'dump', '/sdcard/w.xml'); x = sh('cat', '/sdcard/w.xml'); } catch (_) { return []; }
   return [...x.matchAll(/<node [^>]*>/g)].map(([n]) => { const at = (k) => (new RegExp(` ${k}="([^"]*)"`).exec(n) || [])[1] || ''; const b = at('bounds').match(/\d+/g).map(Number); return { text: at('text') || at('content-desc'), id: at('resource-id'), pack: at('package'), x: (b[0] + b[2]) / 2, y: (b[1] + b[3]) / 2 }; });
 }
+/** What the page hears and says, kept so that a red step can tell why: touches that became a click, the short messages, the size. */
+const LISTEN = `(() => { if (window.__heard) return; const h = window.__heard = []; const add = (w) => { h.push(Math.round(performance.now()) + ' ' + w); if (h.length > 60) h.shift(); };
+  const name = (e) => e && e.tagName ? e.tagName + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.split(' ')[0] : '') : '?';
+  for (const k of ['touchstart', 'touchcancel', 'click']) document.addEventListener(k, (e) => add(k + ' ' + name(e.target)), true);
+  window.addEventListener('resize', () => add('size ' + innerWidth + 'x' + innerHeight)); for (const k of ['online', 'offline']) window.addEventListener(k, () => add(k));
+  const t = document.getElementById('toast'); if (t) new MutationObserver(() => { if (!t.hidden) add('says: ' + t.textContent.slice(0, 120)); }).observe(t, { childList: true, attributes: true, characterData: true, subtree: true }); })()`;
 const press = (n) => sh('input', 'tap', String(Math.round(n.x)), String(Math.round(n.y)));
 const front = () => (/mCurrentFocus=.*?\{[^ ]+ [^ ]+ ([^}\s]+)/.exec(sh('dumpsys', 'window')) || [])[1] || '';
 
@@ -31,7 +37,7 @@ async function phone({ shots, port }) {
         const pid = sh('pidof', APP).trim().split(' ')[0]; const at = adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${pid}`).trim();
         const t = (await (await fetch(`http://127.0.0.1:${at}/json`)).json()).find((x) => x.type === 'page' && /localhost/.test(x.url)); return t && connect(t.webSocketDebuggerUrl);
       }, 'the app\'s page', 60000);
-      page.errors = p.errors; await page.until("document.readyState === 'complete'", 'the page');
+      page.errors = p.errors; await page.until("document.readyState === 'complete'", 'the page'); await page.js(LISTEN);
     },
     async start({ fresh = false, stop = true, unlock = true } = {}) { if (stop) sh('am', 'force-stop', APP); if (fresh) sh('pm', 'clear', APP); sh('am', 'start', '-W', '-n', `${APP}/.MainActivity`); await p.attach(); if (unlock) await p.unlock(); },
     /** The phone asks for its own code: it is typed. */
@@ -49,17 +55,20 @@ async function phone({ shots, port }) {
       await until(async () => {
         const now = seen(); const b = now.find((n) => want.test(n.id)); const q = now.find((n) => /permission_message$/.test(n.id));
         if (b) { got.push(q ? q.text : '?'); await p.shot(`question-${got.length}-${yes ? 'yes' : 'no'}`); press(b); await sleep(800); return false; }
-        if (now.some((n) => n.pack !== APP && /password|lockPassword/i.test(n.id))) { got.push('lock'); await p.shot(`question-lock-${yes ? 'yes' : 'no'}`); if (yes) await p.pin(); else { sh('input', 'keyevent', '4'); await sleep(500); sh('input', 'keyevent', '4'); } await sleep(1200); return false; }
+        if (now.some((n) => n.pack !== APP && /password|lockPassword/i.test(n.id))) { got.push('lock'); await p.shot(`question-lock-${yes ? 'yes' : 'no'}`); if (yes) await p.pin(); else for (let i = 0; i < 3 && seen().some((n) => n.pack !== APP && /password|lockPassword/i.test(n.id)); i += 1) { sh('input', 'keyevent', '4'); await sleep(900); } /* one Back more would leave the app itself */ await sleep(1200); return false; }
         return p.js("!document.getElementById('firstStart') || [...document.querySelectorAll('#firstStart button')].some((b) => b.textContent === 'Open the app')");
       }, 'the questions to end', ms); return got;
     },
-    async offline(on) { sh('cmd', 'connectivity', 'airplane-mode', on ? 'enable' : 'disable'); p.relay.noPhones(on); },
+    async offline(on) { sh('cmd', 'connectivity', 'airplane-mode', on ? 'enable' : 'disable'); p.relay.noPhones(on); if (!on) { await sleep(1500); adb('reverse', `tcp:${port}`, `tcp:${port}`); } }, // the way to this machine's relay may have gone with the network
     home: () => sh('input', 'keyevent', '3'), back: () => sh('input', 'keyevent', '4'),
     async shot(name) { fs.writeFileSync(path.join(shots, `${name}.png`), execFileSync(ADB, ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 26, timeout: 30000 })); },
     notes: () => sh('dumpsys', 'notification', '--noredact').split('NotificationRecord(').filter((x) => x.includes(`pkg=${APP}`)).map((x) => (/android\.title=\S+ \(([^)]*)\)/.exec(x) || [])[1] || ''),
     end() { if (page) page.close(); },
   };
   for (const k of ['ask', 'js', 'until', 'text', 'sees', 'tap', 'type']) p[k] = (...a) => page[k](...a);
+  /** As a person does: the keyboard has come to rest before the next touch. */
+  p.type = async (...a) => { await page.type(...a); let was = ''; await until(async () => { const now = await page.js("innerHeight + ' ' + (window.visualViewport ? Math.round(visualViewport.height) : 0)"); const same = now === was; was = now; if (!same) await sleep(350); return same; }, 'the keyboard to rest', 8000); };
+  p.heard = async () => { try { return [await page.js("(window.__heard || []).slice(-14).join(' | ')"), `reverse: ${adb('reverse', '--list').trim().replace(/\s+/g, ' ')}`].join('\n     '); } catch (e) { return e.message; } };
   return p;
 }
 
