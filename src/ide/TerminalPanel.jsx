@@ -90,6 +90,7 @@ function XtermInstance({
   initialBuffer = '',
   replayLive = false,
   onSelectionChange,
+  onTyped,
   registerReader,
   registerSearch,
   registerInserter,
@@ -106,6 +107,8 @@ function XtermInstance({
   const palette = useTerminalPalette(); // Item 53: an Orca plugin terminal theme, or null for Akron's own
   const openFileRef = useRef(onOpenFile);
   openFileRef.current = onOpenFile;
+  const onTypedRef = useRef(onTyped);
+  onTypedRef.current = onTyped; // what the person types, for the panel beside the chat
   const termRef = useRef(null);
   const fitRef = useRef(null);
   const doFitRef = useRef(null); // fits the screen to its box and tells the shell the new size
@@ -313,6 +316,7 @@ function XtermInstance({
     requestAnimationFrame(doFit);
 
     const onDataDisp = term.onData((data) => {
+      if (onTypedRef.current) onTypedRef.current(ptyId, data);
       window.autobot && window.autobot.idePtyWrite && window.autobot.idePtyWrite({ id: ptyId, data });
     });
     const onSelDisp = term.onSelectionChange(() => {
@@ -467,7 +471,7 @@ function saveTabStyles(scope, cwd, tabs) {
   try { window.localStorage.setItem(tabStyleKey(scope, cwd), JSON.stringify(tabs.slice(0, 20).map((t) => ({ title: t.title || '', color: t.color || '' })))); } catch (_) {}
 }
 
-export function TerminalPanel({ cwd, theme, typography = null, terminalPrefs = null, initialBuffer = '', onSerializeChange, onSendToAgent, snapshotRef, onOpenFile, Icon, persistScope = '', initialCommand = '', firstTabTitle = '', onStartTab }) {
+export function TerminalPanel({ cwd, theme, typography = null, terminalPrefs = null, initialBuffer = '', onSerializeChange, onSendToAgent, snapshotRef, onOpenFile, Icon, persistScope = '', initialCommand = '', firstTabTitle = '', onStartTab, onTyped }) {
   const [tabs, setTabs] = useState([]); // [{ id, shell, title, color, buffer?, restored? }]
   const [activeId, setActiveId] = useState(null);
   const [splitId, setSplitId] = useState(null);
@@ -955,6 +959,7 @@ export function TerminalPanel({ cwd, theme, typography = null, terminalPrefs = n
               initialBuffer={t.restored ? t.buffer : (t.seedBuffer ? initialBuffer : '')}
               replayLive={!!t.restored}
               onSelectionChange={setSelection}
+              onTyped={onTyped}
               registerReader={registerReader}
               registerSearch={registerSearch}
               registerInserter={registerInserter}

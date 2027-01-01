@@ -300,7 +300,7 @@ async function startRuntimes() {
               let last = 0;
               try { last = fs.statSync(stamp).mtimeMs; } catch (_) { last = 0; }
               if (Date.now() - last > 24 * 3600 * 1000 && typeof rea.installOrUpdate === 'function') {
-                reaRes = await rea.installOrUpdate({ userDataDir: app.getPath('userData'), mcpClient: mcp }).catch(() => null);
+                reaRes = await rea.installOrUpdate({ userDataDir: app.getPath('userData'), mcpClient: mcp, unattended: true }).catch(() => null);
                 try { fs.mkdirSync(path.dirname(stamp), { recursive: true }); fs.writeFileSync(stamp, new Date().toISOString()); } catch (_) {}
               }
             } catch (_) { reaRes = null; }
@@ -369,14 +369,19 @@ ipcMain.handle('autobot:runtimes', async () => {
 // (no version check over the network, which made it wait ~10 s at start-up).
 ipcMain.handle('autobot:runtimeResolve', async (_event, id) => {
   try {
-    const r = await getRuntimes().resolve(String(id || ''));
-    return { ok: true, id: String(id || ''), bin: (r && r.bin) || '', source: (r && r.source) || 'missing', version: (r && r.version) || '' };
+    let r = await getRuntimes().resolve(String(id || '')); let screenArgs = [];
+    if (id === 'codex') { // the same Codex as in the chat, and what its own screen needs
+      const c = require('../codex-newest');
+      r = await c.newestCodex(r || { bin: '', source: 'missing' }).catch(() => r);
+      if (r && r.bin) screenArgs = await c.screenArgs(r.bin);
+    }
+    return { ok: true, id: String(id || ''), bin: (r && r.bin) || '', source: (r && r.source) || 'missing', version: (r && r.version) || '', screenArgs };
   } catch (e) { return { ok: false, error: oneLine(e) }; }
 });
 
 // Item 63: "Continue in terminal" resumes the session the chat used (read-only; see cli-resume-ids.js).
-ipcMain.handle('autobot:cliResumeId', async (_event, convId, agentId) => {
-  try { return require('../cli-resume-ids').resumeIdFor(convId, agentId); } catch (e) { return { ok: false, error: oneLine(e) }; }
+ipcMain.handle('autobot:cliResumeId', async (_event, convId, agentId, said) => {
+  try { return require('../cli-resume-ids').resumeIdFor(convId, agentId, { said: Array.isArray(said) ? said : null }); } catch (e) { return { ok: false, error: oneLine(e) }; }
 });
 
 // Item 63: "Continue in chat": the turns typed in the agent's terminal since it opened (read-only).

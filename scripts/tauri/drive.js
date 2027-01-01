@@ -9,7 +9,7 @@ const net = require('net');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
-const { sealedEnv } = require('../../test/helpers/sealed-env');
+const { sealedEnv, standIns } = require('../../test/helpers/sealed-env');
 
 const freePort = () => new Promise((r) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
 const SLOW = Math.max(1, Number(process.env.AKRON_SLOW) || 1); // longer limits on a busy computer
@@ -23,7 +23,9 @@ T.byText = (t, q = 'button,a,[role=button],[role=tab],[role=menuitem],[role=opti
 T.click = (e) => { if (!e) throw new Error('nothing to click'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }; const top = document.elementFromPoint(o.clientX, o.clientY); const covered = top && top !== e && !e.contains(top) && !top.contains(e); for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) e.dispatchEvent(new (t.startsWith('p') ? PointerEvent : MouseEvent)(t, { ...o, buttons: /down/.test(t) ? 1 : 0, detail: 1 })); return covered ? 'covered by ' + top.tagName + '.' + top.className : true; };
 // Chromium's new way to type into an editor (Monaco uses it in WebView2): the text goes to an EditContext, which tells the editor.
 T.intoContext = (e, text) => { const c = e.editContext; if (!c || typeof TextUpdateEvent !== 'function') return false; const a = Math.min(c.selectionStart, c.selectionEnd); const b = Math.max(c.selectionStart, c.selectionEnd); const at = a + text.length; c.updateText(a, b, text); c.updateSelection(at, at); c.dispatchEvent(new TextUpdateEvent('textupdate', { updateRangeStart: a, updateRangeEnd: b, text, selectionStart: at, selectionEnd: at })); return true; };
-T.type = (e, text) => { if (!e) throw new Error('nothing to type into'); e.focus(); if (T.intoContext(e, text)) return 1; if (!document.execCommand('insertText', false, text)) throw new Error('typing refused'); return true; };
+T.type = (e, text) => { if (!e) throw new Error('nothing to type into'); e.focus(); if (T.intoContext(e, text)) return 1; if (!document.execCommand('insertText', false, text)) throw new Error('typing refused: ' + T.why(e)); return true; };
+// What keeps a box from being typed into: another view in front of it, a dialog that holds the keyboard, or the box itself.
+T.why = (e) => { const n = (o) => (o ? o.tagName + '.' + String(o.className || '').slice(0, 60) + (o.getAttribute('aria-label') ? '[' + o.getAttribute('aria-label') + ']' : '') : 'nothing'); const r = e.getBoundingClientRect(); return JSON.stringify({ keyboard: n(document.activeElement), connected: e.isConnected, seen: T.seen(e), locked: Boolean(e.disabled || e.readOnly), behind: n(e.closest('[inert],[aria-hidden=true]')), onTop: n(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)), dialogs: T.all('[role=dialog],[role=alertdialog],dialog').map((d) => n(d) + ' ' + d.innerText.replace(/\\s+/g, ' ').slice(0, 120)), front: document.hasFocus(), page: document.visibilityState }); };
 T.key = (e, key, more = {}) => { const o = { key, code: more.code || (key.length === 1 ? 'Key' + key.toUpperCase() : key), keyCode: { Enter: 13, Escape: 27, Tab: 9 }[key] || key.toUpperCase().charCodeAt(0), bubbles: true, cancelable: true, composed: true, ...more }; e = e || document.activeElement || document.body; const go = e.dispatchEvent(new KeyboardEvent('keydown', o)); e.dispatchEvent(new KeyboardEvent('keyup', o)); return go; };
 })()`;
 
@@ -97,6 +99,9 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
     ...(asPerson ? { AKRON_NO_DIALOG: '', AKRON_ISOLATE_RUNTIMES: '1' } : {}),
     ...env,
   };
+  // The app looks into Homebrew's folders by itself, after PATH: stand-ins for the person's AI programs come before those
+  // (sealedForApp in sealed-env.js says why). What a walk puts first in PATH still comes first.
+  if (process.platform !== 'win32' && !process.env.GITHUB_ACTIONS) e.PATH = `${e.PATH}${path.delimiter}${standIns(root)}`;
   const t0 = Date.now();
   // standalone: macOS holds the app itself responsible for what it does, as if a person had opened it (measure.js needs that)
   const child = spawn(...(standalone ? require('./measure').standalone(bin, args, e) : [bin, args]), { cwd: root, env: e, stdio: ['ignore', 'pipe', 'pipe'] });

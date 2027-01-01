@@ -14,51 +14,87 @@
  */
 function createWatcher({ native, now = Date.now } = {}) {
   if (!native) throw new Error('createWatcher needs the native layer');
-  let on = false;
+  let on = false; let generation = 0; let requested = false;
   let info = null;
   let lastError = ''; let restarts = 0; let last = null; let again = null;
   /** The helper was replaced during the job (it crashed, or did not answer in time): the new one has no stream yet. */
   let away = ''; let heard = null; let asked = null; let coming = null; let tryAt = 0; let restAt = 0; // 'locked', 'asleep', 'prompt' (Windows asks for a permission) and 'broken' pass by themselves, 'user' and 'permission' do not
   const tell = (why) => { if (why === away) return; const was = away; away = why; if (heard) { try { heard(why, was); } catch (_) {} } };
   const nap = (ms) => new Promise((next) => setTimeout(next, ms));
-  const revive = () => again || (again = Promise.resolve().then(() => (on ? native.watchStart(last) : null)).catch((e) => { lastError = String(e && e.message || e); return null; }).finally(() => { again = null; }));
+  const revive = () => {
+    if (again) return again;
+    const ticket = generation;
+    again = Promise.resolve().then(() => on && ticket === generation ? native.watchStart(last) : null)
+      .then(async result => {
+        if (ticket === generation) return result;
+        if (!requested && result?.ok) await native.watchStop();
+        return null;
+      }).catch(e => {
+        if (ticket === generation) lastError = String(e && e.message || e);
+        return null;
+      }).finally(() => { if (ticket === generation) again = null; });
+    return again;
+  };
 
   /** `pid`: capture that app's windows only; `crop` `{x,y,w,h}` in screen points: the frame is that rectangle (the target's front window). */
   async function start({ fps = 4, scale = 0.25, pid, excludeBundle, excludePid, crop, near, maxSide } = {}) {
     if (typeof native.watchStart !== 'function') { lastError = 'no watcher in this native layer'; return { ok: false, error: lastError }; }
+    const ticket = ++generation; requested = true; coming = null; again = null;
     const wanted = { fps, scale, pid, excludeBundle, excludePid, maxSide, near: near || undefined, crop: crop && crop.w > 0 && crop.h > 0 ? { x: Math.round(crop.x), y: Math.round(crop.y), w: Math.round(crop.w), h: Math.round(crop.h) } : undefined };
     try {
       // Now and then macOS stops answering a process that records the screen, for good. A fresh one gets its answer.
-      const begin = async () => { for (let i = 0; ; i++) try { return await native.watchStart(wanted); } catch (e) { if (!(e && e.transport && !e.sent && /disabled after/.test(e.message)) || i >= 16) throw e; await new Promise((next) => setTimeout(next, 500)); } }; // it rests for a moment because it was too slow before: this job waits for it
-      const r = await begin().catch(async (e) => { if (!e || e.code !== 'timeout' || typeof native.restart !== 'function') throw e; restarts++; native.restart(); await new Promise((next) => setTimeout(next, 1000)); return native.watchStart({ ...wanted, patient: true }); }); // it needs a moment to see that the old one is gone
+      const begin = async () => {
+        for (let i = 0; ticket === generation; i++) {
+          try { return await native.watchStart(wanted); }
+          catch (e) {
+            if (!(e && e.transport && !e.sent && /disabled after/.test(e.message)) || i >= 16) throw e;
+            await nap(500);
+          }
+        }
+        return null;
+      };
+      const r = await begin().catch(async e => {
+        if (ticket !== generation || !e || e.code !== 'timeout' || typeof native.restart !== 'function') throw e;
+        restarts++; native.restart(); await nap(1000);
+        return ticket === generation ? native.watchStart({ ...wanted, patient: true }) : null;
+      });
+      if (generation !== ticket) {
+        if (!requested && r && r.ok) await native.watchStop();
+        return { ok:false, error:'capture canceled' };
+      }
       on = !!(r && r.ok); last = wanted; if (on) tell('');
       info = r;
       if (!on) lastError = String((r && r.error) || 'watch_start failed');
       return r;
     } catch (e) {
+      if (ticket !== generation) return { ok:false, error:'capture canceled' };
       lastError = String(e && e.message || e); on = false;
       if (e && e.code === 'locked') { on = true; last = wanted; tryAt = now() + 20000; restAt = 0; tell(/asleep/.test(lastError) ? 'asleep' : /permission/.test(lastError) ? 'prompt' : 'locked'); return { ok: false, waits: true, error: lastError }; } // nothing to see now: it begins as soon as there is
       return { ok: false, error: lastError };
     }
   }
   /** The helper has no picture, or has one again: the status with a new picture, or null as long as there is none. */
-  async function back(r, ask) {
+  async function back(r, ask, valid) {
     if (away === 'user' || away === 'permission') return null;
-    if (r.ended === 'user' && !r.dark) { await nap(700); const q = await ask(); if (q && q.ok) r = q; } // a lock can end the stream a moment before it says that it is one
+    if (r.ended === 'user' && !r.dark) { await nap(700); if (!valid()) return null; const q = await ask(); if (!valid()) return null; if (q && q.ok) r = q; } // a lock can end the stream a moment before it says that it is one
     if (r.dark) { if (away !== r.dark) tryAt = now() + 20000; tell(r.dark); if (r.dark !== 'asleep' || now() < tryAt) return null; } // asleep is not certain (a Mac without a display says so all day): now and then it is tried
     else if (r.ended === 'user' || r.ended === 'permission') { tell(r.ended); return null; }
     else if (r.ended && !away) tell(['locked', 'asleep'].includes(r.ended) ? r.ended : 'broken'); // it has passed already, but what was seen before then is of before
     if (r.watching === false) {
       if (away && now() < restAt) return null;
       if (r.ended) { try { await native.watchStop(); } catch (_) {} } // a process whose stream has ended is replaced by a fresh one
+      if (!valid()) return null;
       const w = await revive();
+      if (!valid()) return null;
       if (!(w && w.ok) || !on) { restAt = now() + 1000; tryAt = now() + 20000; if (away && /-3801|declined TCC/i.test(lastError)) tell('permission'); return away ? null : r; }
     }
-    for (let k = 0; k < 40; k++) { r = await ask(); if (!r || r.frameId || !on) break; await nap(25); }
+    for (let k = 0; k < 40 && valid(); k++) { r = await ask(); if (!r || r.frameId || !on) break; await nap(25); }
+    if (!valid()) return null;
     if (away && r && r.ok && r.frameId && !r.ended && (!r.dark || r.dark === 'asleep')) tell('');
     return away ? null : r;
   }
   async function stop() {
+    generation++; requested = false; coming = null; again = null;
     if (!on) return { ok: true, stopped: false };
     on = false;
     try { return await native.watchStop(); } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
@@ -66,13 +102,15 @@ function createWatcher({ native, now = Date.now } = {}) {
   /** `maxAge`: a picture that old (ms) will do. `{ watching, stillMs, changedCells, frames, frameAgeMs }` or null when the watcher is off or failed. */
   async function status({ maxAge } = {}) {
     if (!on) return null;
+    const ticket = generation; const valid = () => on && generation === ticket;
     const ask = () => native.watchStatus(maxAge ? { maxAge } : undefined);
-    try { let r = await ask(); if (r && r.ok && on && (r.watching === false || r.dark || away)) r = await (coming || (coming = back(r, ask).finally(() => { coming = null; }))); if (r && r.ok && asked) { try { asked(r.asks || null); } catch (_) {} } return r && r.ok ? r : null; } catch (e) { lastError = String(e && e.message || e); return null; }
+    try { let r = await ask(); if (!valid()) return null; if (r && r.ok && on && (r.watching === false || r.dark || away)) r = await (coming || (coming = back(r, ask, valid).finally(() => { if (valid()) coming = null; }))); if (!valid()) return null; if (r && r.ok && asked) { try { asked(r.asks || null); } catch (_) {} } return r && r.ok ? r : null; } catch (e) { lastError = String(e && e.message || e); return null; }
   }
   /** Latest changed frame as `{ jpeg (base64), width, height, scale, pointsWidth, pointsHeight, originX, originY, frameId, capturedAt }`; `mask` / `keep` rectangles in screen points; `shortSide` resizes, `grid` draws labelled coordinates on it; `region` (screen points) cuts out one part. */
   async function frame({ quality = 0.6, mask = [], keep = [], shortSide, grid, gridUnit, region } = {}) {
     if (!on || away) return null;
-    try { const r = await native.frame({ quality, mask, keep, shortSide, grid, gridUnit, region }); return r && r.ok ? r : null; } catch (_) { return null; }
+    const ticket = generation;
+    try { const r = await native.frame({ quality, mask, keep, shortSide, grid, gridUnit, region }); return on && !away && generation === ticket && r && r.ok ? r : null; } catch (_) { return null; }
   }
   /**
    * Wait until the screen has been still for `quietMs`, or `budgetMs` is spent. Resolves
@@ -114,10 +152,11 @@ function createWatcher({ native, now = Date.now } = {}) {
   }
   /** The words in the newest picture as lines `{ text, x, y, w, h }`, read on this computer (with `find` also where those words stand: mx, my, mw, mh, whole); null when that is not possible or takes longer than `budgetMs`. */
   async function words({ mask = [], find = '', budgetMs = 2500, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+    const ticket = generation;
     if (!on || away || typeof native.ocr !== 'function') return null;
     const t0 = now();
     try {
-      for (let first = true; now() - t0 <= budgetMs; first = false) { const r = await native.ocr({ fresh: first, mask, find }); if (r && r.lines) return r.lines; if (!r || !r.pending) return null; await sleep(40); }
+      for (let first = true; ticket === generation && on && !away && now() - t0 <= budgetMs; first = false) { const r = await native.ocr({ fresh: first, mask, find }); if (ticket !== generation || !on || away) return null; if (r && r.lines) return r.lines; if (!r || !r.pending) return null; await sleep(40); }
     } catch (e) { lastError = String(e && e.message || e); }
     return null;
   }

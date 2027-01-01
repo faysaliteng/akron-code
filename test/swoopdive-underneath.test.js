@@ -158,6 +158,14 @@ test('a job that breaks leaves no window protected, see-through or with a hole',
   try { await tool.executeStep('mcp__computer__swoopdive_start', { task: 'press the button underneath' }, {}).catch(() => {}); await sleep(30); assert.deepEqual([h.w.safe, h.w.opacity, h.w.shape.length, h.service.underneath.status().jobs], [false, 1, 0, 0]); } finally { await h.done(); }
 });
 
+test('a run from the panel: an order that the user ends with their own "stop" says so to the AI, any other does not', async () => {
+  const { fakeLive } = require('./helpers/fake-live');
+  for (const [task, told] of [['press the button again and again until I say stop', true], ['press the button', false]]) {
+    const live = fakeLive([['done', { text: 'pressed' }], ['done', { text: 'pressed' }], ['done', { text: 'pressed' }]]); const h = akron({ run: async () => {}, live });
+    try { const r = await h.op('run', { task, mode: 'background' }); assert.equal(r.ok, true, JSON.stringify(r)); for (let i = 0; i < 1000 && (await h.op('status')).loop.running; i++) await sleep(10); assert.equal(/“stop” goes straight to your hands/.test(JSON.stringify(live.texts)), told, task); } finally { await h.done(); }
+  }
+});
+
 test('a run from the panel makes way as well, and a Stop while the window makes room means that nothing begins', async () => {
   const { fakeLive } = require('./helpers/fake-live'); const h = akron({ run: async () => {}, live: fakeLive([['click', { x: 150, y: 50 }], ['done', { text: 'pressed' }], ['done', { text: 'pressed' }], ['done', { text: 'pressed' }]]) });
   h.w.bounds = { x: 100, y: 0, width: 400, height: 800 }; // the stand-in's picture is 200 x 100

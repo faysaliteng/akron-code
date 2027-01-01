@@ -29,6 +29,7 @@ var began = time.Now()
 func ms() int64           { return time.Since(began).Milliseconds() }
 func msf() float64        { return float64(time.Since(began).Microseconds()) / 1000 }
 func nowMs() int64        { return time.Now().UnixMilli() }
+func wallUs() int64       { return time.Now().UnixMicro() }
 func nap(n int)           { time.Sleep(time.Duration(n) * time.Millisecond) }
 func napUs(n int)         { time.Sleep(time.Duration(n) * time.Microsecond) }
 func round(v float64) int { return int(math.Floor(v + 0.5)) }

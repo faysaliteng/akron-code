@@ -32,4 +32,5 @@ function seal() {
 }
 
 const sealedRoot = seal();
+require('./no-ai'); // and no AI program of that person is found or started, wherever it lies
 module.exports = { sealedRoot, alreadySealed };
