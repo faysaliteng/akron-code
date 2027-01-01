@@ -118,3 +118,14 @@ test('a message while there is no connection says so in words, and stays in the 
   assert.match(p.$('toast').textContent, /^You are not connected right now\. Nothing was sent\./);
   assert.equal(p.$('input').value, 'Water the plants');
 });
+
+test('no chat yet: the page says that one can be started here, where "New chat" stands', async () => {
+  const p = await openPage({ chats: [] }); await connected(p); const said = await until(() => p.$('chatList').textContent.trim(), 'the words');
+  assert.match(said, /^No chats yet\. Start one here/);
+});
+
+test('the message box is as high as its text and its border, so no scroll bar stands in it', async () => {
+  const p = await openPage(); await connected(p); await p.openChat(); const i = p.$('input');
+  i.scrollHeight = 45; i.clientHeight = 43; i.offsetHeight = 45; p.fire(i, 'input'); assert.equal(i.style.height, '47px');
+  i.scrollHeight = 900; p.fire(i, 'input'); assert.equal(i.style.height, '140px', 'up to its limit');
+});

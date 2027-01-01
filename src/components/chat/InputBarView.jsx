@@ -33,6 +33,7 @@ import { rememberMentionLabel, MENTION_ICONS } from '../../utils/mentionTokens.m
 import { AddDocsDialog } from './AddDocsDialog.jsx';
 import { applyWorkspaceResult } from '../../utils/workspaceResult.js';
 import { usePointerMoved } from '../../hooks/usePointerMoved.js';
+import { matchModel, ownModels } from '../../utils/phoneModels.js';
 import { filterSlash, loadSlashActions, slashNames } from './slashList.js'; // read when a message begins with "/", shared by both composers
 
 // Start the likely CLI while the user is still typing, so it is loaded by the
@@ -1062,6 +1063,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   }
   return pickerRows;
   }, [ollama, paidProviders, providerKeys, provider.baseURL, provider.model, provider.contextWindow, provider.supportsTools, customTargets, customEps, customKeySigs]);
+  const pickerRowsRef = useRef(pickerRows); pickerRowsRef.current = pickerRows;
   const ollamaEmpty = PRESETS.some((p) => {
     const b = normBase(p.baseURL);
     return /:11434\b/.test(b) && ollama[b] && !(ollama[b].ok && ollama[b].models && ollama[b].models.length);
@@ -1378,7 +1380,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   // name without opening the picker, e.g. "/model opus 5.5" or "/model claude-opus-5-5".
   // Subscribed once: the handlers close over this render's state and are read
   // through a ref, so no event falls between a remove and a re-add on re-render.
-  const modelEventsRef = useRef({ onSet: () => {}, onMode: () => {} });
+  const modelEventsRef = useRef({ onSet: () => {}, onMode: () => {}, onList: () => {} });
   {
     const norm = (s) => String(s || '').toLowerCase().replace(/[\s._]+/g, '-');
     const onSet = async (e) => {
@@ -1395,14 +1397,15 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
         const list = live && live.models && live.models.length ? live.models : (pv.models || []);
         for (const m of list) if (m && m.id) cands.push({ pv, acct, id: m.id });
       }
-      const words = q.split('-').filter(Boolean);
-      const hit = cands.find((c) => norm(c.id) === q)
-        || cands.find((c) => norm(c.id).endsWith(q) || norm(c.id).startsWith(q))
-        || cands.find((c) => words.every((w) => norm(c.id).split('-').includes(w)));
-      if (!hit) { say(`No signed-in model matches “${e.detail.query}”. Open the model picker to see them all.`); return; }
-      pickOauthAccount(hit.pv, hit.acct.account, hit.id);
-      say(`Model: ${hit.id} (${hit.pv.label || hit.pv.id}), Single Model.`);
+      let hit = matchModel(cands, q); if (!hit) hit = matchModel(await ownRows(), q);
+      if (e.detail.done) e.detail.done(Boolean(hit));
+      if (!hit) { say(`No model matches “${e.detail.query}”. Open the model picker to see them all.`); return; }
+      if (hit.row) pickModel(hit.row.preset, hit.row.model); else pickOauthAccount(hit.pv, hit.acct.account, hit.id);
+      say(`Model: ${hit.id} (${hit.row ? hit.provider : hit.pv.label || hit.pv.id}), Single Model.`);
     };
+    // The computer's own models and the services with a key, as the picker lists them when it opens (src/utils/phoneModels.js).
+    const ownRows = async () => { await scanOllama().catch(() => {}); await new Promise((r) => setTimeout(r, 80)); return ownModels(pickerRowsRef.current); };
+    const onList = async (e) => e.detail.done(await ownRows());
     // The phone (item 9b) switches between Auto and the Orchestrator the way the picker does.
     const onMode = (e) => {
       const m = e && e.detail && e.detail.mode;
@@ -1410,13 +1413,16 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
       else if (m === 'orchestrator') activateOrchestratorSupervisor(null, { preset: 'auto-orchestrator' });
     };
     modelEventsRef.current = { onSet, onMode };
+    modelEventsRef.current.onList = onList;
   }
   useEffect(() => {
     const onSet = (e) => modelEventsRef.current.onSet(e);
     const onMode = (e) => modelEventsRef.current.onMode(e);
+    const onList = (e) => modelEventsRef.current.onList(e);
     window.addEventListener('akron:set-model', onSet);
     window.addEventListener('akron:set-mode', onMode);
-    return () => { window.removeEventListener('akron:set-model', onSet); window.removeEventListener('akron:set-mode', onMode); };
+    window.addEventListener('akron:list-models', onList);
+    return () => { window.removeEventListener('akron:set-model', onSet); window.removeEventListener('akron:set-mode', onMode); window.removeEventListener('akron:list-models', onList); };
   }, []);
 
   const selectAutoMode = () => {

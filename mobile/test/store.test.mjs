@@ -38,7 +38,9 @@ test('the permission texts, the push entitlement and the privacy manifest are in
 
 test('speech: both systems turn speech into text themselves, and every permission asked for is one the app uses', () => {
   const swift = read(...IOS, 'Speech.swift'); const java = read('android', 'app', 'src', 'main', 'java', 'dev', 'akroncode', 'remote', 'AkronSpeechPlugin.java');
-  assert.match(pbx, /Speech\.swift in Sources \*\/,/, 'compiled into the app'); assert.match(read(...IOS, 'QrScanner.swift'), /registerPluginInstance\(AkronSpeechPlugin\(\)\)/);
+  assert.match(pbx, /Speech\.swift in Sources \*\/,/, 'compiled into the app');
+  const ids = [...pbx.matchAll(/^\t\t([0-9A-F]{24}) \/\*[^*]*\*\/ = \{/gm)].map((m) => m[1]); assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), [], 'an id used twice: Xcode takes one file for the other');
+  assert.match(read(...IOS, 'QrScanner.swift'), /registerPluginInstance\(AkronSpeechPlugin\(\)\)/);
   assert.match(read('android', 'app', 'src', 'main', 'java', 'dev', 'akroncode', 'remote', 'MainActivity.java'), /registerPlugin\(AkronSpeechPlugin\.class\);\s*super\.onCreate/);
   for (const m of ['status', 'ask', 'start', 'stop', 'openSettings']) { assert.ok(swift.includes(`@objc func ${m}(`), m); assert.ok(java.includes(`public void ${m}(PluginCall call)`), m); }
   assert.match(swift, /requiresOnDeviceRecognition = recognizer\.supportsOnDeviceRecognition/); assert.match(java, /createOnDeviceSpeechRecognizer/);

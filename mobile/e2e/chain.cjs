@@ -10,6 +10,9 @@ const { startRelay } = require('./relay.cjs');
 const { startComputer } = require('./computer.cjs');
 const { chrome, until, sleep, J } = require('./screen.cjs');
 
+/** After a step that failed: what it left open is closed, so that the next one starts from a screen as a person would find it. */
+const TIDY = "(() => { const s = document.getElementById('sheet'); if (s && !s.hidden) document.getElementById('sheetClose').click(); document.querySelectorAll('body > .sheet-back .sheet').forEach((x) => x.parentNode.remove()); const m = document.getElementById('menu'); if (m) m.hidden = true; return true; })()";
+
 async function chain({ phone, pc, relay, steps, offline }) {
   const { step } = steps; const msgs = () => phone.text('#msgs'); const sub = () => phone.text('#sub');
   const online = (ms = 30000) => until(async () => /^Connected to /.test(await sub()), 'the phone to be connected', ms);
@@ -19,7 +22,7 @@ async function chain({ phone, pc, relay, steps, offline }) {
   const count = async (words) => (await msgs()).split(words).length - 1;
 
   await step('a text that is no code is refused, and so is a damaged link', async () => {
-    await phone.type('#pasteInput', 'hello there'); await phone.tap('#pasteForm button'); await phone.until("!document.getElementById('toast').hidden && /not an Akron pairing code|not valid/i.test(document.getElementById('toast').innerText)", 'the words about it');
+    await phone.type('#pasteInput', 'hello there'); await phone.tap('#pasteForm button'); await phone.until("!document.getElementById('toast').hidden && /not an Akron pairing link/i.test(document.getElementById('toast').innerText)", 'the words about it');
     assert.ok(await phone.sees('#pasteForm'));
   });
 
@@ -40,7 +43,7 @@ async function chain({ phone, pc, relay, steps, offline }) {
   await step('a new chat from the phone: the order runs on the computer and the answer grows on the phone', async () => {
     pc.ai.slow = 700; await phone.tap('#newChatBtn'); await phone.until("document.querySelector('#sheetBody textarea')", 'the box for the new chat'); await sleep(1000); await steps.shot('new-chat-sheet');
     await phone.type('#sheetBody textarea', 'How much sun do tomatoes need?'); await phone.tap('#sheetBody .primary'); const sizes = new Set();
-    await until(async () => { const t = await msgs(); const m = /Tomatoes( need| need six| need six hours| need six hours of| need six hours of sun\.)?/.exec(t); if (m) sizes.add(m[0].length); return t.includes(sun); }, 'the whole answer', 60000);
+    await until(async () => { const t = await msgs(); const m = /Tomatoes[a-z ]*/.exec(t); if (m) sizes.add(m[0].trim().length); return t.includes(sun); }, 'the whole answer', 60000);
     await idle(); assert.ok(sizes.size >= 3, `the answer came in ${sizes.size} pieces`); await pc.reads(sun); pc.ai.slow = 0; return `${sizes.size} sizes seen`;
   });
 
@@ -98,6 +101,10 @@ async function chain({ phone, pc, relay, steps, offline }) {
   await step('the chat\'s settings from the phone reach the computer', async () => {
     await phone.tap('#setBtn'); await phone.until("!document.getElementById('sheet').hidden && document.querySelector('#sheetBody button, #sheetBody input, #sheetBody select')", 'the sheet'); await sleep(1500); await steps.shot('chat-settings'); const t = await phone.text('#sheetBody'); assert.match(t, /made-up-1/); await phone.tap('#sheetClose'); return t.replace(/\s+/g, ' ').slice(0, 200);
   });
+  await step('a model that runs on the computer itself is in the list, and the phone can choose it', async () => {
+    const own = await pc.ownModel(); await phone.tap('#setBtn'); await phone.until("(() => { const b = [...document.querySelectorAll('#sheetBody .model-list button')].find((x) => /made-up-own/.test(x.innerText)); if (b) b.id = 'own-model'; return Boolean(b); })()", 'the model in the list', 30000); await steps.shot('own-model'); await phone.tap('#own-model');
+    await phone.until("[...document.querySelectorAll('#sheetBody .model-list button.on')].some((x) => /made-up-own/.test(x.innerText))", 'the choice to be taken over', 20000); await phone.tap('#sheetClose'); const before = await count(sun); await order('Your own model: tomatoes'); await until(async () => (await count(sun)) === before + 1, 'its answer', 40000); await idle(); assert.ok(own.asked > 0, 'the chosen model was asked');
+  });
   await step('the computer\'s Settings open on the phone', async () => {
     await phone.tap('#back'); await phone.tap('#settingsBtn'); await phone.until("document.querySelectorAll('#settingsBody button').length > 3", 'the sections', 30000); await steps.shot('settings'); const t = await phone.text('#settingsBody'); assert.doesNotMatch(t, /\b(?:buy|purchase|pricing|upgrade|subscribe|licen[cs]e key)\b/i, 'words the stores do not allow'); await phone.tap('#back'); return t.replace(/\s+/g, ' ').slice(0, 300);
   });
@@ -107,8 +114,8 @@ async function chain({ phone, pc, relay, steps, offline }) {
   });
 
   await step('Akron is closed on the computer: the phone says so; opened again, the phone is back without pairing', async () => {
-    await pc.quit(true); await until(async () => /offline or Akron is closed/.test(await sub()), 'the phone to say so', 30000); await steps.shot('computer-closed'); await phone.type('#input', 'Nobody there: tomatoes'); await phone.tap('#sendBtn'); await sleep(800); assert.equal(await phone.js("document.getElementById('input').value"), 'Nobody there: tomatoes', 'what was typed is kept');
-    await pc.start(); await pc.ready(); await pc.linked(1, 60000); await online(60000); const before = await count(sun); await phone.tap('#sendBtn'); await until(async () => (await count(sun)) === before + 1, 'an answer from the new copy', 60000); await idle();
+    await pc.quit(true); try { await until(async () => /offline or Akron is closed/.test(await sub()), 'the phone to say so', 30000); await steps.shot('computer-closed'); await phone.type('#input', 'Nobody there: tomatoes'); await phone.tap('#sendBtn'); await sleep(800); assert.equal(await phone.js("document.getElementById('input').value"), 'Nobody there: tomatoes', 'what was typed is kept'); } finally { await pc.start(); await pc.ready(); }
+    await pc.linked(1, 60000); await online(60000); const before = await count(sun); await phone.tap('#sendBtn'); await until(async () => (await count(sun)) === before + 1, 'an answer from the new copy', 60000); await idle();
   });
 
   await step('the page is loaded anew: still paired, the chats are there', async () => { await phone.reload(); await online(); await phone.until("document.querySelectorAll('#chatList button, #msgs .msg').length > 0", 'the chats'); });
@@ -125,12 +132,12 @@ async function chain({ phone, pc, relay, steps, offline }) {
 }
 
 /** Runs one step after the other, each with a picture; one that fails does not keep the others from running. */
-function stepper({ shots, take }) {
+function stepper({ shots, take, tidy = async () => {} }) {
   let good = 0; const bad = []; let n = 0; const file = (name) => `${String(++n).padStart(2, '0')}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60)}`;
   const shot = async (name) => { try { await take(file(name)); } catch (e) { console.log(`     no picture: ${e.message}`); } };
   return {
     shot, done() { console.log(`${good} of ${good + bad.length}`); if (bad.length) console.log(`FAILED: ${bad.join(' | ')}`); fs.writeFileSync(path.join(shots, 'result.txt'), `${good} of ${good + bad.length}\n${bad.join('\n')}\n`); return !bad.length; },
-    async step(name, fn) { const t = Date.now(); try { const note = await fn(); good += 1; console.log(`ok   ${name} (${Date.now() - t} ms)${note ? `: ${String(note).slice(0, 300)}` : ''}`); } catch (e) { bad.push(name); console.log(`FAIL ${name} (${Date.now() - t} ms): ${String((e && e.message) || e).split('\n').slice(0, 3).join(' | ').slice(0, 700)}`); } await shot(name); },
+    async step(name, fn) { const t = Date.now(); try { const note = await fn(); good += 1; console.log(`ok   ${name} (${Date.now() - t} ms)${note ? `: ${String(note).slice(0, 300)}` : ''}`); } catch (e) { bad.push(name); console.log(`FAIL ${name} (${Date.now() - t} ms): ${String((e && e.message) || e).split('\n').slice(0, 3).join(' | ').slice(0, 700)}`); await shot(name); await tidy().catch(() => {}); return; } await shot(name); },
   };
 }
 module.exports = { chain, stepper };
@@ -140,9 +147,9 @@ if (require.main === module) (async () => {
   const android = opt('--phone', 'chrome') === 'android'; const relay = await startRelay({ port: Number(opt('--port', 0)) }); let pc = null; let phone = null; let ok = false;
   try {
     pc = await startComputer({ bin: path.resolve(a[0]), relay }); console.log(`     the computer runs; the relay is ${relay.site}`);
-    if (android) { const A = require('./android.cjs'); phone = await A.phone({ shots, port: relay.port }); const steps = stepper({ shots, take: (n) => phone.shot(n) }); await A.before({ phone, steps, relay }); await chain({ phone, pc, relay, steps, offline: phone.offline }); await A.after({ phone, pc, relay, steps }); ok = steps.done(); } else {
+    if (android) { const A = require('./android.cjs'); phone = await A.phone({ shots, port: relay.port }); const steps = stepper({ shots, take: (n) => phone.shot(n), tidy: () => phone.js(TIDY) }); await A.before({ phone, steps, relay }); await chain({ phone, pc, relay, steps, offline: phone.offline }); await A.after({ phone, pc, relay, steps }); ok = steps.done(); } else {
       phone = await chrome({ url: `${relay.site}/remote/`, shots }); phone.unlock = async () => {};
-      const steps = stepper({ shots, take: (n) => phone.shot(n) }); const offline = async (on) => { relay.noPhones(on); await phone.ask('Network.enable'); await phone.ask('Network.emulateNetworkConditions', { offline: on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }); };
+      const steps = stepper({ shots, take: (n) => phone.shot(n), tidy: () => phone.js(TIDY) }); const offline = async (on) => { relay.noPhones(on); await phone.ask('Network.enable'); await phone.ask('Network.emulateNetworkConditions', { offline: on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }); };
       await chain({ phone, pc, relay, steps, offline }); await pc.shot(path.join(shots, 'computer.png')); ok = steps.done();
     }
   } catch (e) { console.log(`FAIL the walk broke off: ${e.stack || e}`); } finally { try { if (pc) await pc.quit(); } catch (_) {} try { if (phone) phone.end(); } catch (_) {} relay.close(); }

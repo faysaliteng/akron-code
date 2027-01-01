@@ -515,7 +515,7 @@ async function loadChats() {
 function drawChats() {
   const ul = $('chatList');
   ul.innerHTML = '';
-  if (!state.chats.length) { ul.innerHTML = '<li class="muted">No chats yet. Start one on your computer.</li>'; return; }
+  if (!state.chats.length) { ul.innerHTML = '<li class="muted">No chats yet. Start one here or on your computer.</li>'; return; }
   for (const c of state.chats) {
     const li = document.createElement('li');
     const asks = [...state.perms.values(), ...state.asks.values()].some((p) => p.convId === c.id);
@@ -1229,7 +1229,7 @@ $('composer').onsubmit = async (ev) => {
   $('sendBtn').disabled = showCount().over;
 };
 $('stopBtn').onclick = async () => { try { await request('stop', { convId: state.convId }); toast('Stopping…'); } catch (e) { toast(e.message); } };
-const autoGrow = () => { const i = $('input'); i.style.height = 'auto'; i.style.height = Math.min(140, i.scrollHeight) + 'px'; $('composer').classList.toggle('empty', !i.value.trim()); }; // empty: the app's microphone stands where Send was
+const autoGrow = () => { const i = $('input'); i.style.height = 'auto'; i.style.height = Math.min(140, i.scrollHeight + ((i.offsetHeight - i.clientHeight) || 0)) + 'px'; $('composer').classList.toggle('empty', !i.value.trim()); }; // empty: the app's microphone stands where Send was
 // Hunt 53 (2): the composer's counter: from 90 % of MESSAGE_MAX it shows how much is typed; over it, by how much, and Send waits.
 export function composerCount(len, max = MESSAGE_MAX) {
   const n = Number(len) || 0;

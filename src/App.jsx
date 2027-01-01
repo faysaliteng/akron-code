@@ -93,7 +93,7 @@ import { InteractiveTutorialModal, WelcomeQuickStartBar } from './components/Int
 import { TUTORIAL_SEEN_KEY, ORCH_SETUP_NOTICE, hasConfiguredOrchestratorModels, applyBeginnerPreset, shouldAutoOpenTutorial } from './utils/tutorialPresets.js';
 import { buildPhoneEntries, PHONE_SECTIONS } from './utils/phoneSettingsCatalog.js';
 import { resolveModelBrand } from './components/ModelLogo.jsx';
-import { phoneSettingsList, applyPhoneSetting } from './utils/phoneSettings.js'; import { PHONE_MESSAGES, olderThan, phoneMsg } from './utils/phoneChat.js';
+import { phoneSettingsList, applyPhoneSetting } from './utils/phoneSettings.js'; import { PHONE_MESSAGES, olderThan, phoneMsg } from './utils/phoneChat.js'; import { askOwnModels, chooseModel, phoneModelList, withCurrent } from './utils/phoneModels.js';
 import { linkPreference, setLinkPreference } from './utils/linkOpen.js';
 import { usePerConvSessionState, useSettingsBootSync, useWorkFolderGuard, pinnedFolder } from './hooks/usePerConvSessionState.js';
 import { addTaskNotification, stillWorthSending, addUnreadSteerNotes, steerRefused, answeredWhileBusy } from './utils/taskNotify.js';
@@ -1300,7 +1300,7 @@ export default function App() {
             try { const r = await window.autobot.providerModels(pv.id); if (r && r.ok && Array.isArray(r.models) && r.models.length) list = r.models; } catch (_) {}
             for (const m of list.slice(0, 40)) if (m && m.id) models.push({ id: m.id, label: m.label || m.name || m.id, provider: pv.label || pv.id, brand: resolveModelBrand({ model: m.id, provider: pv.id, label: m.label || m.name || '' }) });
           }
-        } catch (_) { /* keep the last list */ }
+        } catch (_) { /* keep the last list */ } const own = await askOwnModels(); models.splice(0, models.length, ...phoneModelList(models, own, (m) => resolveModelBrand({ model: m.id, baseURL: (m.row && m.row.preset && m.row.preset.baseURL) || '', label: m.label })));
         const list = models.length ? models : phoneModelsRef.current.list;
         phoneModelsRef.current = { at: models.length ? Date.now() : phoneModelsRef.current.at, list, pending: null };
         return list;
@@ -1339,7 +1339,7 @@ export default function App() {
       for (const p of storeProjects || []) if (p && p.path && !p.hidden && !p.missing) folders.add(p.path);
       for (const c of all.slice(0, 80)) { const d = cwdByConvRef.current && cwdByConvRef.current[c.id]; if (d) folders.add(d); }
       let models = [];
-      try { models = await phoneModels(); } catch (_) { models = []; }
+      try { models = await phoneModels(); } catch (_) { models = []; } models = withCurrent(models, { model: prov.model, brand: prov.model ? resolveModelBrand({ model: prov.model, provider: prov.oauthProvider || prov.id || '', baseURL: prov.baseURL || '' }) : '' });
       return {
         convId: cid || activeIdRef.current || null,
         mode, model: prov.model || '', brand: prov.model ? resolveModelBrand({ model: prov.model, provider: prov.oauthProvider || prov.id || '', baseURL: prov.baseURL || '' }) : '', provider: prov.oauthProvider || prov.id || '',
@@ -1411,7 +1411,7 @@ export default function App() {
         if (!['auto', 'low', 'medium', 'high'].includes(String(value))) return { error: 'unknown effort' };
         return focus().then(() => { setReasoningLevel(String(value)); return { ok: true }; });
       }
-      if (field === 'model') return focus().then(() => { window.dispatchEvent(new CustomEvent('akron:set-model', { detail: { query: String(value || '') } })); return new Promise((r) => setTimeout(() => r({ ok: true }), 1200)); });
+      if (field === 'model') return focus().then(() => chooseModel(String(value || ''), 1200)).then((found) => (found === false ? { error: `The computer has no model “${String(value || '').slice(0, 80)}” any more.` } : { ok: true }));
       if (field === 'mode') {
         if (!['auto', 'orchestrator'].includes(String(value))) return { error: 'unknown mode' };
         return focus().then(() => { window.dispatchEvent(new CustomEvent('akron:set-mode', { detail: { mode: String(value) } })); return new Promise((r) => setTimeout(() => r({ ok: true }), 600)); });
@@ -1431,7 +1431,7 @@ export default function App() {
       return new Promise((resolve) => setTimeout(async () => {
         // The phone may name the project folder and the model for the new chat (same matching as `/model <name>`).
         if (req.cwd) setSessionCwd(String(req.cwd), null);
-        if (req.model) { window.dispatchEvent(new CustomEvent('akron:set-model', { detail: { query: String(req.model) } })); await new Promise((r) => setTimeout(r, 1500)); }
+        if (req.model) await chooseModel(String(req.model), 1500);
         activeIdRef.current = null; resolve(await newChatResult(send(text, [], null), () => activeIdRef.current));
       }, 300));
     }

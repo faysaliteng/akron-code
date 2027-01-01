@@ -2,6 +2,7 @@
 // The computer: the real Rust version of Akron Code (a test build with the cargo feature "drive"), in a sealed home, with a
 // made-up AI on 127.0.0.1. Nothing here starts a real AI program.
 const fs = require('fs');
+const http = require('http');
 const os = require('os');
 const path = require('path');
 const { launch } = require('../../scripts/tauri/drive');
@@ -27,7 +28,17 @@ async function startComputer({ bin, relay }) {
     window: (js) => pc.app.node(`const w = electron.BrowserWindow.getAllWindows()[0]; ${js}; await new Promise((r) => setTimeout(r, 800)); return { minimized: w.isMinimized(), visible: w.isVisible() };`),
     linked: (n, ms = 20000) => until(async () => { const s = await pc.call('A.phoneStatus()'); return s.connected && (n === undefined || s.phones === n) && s; }, `the computer on the link${n === undefined ? '' : ` with ${n} phones`}`, ms),
     shot: (file) => pc.app.shot(file),
-    async quit(keep = false) { if (pc.app) await pc.app.quit({ keep: true }); pc.app = null; if (!keep) { ai.close(); fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } },
+    /** Stands in for Ollama (its port and its list), with a model that answers as the made-up AI does. */
+    async ownModel() {
+      if (pc.own) return pc.own; const own = { asked: 0 };
+      own.server = http.createServer((req, res) => {
+        if (/\/api\/tags$/.test(req.url)) { res.setHeader('content-type', 'application/json'); res.end(J({ models: [{ name: 'made-up-own', size: 1 }] })); return; }
+        if (/chat\/completions$/.test(req.url)) own.asked += 1;
+        const to = http.request(`${ai.url.replace(/\/v1$/, '')}${req.url}`, { method: req.method, headers: { ...req.headers, host: '127.0.0.1' } }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); }); to.on('error', () => res.destroy()); res.on('close', () => to.destroy()); req.pipe(to);
+      });
+      await new Promise((r, no) => { own.server.on('error', no); own.server.listen(11434, '127.0.0.1', r); }); pc.own = own; return own;
+    },
+    async quit(keep = false) { if (pc.app) await pc.app.quit({ keep: true }); pc.app = null; if (!keep) { if (pc.own) { pc.own.server.closeAllConnections(); pc.own.server.close(); } ai.close(); fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } },
   };
   await pc.start(); fs.mkdirSync(pc.project(), { recursive: true });
   await pc.app.choose({ baseURL: ai.url, apiKey: 'none', model: 'made-up-1', routingMode: 'direct' }); await pc.ready();

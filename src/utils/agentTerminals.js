@@ -400,7 +400,7 @@ function commandOf(args) {
  *  pattern, query or URL, whatever the CLI calls it (Antigravity's run_command sends CommandLine). */
 // Item 82 F42: a call the user (or a rule) declined never ran, so its row must not read "Ran …".
 // Only the wording Akron and the CLIs use for a refusal counts, never an OS "Permission denied".
-const DECLINED_RE = /\buser (?:declined|denied|rejected)\b|declined in Akron|doesn't want to proceed|tool use was rejected|rejected by (?:the )?user|blocked by (?:the )?(?:user|settings|policy|your rules)|skipped the question/i;
+const DECLINED_RE = /\buser (?:declined|denied|rejected)\b|declined in Akron|doesn't want to proceed|tool use was rejected|rejected by (?:the )?user|blocked by (?:the )?(?:user|settings|policy|your rules)|permission not granted for |skipped the question/i;
 export function declinedResult(text) {
   return DECLINED_RE.test(String(text || '').slice(0, 600));
 }
