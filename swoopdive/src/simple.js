@@ -32,11 +32,13 @@ const PRESS = [[/^(?:press|hit)(?: the)?\s+(.+?)(?: key)?$/i, 'en'], [/^dr[uü]c
 /** Words that make the text after "type" a job of its own: "type a reply to Anna", "type my name into the form". */
 const JOB = /^(?:an?|the|my|your|our|his|her|their|its|it|them|me|this|that|these|those|something|some|everything|what|where|out|up|again|faster|slower)\b|["“”„,;]|[.!?]\s|['’]s\s|\b(?:in|into|on|onto|to|then|and|with|about|for|at|press|hit|enter|return|send|again|twice|times|please|now)\b/i;
 
-/** What is meant by these words alone, or null: then it is a job for the AI. */
-function meant(task) {
+/** What can mean a text that was written just now as well as the page in front. */
+const SIZE = /^(?:vergr[oö](?:ß|ss)ern|gr[oö](?:ß|ss)er|verkleinern|kleiner)$/; const WROTE = /Your talk with the user before this/;
+/** What is meant by these words alone, or null: then it is a job for the AI. `context`: what the AI is told with them. */
+function meant(task, context = '') {
   const said = String(task || '').normalize('NFC').trim(); if (!said || said.length > 120 || /\n/.test(said)) return null;
   const bare = said.replace(POLITE, '').replace(AFTER, '').trim(); const low = bare.toLowerCase(); if (!bare) return null;
-  for (const [re, lang, what] of PHRASES) if (re.test(low)) return { ...what, said: low, say: DONE[lang] };
+  if (SIZE.test(low) && WROTE.test(context)) return null; for (const [re, lang, what] of PHRASES) if (re.test(low)) return { ...what, said: low, say: DONE[lang] };
   for (const [re, lang, and] of OPEN) { const m = re.exec(bare); if (m) { const parts = m[1].split(and); if (parts.some((x) => /^(?:the|my|den|die|das|le|la|el)\s/i.test(x.trim()) && !/\s(?:app|browser)$/i.test(x.trim()))) return null; const apps = parts.map((x) => x.replace(/^(?:the|my|den|die|das|le|la|el)\s+/i, '').replace(/\s+app$/i, '').trim()).filter(Boolean); return apps.length && apps.length <= 5 ? { apps, say: DONE[lang] } : null; } }
   for (const [re, lang] of PRESS) { const m = re.exec(bare); if (!m) continue; const k = m[1].trim(); if (/^[\p{L}\p{N}]$/u.test(k)) return /\s(?:the|die)\s+\p{L}$/iu.test(bare) ? null : { sign: k.toLowerCase(), say: DONE[lang] }; const x = lang === 'en' && !/=/.test(k) ? readLine(`press ${k}`) : null; const s = x && x.steps && x.steps.length === 1 && x.steps[0]; return s && s.action === 'key' ? { key: s.combo, say: DONE[lang] } : null; }
   { const m = /^type\s+(?:(["“„'])([^"“”„]+)["”“']|(.+))$/i.exec(said.replace(POLITE, '').trim()); if (m) { const t = m[2] || m[3].replace(/\.$/, ''); return m[2] || (!JOB.test(t) && t.split(/\s+/).length <= 8) ? { type: t, say: DONE.en } : null; } }

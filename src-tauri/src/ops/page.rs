@@ -4,6 +4,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -249,15 +250,30 @@ thread_local! {
 fn hit(label: &str) -> Option<Value> {
     HIT.with_borrow_mut(|h| h.remove(label)).filter(|(at, _)| at.elapsed() < Duration::from_secs(3)).map(|(_, p)| p)
 }
+/// Counts the right clicks of all pages.
+static CLICKS: AtomicU64 = AtomicU64::new(0);
+
 /// The page left a right click to the app: the back end builds the menu from what was hit (electron/main.js,
 /// attachContextMenu). `false`: nothing was hit, so it is another menu, such as the list of a `<select>`.
+/// A word in a text field is looked up first. The menu comes with the answer, whenever that is (Windows loads its dictionaries
+/// for the first one), and not at all when the person has clicked elsewhere by then.
 fn menu(label: &str) -> bool {
     let Some(mut params) = hit(label) else { return false };
     let word = params.as_object_mut().and_then(|p| p.remove("word")).and_then(|w| w.as_str().map(String::from)).unwrap_or_default();
-    if let Some((word, guesses)) = Some(word).filter(|w| !w.is_empty()).and_then(|w| os::misspelt(&w).map(|g| (w, g))) {
-        (params["misspelledWord"], params["dictionarySuggestions"]) = (json!(word), json!(guesses));
+    if word.is_empty() {
+        crate::ops::event("page", "menu", json!({ "label": label, "params": params }));
+        return true;
     }
-    crate::ops::event("page", "menu", json!({ "label": label, "params": params }));
+    let (label, click, asked) = (label.to_string(), CLICKS.load(Ordering::SeqCst), word.clone());
+    os::misspelt(&asked, move |guesses| {
+        if CLICKS.load(Ordering::SeqCst) != click {
+            return;
+        }
+        if let Some(guesses) = guesses {
+            (params["misspelledWord"], params["dictionarySuggestions"]) = (json!(word), json!(guesses));
+        }
+        crate::ops::event("page", "menu", json!({ "label": label, "params": params }));
+    });
     true
 }
 
@@ -267,6 +283,7 @@ fn heard(app: &AppHandle, label: &str, m: &Value) {
     v["label"] = json!(label);
     match text(m, "k") {
         "hit" => {
+            CLICKS.fetch_add(1, Ordering::SeqCst);
             HIT.with_borrow_mut(|h| h.insert(label.to_string(), (Instant::now(), m["v"].clone())));
         }
         "kept" => drop(hit(label)),

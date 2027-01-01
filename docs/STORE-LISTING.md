@@ -35,7 +35,7 @@ A desktop coding agent for the models you already use. Free forever with every f
 
 ## What's new in this version
 
-Akron Code is a Rust app now. It no longer carries a browser of its own, and your chats, settings and keys stay. New: talk to it. Your words appear while you speak, every answer can be read aloud, and you can hold a hands-free conversation; the speech models run on your own computer. A chat can work in several folders, and Stop all ends everything in the background. SwoopDive 0.14 draws on your screen, takes screenshots and short films for a mail, and no longer says that a job is done when nothing was done. Plus many fixes for Windows.
+Akron Code is a Rust app now, no longer Electron. SwoopDive 0.15.6 is in: it works in your programs while you watch, and it stops at once when you say stop. You can talk to Akron, type by voice and have answers read aloud; the speech models run on your own computer. Questions about a picture are always answered by looking at it. A chat can go on in the terminal and can work in several folders. Perplexity can be added with an API key. Very long chats stay quick. And many repairs.
 
 ## Product features (one per line, up to 20)
 

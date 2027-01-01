@@ -4,7 +4,7 @@
  * takes a breath, and a piece that still goes on is read again and again, so its words stand there within a moment. What
  * was written stays; only the last piece can still change. Runs in the speech process and counts time in samples.
  */
-const { createPieces } = require('./lib/hear');
+const { createPieces } = require('./lib/hear'); const { hangs, isStop } = require('./call');
 const RATE = 16000;
 const NO_SPACE = /[\u3040-\u30ff\u4e00-\u9fff]$/;
 /** Two pieces of text as one. */
@@ -33,7 +33,8 @@ function createWriter({ vad, write, emit, cuts = CUTS.quick, endAfter = 0 }) {
   return {
     hear(samples) {
       if (over) return false; at += samples.length; pieces.hear(samples);
-      if (endAfter && done && !busy && last >= 0 && ((at - last) * 1000) / RATE >= endAfter) end('silence');
+      const pause = isStop(done) ? Math.min(endAfter, 400) : hangs(done) ? endAfter * 1.75 : endAfter; // "stop" counts at once; "write to Anna and" is not finished
+      if (endAfter && done && !busy && last >= 0 && ((at - last) * 1000) / RATE >= pause) end('silence');
       return true;
     },
     /** Nothing more comes: what was begun is still written down, then the end is told. */

@@ -96,6 +96,13 @@ test('files that were there before, that the system does not tell about, or that
   }
 });
 
+test('the little Cancel in a search field is no dialog: a word that was looked up in Dictionary ends the job with the answer', async () => {
+  let seen = ''; const h = screen([], { app: 'Dictionary', text: () => seen }); await h.begin('look up lighthouse and tell me what it says');
+  h.state.controls = [control('Search', 'text field', 280, 140, 200, 24), control('Cancel', 'button', 455, 142, 18, 18)];
+  h.s.call('do', { steps: [{ action: 'key', combo: 'enter' }], expect: 'a tower', say: 'It is a tower with a light.' }); await tick(); seen = 'lighthouse: a tower'; await settle(120);
+  const held = h.s.results.map((x) => x.reason || '').join(' '); h.loop.stop(); await h.run; h.end(); assert.doesNotMatch(held, /Cancel button/);
+});
+
 test('an expected text does not end the job while a dialog with Cancel is open', async () => {
   let seen = '';
   const h = screen([], { app: 'Paint', text: () => seen });

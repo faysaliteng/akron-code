@@ -13,7 +13,7 @@ const os = require('os');
 const path = require('path');
 const B = require('./budgets');
 const { createStreamMock } = require('./stream-mock');
-const { sealedEnv } = require('../../test/helpers/sealed-env');
+const { sealedForApp } = require('../../test/helpers/sealed-env');
 
 // name, what it is, goal for the middle value, goal for the slowest one (ms)
 const GOALS = [
@@ -53,7 +53,7 @@ async function startOnce(file, template, { limitMs = 600000, pictures = '' } = {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-scenes-')));
   const mock = createStreamMock({ prompt: 'hash map' }); await new Promise((r) => mock.listen(0, '127.0.0.1', r));
   fs.cpSync(template, root, { recursive: true });
-  const env = sealedEnv(process.env, { root, realHome: os.homedir() });
+  const env = sealedForApp(process.env, { root, realHome: os.homedir() });
   Object.assign(env, { AKRON_NO_DIALOG: '1', AKRON_PERF_SEALED: '1', AKRON_PERF_PROBE: '1', AKRON_PERF_SCENES: '1', AKRON_PERF_PICTURES: pictures, AKRON_PERF_USERDATA: path.join(root, 'userdata'), AKRON_PERF_MOCK_URL: `http://127.0.0.1:${mock.address().port}/v1`, AKRON_PERF_TIMEOUT_MS: String(limitMs), AKRON_DRIVE_UNPACKAGED: '1', CFFIXED_USER_HOME: env.HOME });
   delete env.NODE_OPTIONS;
   const child = spawn(programOf(file), [], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
@@ -78,7 +78,7 @@ async function main(argv = process.argv.slice(2), env = process.env) {
   if (!file || file.startsWith('--') || !(runs > 0)) throw new Error('usage: scenes.js <program or .app> [--runs 5] [--out file]');
   if (!env.GITHUB_ACTIONS) throw new Error('The window has to be on the screen for this, so it runs on GitHub\'s machines only (.github/workflows/rust-builds.yml).');
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-big-'))); const template = path.join(base, 'template'); const projectDir = path.join(base, 'big-project');
-  const big = require('./big-user'); const e = sealedEnv(env, { root: template, realHome: os.homedir() });
+  const big = require('./big-user'); const e = sealedForApp(env, { root: template, realHome: os.homedir() });
   console.log(`${big.project(projectDir)} files made`);
   big.fill({ home: e.HOME, dataDir: e.AUTOBOT_HOME, userData: path.join(template, 'userdata'), projectDir });
   const got = [];

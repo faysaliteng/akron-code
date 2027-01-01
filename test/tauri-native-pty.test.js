@@ -168,7 +168,9 @@ test('the shell finds the same surroundings as with the Python helper', { skip: 
   // (Apple's Python adds __CF_USER_TEXT_ENCODING to the surroundings by itself; iutf8 is set on purpose, see pty.rs.)
   const ask = `echo "$-" | tr -d '\\n'; [[ -o login ]] && echo login; echo $FROM_PROFILE $0 $PWD; stty -a | tr -d - | sed 's/iutf8//'; stty size; env | sort | grep -Ev '^(_|__CF_USER_TEXT_ENCODING)='; ulimit -n; umask; ps -o sess=,stat= -p $$ | awk '{ s = substr($2, 1, 1); print $1, (s ~ /[RSIDU]/ ? "alive" : s) }'; jobs; : >/dev/tty && echo own; ls /dev/fd | wc -l; exit 5`;
   const o = { cwd: home, cols: 91, rows: 31, shellBin: '/bin/zsh', shellArgs: ['-l', '-i', '-c', ask], env: { PATH: '/usr/bin:/bin', HOME: home, TERM: 'xterm-256color', LANG: 'en_US.UTF-8', SHELL: '/bin/zsh' } };
-  const run = (start) => new Promise((resolve) => { let text = ''; start({ ...o, onData: (_i, d) => { text += d; }, onExit: (_i, code) => resolve({ code, text }) }); });
+  // (What test/helpers/no-ai.js gives every program that Node starts is not the app's: the Python helper is one, the Rust part is not.)
+  const own = (text) => text.replace(/^AKRON_NO_AI=.*\r\n/m, '').replaceAll(`:${process.env.AKRON_NO_AI}`, '');
+  const run = (start) => new Promise((resolve) => { let text = ''; start({ ...o, onData: (_i, d) => { text += d; }, onExit: (_i, code) => resolve({ code, text: own(text) }) }); });
   const { startRustSession, startPipeOrPythonSession } = ide._internal;
   const a = await run((x) => assert.strictEqual(startRustSession('same-a', x).backend, 'rust-pty'));
   let backend; const b = await run((x) => { backend = startPipeOrPythonSession('same-b', {}, x).backend; });

@@ -101,3 +101,10 @@ test('hud + ipc + chat: the guide layer draws circles, arrows and a step card; s
   assert.ok(/BARGE_IN_OPTS/.test(hook) && /onInterrupt/.test(hook) && /transcribeSamples/.test(hook));
   assert.ok(!/MediaRecorder|fs\.|writeFile/.test(hook), 'nothing is recorded to disk');
 });
+
+test('sync: every source file of the macOS helper that is built comes from SwoopDive, not only the first one', () => {
+  const root = path.join(__dirname, '..'); const build = fs.readFileSync(path.join(root, 'scripts', 'build-computer-helper.sh'), 'utf8'); const named = [...new Set([...build.matchAll(/native\/computer-helper\/(\w+\.swift)/g)].map((m) => m[1]))].sort();
+  assert.deepEqual(fs.readdirSync(path.join(root, 'native', 'computer-helper')).filter((f) => f.endsWith('.swift')).sort(), named, 'built and there are the same files'); assert.ok(named.length > 4);
+  const sync = fs.readFileSync(path.join(root, 'scripts', 'sync-swoopdive.sh'), 'utf8'); assert.match(sync, /cp "\$FROM"\/native\/computer-helper-mac\/\*\.swift "\$TO\/\.\.\/native\/computer-helper\/"/);
+  assert.match(fs.readFileSync(path.join(root, 'native', 'computer-helper', 'Line.swift'), 'utf8'), /mics/, 'the helper knows the question for the microphones that the engine asks');
+});

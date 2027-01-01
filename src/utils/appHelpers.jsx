@@ -649,6 +649,7 @@ export const PRESETS = [
 
   // --- Paid (any key) ---
   { name: 'OpenRouter (Paid & Frontier)', baseURL: 'https://openrouter.ai/api/v1', model: 'anthropic/claude-sonnet-4.6', apiKey: '', supportsTools: true },
+  { name: 'Perplexity (many makers, one key)', baseURL: 'https://api.perplexity.ai/orchestrator/v1', model: 'perplexity/glm-5.3', apiKey: '', supportsTools: true, contextWindow: 1000000 },
   { name: 'GhostMetal API', baseURL: 'https://api.ghostmetal.ai/v1', model: 'ghostmetal-pro', apiKey: '', supportsTools: true },
   { name: 'OpenAI', baseURL: 'https://api.openai.com/v1', model: 'gpt-4o-mini', apiKey: '', supportsTools: true },
 

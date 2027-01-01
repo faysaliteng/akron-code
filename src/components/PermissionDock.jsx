@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useWorkbenchHiddenRef } from './KeepAlive.jsx';
+import { usePointerMoved } from '../hooks/usePointerMoved.js';
 
 const EDIT_LIKE_TOOLS = new Set([
   'Write',
@@ -177,6 +178,7 @@ export default function PermissionDock({
 }) {
   const req = queue && queue.length ? queue[0] : null;
   const [selected, setSelected] = useState(1); // 1 | 2 | 3 | 4
+  const pointerMoved = usePointerMoved(req ? req.id : ''); // a question that comes up under the mouse keeps its first answer
   const [feedback, setFeedback] = useState('');
   const dockRef = useRef(null);
   const feedbackInputRef = useRef(null);
@@ -347,7 +349,7 @@ export default function PermissionDock({
           type="button"
           className={`perm-dock-opt ${selected === 1 ? 'selected' : ''}`}
           disabled={submitting}
-          onMouseEnter={() => setSelected(1)}
+          onMouseMove={(e) => pointerMoved(e) && setSelected(1)}
           onFocus={() => setSelected(1)}
           onClick={() => choose(1, true, 'once')}
         >
@@ -359,7 +361,7 @@ export default function PermissionDock({
           type="button"
           className={`perm-dock-opt ${selected === 2 ? 'selected' : ''}`}
           disabled={submitting}
-          onMouseEnter={() => setSelected(2)}
+          onMouseMove={(e) => pointerMoved(e) && setSelected(2)}
           onFocus={() => setSelected(2)}
           onClick={() => choose(2, true, 'conversation')}
         >
@@ -376,7 +378,7 @@ export default function PermissionDock({
           type="button"
           className={`perm-dock-opt ${selected === 3 ? 'selected' : ''}`}
           disabled={submitting}
-          onMouseEnter={() => setSelected(3)}
+          onMouseMove={(e) => pointerMoved(e) && setSelected(3)}
           onFocus={() => setSelected(3)}
           onClick={() => choose(3, true, 'always')}
         >
@@ -391,7 +393,7 @@ export default function PermissionDock({
 
         <div
           className={`perm-dock-opt perm-dock-opt-deny ${selected === 4 ? 'selected' : ''}`}
-          onMouseEnter={() => setSelected(4)}
+          onMouseMove={(e) => pointerMoved(e) && setSelected(4)}
           onClick={() => {
             setSelected(4);
             feedbackInputRef.current && feedbackInputRef.current.focus();

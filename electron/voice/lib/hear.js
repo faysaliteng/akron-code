@@ -8,17 +8,17 @@
 const { createOneEar } = require('./one-ear');
 const RATE = 16000; const WINDOW = 512; const secs = (n) => n / RATE;
 
-/** @param {object} o { vad: { accept(samples) → speaks?, reset() }, write: async (samples) → text, emit, soon: a job listens along and acts on it: every so many ms, and as soon as the speaker pauses, what was said so far is told ahead of the piece; notes: { hear(samples, at) }, what hears sounds that are no words; breath: seconds of silence that end a piece, least, most: seconds of a piece; short: somebody who talks fast takes short ones, so after `long` seconds that much silence is enough } */
+/** @param {object} o { vad: { accept(samples) → speaks?, reset() }, write: async (samples) → text, emit, soon: a job listens along and acts on it: every so many ms (less often where writing it down takes long), and as soon as the speaker pauses, what was said so far is told ahead of the piece; notes: { hear(samples, at) }, what hears sounds that are no words; breath: seconds of silence that end a piece, least, most: seconds of a piece; short: somebody who talks fast takes short ones, so after `long` seconds that much silence is enough } */
 function createPieces({ vad, write, emit, breath = 0.45, short = 0.16, long = 5, least = 1.2, most = 12, lead = 0.25, soon = 0, notes = null }) {
   let at = 0; let held = []; let from = 0; let spoke = 0; let quiet = 0; let open = false; let before = []; let busy = Promise.resolve(); let left = 0; let lows = [];
   const loud = (w) => { let s = 0; for (const x of w) s += x * x; return Math.sqrt(s / w.length); };
   /** Where in what is held the sound itself began: the recogniser gets a little of the silence before it. */
   const onset = (l) => { const most = Math.max(...l); let i = l.length - 1; while (i > 0 && l[i - 1] > most * 0.12) i--; return i; };
   /** What was said so far of a piece that still goes on: one look at a time, the newest state counts. `talked`: how far somebody had spoken by then; when nobody says more, the piece need not be written down a second time. */
-  let look = null; let looked = 0; let talked = 0; const joined = (l) => { const x = new Float32Array(l.length * WINDOW); l.forEach((w, i) => x.set(w, i * WINDOW)); return x; };
+  let look = null; let looked = 0; let talked = 0; let took = 0; const joined = (l) => { const x = new Float32Array(l.length * WINDOW); l.forEach((w, i) => x.set(w, i * WINDOW)); return x; };
   function peek(pause) {
-    if (look || left || talked <= looked || (!pause && (talked - looked) * 1000 < soon * RATE)) return; const mine = look = { from, talked, text: '' }; const b = from + held.length * WINDOW; const samples = joined(held); looked = talked;
-    busy = busy.then(() => write(samples)).then((t) => { mine.text = String(t || '').replace(/\s+/g, ' ').trim(); if (mine.from === from && open && /[\p{L}\p{N}]/u.test(mine.text)) emit({ kind: 'partial', text: mine.text, pause: !!pause, from: Math.round(secs(mine.from) * 100) / 100, to: Math.round(secs(b) * 100) / 100 }); }).catch(() => {}).then(() => { if (look === mine) look = null; mine.over = true; done = mine; });
+    if (look || left || talked <= looked || (!pause && (talked - looked) * 1000 < Math.max(soon, took * 2) * RATE)) return; const mine = look = { from, talked, text: '' }; const b = from + held.length * WINDOW; const samples = joined(held); looked = talked;
+    let t0 = 0; busy = busy.then(() => { t0 = Date.now(); return write(samples); }).then((t) => { took = Math.min(500, Date.now() - t0); mine.text = String(t || '').replace(/\s+/g, ' ').trim(); if (mine.from === from && open && /[\p{L}\p{N}]/u.test(mine.text)) emit({ kind: 'partial', text: mine.text, pause: !!pause, from: Math.round(secs(mine.from) * 100) / 100, to: Math.round(secs(b) * 100) / 100 }); }).catch(() => {}).then(() => { if (look === mine) look = null; mine.over = true; done = mine; });
   }
   let done = null;
   function flush(upTo = held.length) {
@@ -55,7 +55,7 @@ function createPieces({ vad, write, emit, breath = 0.45, short = 0.16, long = 5,
  * The speech process can hang without a word, then nobody would be heard any more and nothing would say so: it is asked every few seconds how far it has listened, and one that is stuck is ended and started again.
  */
 function createHear({ spawn, models, settings, sound, one = createOneEar(), platform = process.platform, readyMs = 60000, again = 4, soon = 300, now = Date.now, watchMs = 2000, stuckMs = 5000 }) {
-  const all = new Map(); let at = null; const ours = new Map(); let still = 0; // who listens; who of them has the ear; whose words of SwoopDive are in the room, and until when; and a moment after them
+  const all = new Map(); let at = null; let tape = null; const ours = new Map(); let still = 0; // who listens; who of them has the ear; whose words of SwoopDive are in the room, and until when; and a moment after them
   /** The best model that is there: the one the user listens with, else the most exact one. */
   const model = () => { const s = settings(); return [s.voiceModel, 'precise', 'quick', 'world'].find((id) => models.has(id)) || ''; };
   const loud = () => { const t = now(); for (const [by, until] of ours) if (until <= t) ours.delete(by); return ours.size > 0 || still > t; };
@@ -101,14 +101,16 @@ function createHear({ spawn, models, settings, sound, one = createOneEar(), plat
     async stop() { const me = all.get(who); if (!me || me.over) return { ok: false }; me.over = true; one.drop(who); if (me.engine) { let late; await new Promise((r) => { me.ended = r; late = setTimeout(r, 15000); try { me.engine.postMessage({ op: 'finish' }); } catch (_) { r(); } }); clearTimeout(late); } end(me); return { ok: true }; },
     /** The end, now. */
     close() { const me = all.get(who); if (me) end(me); },
-    own: (on) => own(on, who),
+    own: (on) => own(on, who), tape: (f) => { tape = f; },
   });
   /** SwoopDive speaks: what it says is not to be written down. `by`: who says so; `on`: true, false or for how many ms at most. A moment later the last of it has left the loudspeaker. */
   function own(on, by = 'voice') { if (on) ours.set(by, typeof on === 'number' ? now() + on : Infinity); else if (ours.delete(by) && !ours.size) still = now() + 400; }
   return {
     line, own, on: () => !!at,
+    /** What the computer plays is given to `f` as well while a call is recorded: 16 kHz, without SwoopDive's own words. */
+    tape(f) { tape = f; },
     /** Samples from the window that holds the sound, 16 kHz. While SwoopDive speaks silence goes in, so that the times stay right. */
-    hear(samples) { const me = at; if (!me || me.over || !me.engine || !(samples instanceof Float32Array) || !samples.length || samples.length > RATE) return; if (!me.first) me.first = now(); me.sent += samples.length; me.engine.postMessage(loud() ? new Float32Array(samples.length) : samples); },
+    hear(samples) { const me = at; if (tape && samples instanceof Float32Array && samples.length && samples.length <= RATE && !loud()) tape(samples); if (!me || me.over || !me.engine || !(samples instanceof Float32Array) || !samples.length || samples.length > RATE) return; if (!me.first) me.first = now(); me.sent += samples.length; me.engine.postMessage(loud() ? new Float32Array(samples.length) : samples); },
     /** The window has lost the sound (another screen, a sleep): it is opened anew. */
     lost(why) { if (at) again1(at, String(why || 'the sound of the computer ended')); },
     close() { for (const me of [...all.values()]) end(me); },
