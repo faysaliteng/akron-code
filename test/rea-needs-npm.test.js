@@ -42,3 +42,14 @@ test('the stand-in for Node on PATH is not asked for its version: that would fet
   const { app, s, npm, asked } = place(t); s.candidates = () => [app]; const dir = path.join(parts.root(), 'bin', 'node'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, exe), ''); npm(dir); process.env.PATH = dir; parts.canFetch = () => false;
   assert.equal(await rea.nodeWithNpm(), null); assert.ok(!asked.some((c) => c.startsWith(dir)), asked.join(' '));
 });
+
+test('what REA says of itself reaches the person in sentences: a missing extra is no fault, a real one is named', () => {
+  // As rea-agents 6.10.1 wrote it in an empty home (1 Jan 2027). The app showed it as it came: "healthy: false environment_healthy: false scope: …".
+  const report = (more = []) => JSON.stringify({ healthy: false, environment_healthy: false, scope: { mode: 'audit-wide' }, scope_checks: [
+    { name: 'node', ok: true, classification: 'healthy', detail: '22.23.5' }, { name: 'host', ok: true, classification: 'healthy', detail: '27.2.1' },
+    { name: 'ghidra', ok: false, classification: 'missing_analysis_engine', detail: 'GHIDRA_INSTALL_DIR is not set', remediation: 'Set GHIDRA_INSTALL_DIR to an extracted Ghidra 12.x (>=12.2) release directory.' },
+    { name: 'skill:identity', ok: false, classification: 'config_drift', detail: 'Installed REA skill identity is missing.', remediation: 'Run rea setup to update the installed REA skill.' }, ...more] });
+  const r = rea.doctorWords(report()); assert.equal(r.ok, true); assert.match(r.output, /^REA works\.\nChecked and fine: Node 22\.23\.5, this computer \(27\.2\.1\)\./); assert.match(r.output, /works without them[\s\S]*- Ghidra: Set GHIDRA_INSTALL_DIR/); assert.doesNotMatch(r.output, /healthy|scope|skill/);
+  const bad = rea.doctorWords(report([{ name: 'registration:claude', ok: false, classification: 'config_drift', remediation: 'Run rea setup.' }])); assert.equal(bad.ok, false); assert.match(bad.output, /^REA runs, but something needs a look:\n- registration:claude: Run rea setup\./);
+  for (const other of ['', 'rea: command not found', '{}', '{"scope_checks":[]}', 'null']) assert.equal(rea.doctorWords(other), null, other);
+});

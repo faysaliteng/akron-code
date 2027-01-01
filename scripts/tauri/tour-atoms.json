@@ -182,7 +182,7 @@
  "Windows, menus, tray, shortcuts, notifications: an update that is not there": "FF No update to download — check for update",
  "Plan, licence, usage: a sign-in with a wrong code": "TFFFFooT That code is not right. Check the latest",
  "Google Drive: without a connection": "FFsTF Google Drive is not connected",
- "Reverse engineering (REA): where it stands": "FF",
+ "Reverse engineering (REA): where it stands": "FT",
  "Chat with every AI (API keys, sign-ins, own servers, free router): a run is held, told more, and goes on": "TTTT",
  "Chat with every AI (API keys, sign-ins, own servers, free router): the AI asks, and is answered": "Ts",
  "Chat with every AI (API keys, sign-ins, own servers, free router): a file goes back to what it was before the AI changed it": "s#Ts",

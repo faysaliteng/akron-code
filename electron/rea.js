@@ -631,12 +631,35 @@ function status(mcpClient, opts = {}) {
   };
 }
 
+const ENGINES = { hopper: 'Hopper', ghidra: 'Ghidra', 'ida-registration': 'IDA', jadx: 'JADX', 'kuna-installation': 'Kuna' };
+/**
+ * REA's report about itself in sentences, or null when it is none. REA calls itself "not healthy" as long as one of the
+ * big analysis programs is missing, and nobody has all of them; its own tools work without them.
+ */
+function doctorWords(text) {
+  let report = null;
+  try { report = JSON.parse(text); } catch (_) { return null; }
+  const checks = report && Array.isArray(report.scope_checks) ? report.scope_checks.filter((c) => c && c.name) : [];
+  if (!checks.length) return null;
+  const line = (c) => `- ${ENGINES[c.name] || c.name}: ${c.remediation || c.detail || c.classification || 'no details'}`;
+  // The skill comes with Akron, so REA need not have put it into the other programs.
+  const missed = checks.filter((c) => !c.ok && !(c.name === 'skill:identity' && skillIsBundled()));
+  const engines = missed.filter((c) => c.classification === 'missing_analysis_engine');
+  const wrong = missed.filter((c) => !engines.includes(c));
+  const good = checks.filter((c) => c.ok).map((c) => (c.name === 'node' ? `Node ${c.detail}` : c.name === 'host' ? `this computer (${c.detail})` : ENGINES[c.name] || c.name));
+  const out = [wrong.length ? 'REA runs, but something needs a look:' : 'REA works.', ...wrong.map(line)];
+  if (good.length) out.push(`Checked and fine: ${good.join(', ')}.`);
+  if (engines.length) out.push('', 'Not on this computer. REA works without them; add one only if you want its deeper analysis:', ...engines.map(line));
+  return { ok: !wrong.length, output: out.join('\n') };
+}
+
 async function doctor(mcpClient, opts = {}) {
-  const cli = await runCli(['doctor'], { ...opts, timeoutMs: 30000 });
+  const cli = await runCli(['doctor', '--json'], { ...opts, timeoutMs: 120000 }); // the first time npx fetches REA
+  const words = doctorWords(cli.stdout);
   return {
-    ok: cli.ok,
+    ok: words ? words.ok : cli.ok,
     exitCode: cli.exitCode,
-    output: [cli.stdout, cli.stderr].filter(Boolean).join('\n').trim(),
+    output: words ? words.output : [cli.stdout, cli.stderr].filter(Boolean).join('\n').trim(),
     status: status(mcpClient, opts),
   };
 }
@@ -709,6 +732,7 @@ module.exports = {
   runCli,
   status,
   doctor,
+  doctorWords,
   installOrUpdate,
   resetCaches,
   REA_VERSION,
