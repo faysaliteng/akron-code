@@ -88,7 +88,7 @@ async function tour(bin, { only = '', show = false, atoms = false, clis = null }
   const yes = async (fn, response = 1) => { await app.answer('dialog.message', { response, checkboxChecked: false }); try { return await fn(); } finally { await app.answer('dialog.message', { response: 0, checkboxChecked: false }); } };
   const box = "document.querySelector('textarea[aria-label=Message]')";
   const loaded = () => app.until(box, { ms: 30000 });
-  const send = async (text) => { await loaded(); await app.page(`(() => { const b = ${box}; b.focus(); return __t.type(b, ${J(text)}); })()`); await app.page(`__t.key(${box}, 'Enter'); true`); };
+  const send = async (text) => { await loaded(); for (let i = 0; ; i++) { try { await app.page(`(() => { const b = ${box}; b.focus(); return __t.type(b, ${J(text)}); })()`); break; } catch (e) { if (i > 9 || !/typing refused/.test(String(e && e.message))) throw e; await new Promise((go) => setTimeout(go, 300)); } } /* the box is there and still being filled by the app: nothing was written, so it is tried again for three seconds, as a person would click once more */ await app.page(`__t.key(${box}, 'Enter'); true`); };
   const reads = (text, ms = 40000) => app.until(`document.body.innerText.includes(${J(text)})`, { ms, what: `"${text}" on the page` });
   /** Sends a message and waits for a new answer that holds these words. */
   const answers = async (text, words, ms = 40000) => { const n = `document.body.innerText.split(${J(words)}).length`; await loaded(); const was = await app.page(n); await send(text); await app.until(`${n} > ${was}`, { ms, what: `a new "${words}" on the page` }); };
