@@ -26,3 +26,15 @@ test('a walk with a made-up home starts none of the AI programs of the person at
     assert.equal(fs.readFileSync(path.join(dir, 'own.txt'), 'utf8'), 'own\n', 'what a walk brings itself comes first');
   } finally { if (was !== undefined) process.env.GITHUB_ACTIONS = was; fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('every other script that starts the app with a made-up home puts the stand-ins first', { skip: process.platform === 'win32' && 'the stand-ins are started through a shell here' }, () => {
+  const { sealedForApp } = require('./helpers/sealed-env'); const { spawnSync } = require('node:child_process'); const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-stand-ins-'))); const was = process.env.GITHUB_ACTIONS; delete process.env.GITHUB_ACTIONS;
+  const real = path.join(root, 'local', 'bin'); fs.mkdirSync(real, { recursive: true }); fs.writeFileSync(path.join(real, 'cursor-agent'), `#!/bin/sh\necho real >> "${path.join(root, 'real.txt')}"\n`, { mode: 0o755 });
+  try {
+    const env = sealedForApp({ PATH: `${real}:/usr/bin:/bin` }, { root: path.join(root, 'sealed'), realHome: os.homedir() }); const r = spawnSync('/bin/sh', ['-c', 'cursor-agent status'], { env, encoding: 'utf8' });
+    assert.equal(r.status, 1); assert.match(r.stderr, /a stand-in for cursor-agent/); assert.equal(fs.existsSync(path.join(root, 'real.txt')), false); assert.equal(fs.readFileSync(path.join(root, 'sealed', 'stand-ins.log'), 'utf8'), 'cursor-agent status\n');
+    process.env.GITHUB_ACTIONS = 'true'; assert.ok(!sealedForApp({ PATH: '/usr/bin' }, { root: path.join(root, 'away'), realHome: os.homedir() }).PATH.includes('stand-ins'), 'on a machine that is nobody\'s the app looks as it always does');
+  } finally { if (was === undefined) delete process.env.GITHUB_ACTIONS; else process.env.GITHUB_ACTIONS = was; fs.rmSync(root, { recursive: true, force: true }); }
+  const scripts = path.join(__dirname, '..', 'scripts'); const bare = fs.readdirSync(scripts, { recursive: true }).filter((f) => /\.js$/.test(f) && /\bsealedEnv\(/.test(fs.readFileSync(path.join(scripts, f), 'utf8'))).map((f) => f.replace(/\\/g, '/')).sort();
+  assert.deepEqual(bare, ['run-tests.js', 'tauri/drive.js', 'tauri/first-steps.js'], 'run-tests.js starts no app, drive.js has its own PATH, first-steps.js takes only the folders from it');
+});
