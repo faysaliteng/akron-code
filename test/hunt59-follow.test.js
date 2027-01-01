@@ -39,7 +39,7 @@ test('1. agent terminal: the tab nonce travels runStart -> onStartTab -> createT
   assert.match(panel, /const siNonce = siNonceByIdRef\.current\.get\(id\) \|\| '';\s*try \{ if \(onStartTabRef\.current\) onStartTabRef\.current\(id, siNonce\); \}/, 'runStart passes the tab nonce');
   const at = read('src/components/chat/AgentTerminal.jsx');
   assert.match(at, /const onStartTab = useCallback\(\(id, siNonce = ''\) =>/);
-  assert.match(at, /createTermStatus\(\{ nonce: typeof siNonce === 'string' \? siNonce : '' \}\)/);
+  assert.match(at, /createTermStatus\(\{ nonce: typeof siNonce === 'string' \? siNonce : '', command: l\.command, resumed: l\.resumed \}\)/);
   // The main process answers idePtyCreate with the nonce the tab stores.
   assert.match(read('electron/ide/pty.js'), /siNonce: integration\.nonce \|\| ''/);
 });

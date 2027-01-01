@@ -22,7 +22,7 @@ const http = require('http');
 const os = require('os');
 const path = require('path');
 const B = require('./budgets');
-const { sealedEnv } = require('../../test/helpers/sealed-env');
+const { sealedForApp } = require('../../test/helpers/sealed-env');
 
 const WINDOW = 8; // seconds the first window may take before the rest begins; the app stays open twice as long
 
@@ -52,7 +52,7 @@ const mb = (n) => (Number.isFinite(n) ? Math.round(n) : null);
 /** One start: { ready, paint, memory, processes, load } or { error }. It always ends: the app quits, or it is ended. */
 async function startOnce(file, { rest, server = '', limitMs = 120000, start: START = WINDOW }) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-start-')));
-  const env = sealedEnv(process.env, { root, realHome: os.homedir() });
+  const env = sealedForApp(process.env, { root, realHome: os.homedir() });
   for (const k of ['AKRON_TEST', 'AKRON_PARTS_LIST', 'ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS']) delete env[k];
   Object.assign(env, { AKRON_NO_DIALOG: '1', AKRON_PERF_SEALED: '1', AKRON_PERF_PROBE: '1', AKRON_START_TRACE: '1', AKRON_PERF_USERDATA: path.join(root, 'profile'), AKRON_PERF_SETTLE_MS: String((rest + 2 * START) * 1000), AKRON_PERF_TIMEOUT_MS: String((rest + 2 * START) * 1000 + limitMs), ...(server ? { AKRON_PARTS_URL: server } : {}) });
   const load = os.loadavg()[0];

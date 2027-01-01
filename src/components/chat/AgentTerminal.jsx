@@ -6,7 +6,7 @@ import '../../styles/agent-terminal.css';
 import { tildePath } from '../../utils/homePath.js';
 import { sendDesktopNotification } from '../../utils/appHelpers.jsx';
 import {
-  canResume, startCommand, promptTitle, pasteSequence, readyToPaste, createTermStatus, statusNotice, STATUS_TEXT,
+  canResume, startCommand, promptTitle, pasteSequence, readyToPaste, tookGiven, heldMessageNote, behindNote, createTermStatus, statusNotice, STATUS_TEXT,
 } from '../../utils/agentTermSession.js';
 
 // Item 63 (owner, 2 Dec 20:07: "Orca have CLI also chat mode"): the Terminal surface.
@@ -20,6 +20,8 @@ export function agentCommand(agent, runtimes = []) {
   const row = (runtimes || []).find((r) => r && r.id === agent.runtime);
   if (!row || row.source === 'missing') return '';
   // The binary Akron manages (absolute), so PATH order never picks another copy.
+  // (Windows: what Akron installed is on its PATH by name; a Codex that came with an editor is not. Its terminal is PowerShell.)
+  if (row.source === 'editor' && /^[A-Za-z]:\\/.test(row.binPath || '')) return `& '${row.binPath.replace(/'/g, "''")}'`;
   const bin = row.binPath && /^\//.test(row.binPath) ? row.binPath : (row.bin || '');
   if (!bin) return '';
   return /^[\w@%+=:,./-]+$/.test(bin) ? bin : `'${bin.replace(/'/g, `'\\''`)}'`;
@@ -47,7 +49,7 @@ export function continueInChatError(r, label) {
   return (r && r.error) ? `Could not read the ${label} session: ${String(r.error).split('\n')[0]}` : `Could not read the ${label} session.`;
 }
 
-export function AgentTerminal({ cwd, agentId, convId = null, settings = null, takeDraft = null, onAgentChange, onSwitchToChat, onOpenAccounts, onSendToAgent, onContinueInChat, theme, Icon, inPane = false }) {
+export function AgentTerminal({ cwd, agentId, convId = null, settings = null, takeDraft = null, giveBack = null, getSaid = null, onAgentChange, onSwitchToChat, onOpenAccounts, onSendToAgent, onContinueInChat, theme, Icon, inPane = false }) {
   const [runtimes, setRuntimes] = useState(null);
   const [run, setRun] = useState(0); // bump to restart the terminal
   const [fresh, setFresh] = useState(false); // "New session": do not reopen the chat's session
@@ -65,20 +67,24 @@ export function AgentTerminal({ cwd, agentId, convId = null, settings = null, ta
   const [installError, setInstallError] = useState('');
   // Where each agent's binary is, read from disk (fast); the full runtime list also asks
   // the network for new versions and is only the fallback for an older main process.
+  const [looked, setLooked] = useState(false); // every agent has been looked for
   const loadRuntimes = async () => {
     const api = window.autobot || {};
     try {
       if (api.runtimeResolve) {
-        const rows = await Promise.all(CLI_AGENTS.map(async (a) => {
+        // Each one as it arrives: a program that does not answer keeps only its own terminal waiting.
+        await Promise.all(CLI_AGENTS.map(async (a) => {
           const r = await api.runtimeResolve(a.runtime).catch(() => null);
-          return r && r.ok ? { id: a.runtime, bin: a.cli, binPath: r.bin, source: r.source } : { id: a.runtime, source: 'missing' };
+          const row = r && r.ok ? { id: a.runtime, bin: a.cli, binPath: r.bin, source: r.source, screenArgs: r.screenArgs || [] } : { id: a.runtime, source: 'missing' };
+          setRuntimes((rows) => [...(rows || []).filter((x) => x && x.id !== a.runtime), row]);
         }));
-        setRuntimes(rows);
+        setLooked(true);
         return;
       }
       const r = api.runtimes ? await api.runtimes() : null;
       setRuntimes((r && r.runtimes) || []);
     } catch (_) { setRuntimes([]); }
+    setLooked(true);
   };
   useEffect(() => { loadRuntimes(); }, []);
   // An agent Akron installs on demand (OpenCode, Cursor, Copilot): one click, Akron's own updater.
@@ -93,7 +99,7 @@ export function AgentTerminal({ cwd, agentId, convId = null, settings = null, ta
   };
   const agent = CLI_AGENTS.find((a) => a.id === agentId) || CLI_AGENTS[0];
   const cmd = useMemo(() => agentCommand(agent, runtimes || []), [agent, runtimes]);
-  const ready = runtimes !== null;
+  const ready = looked || (runtimes || []).some((r) => r && r.id === agent.runtime);
 
   // "Continue in terminal": the session this chat used with this agent (Claude Code, Codex, OpenCode).
   const [resume, setResume] = useState(null); // null while asking
@@ -102,13 +108,22 @@ export function AgentTerminal({ cwd, agentId, convId = null, settings = null, ta
     setResume(null);
     const api = window.autobot || {};
     if (!convId || !canResume(agent.id) || !api.cliResumeId) { setResume({ ok: false }); return undefined; }
-    api.cliResumeId(convId, agent.id).then((r) => { if (!off) setResume(r && r.ok ? r : { ok: false }); }).catch(() => { if (!off) setResume({ ok: false }); });
+    const said = ((getSaid && getSaid(convId)) || []).map((m) => ({ role: m.role, content: m.content })); // what its session missed goes along with the first message
+    api.cliResumeId(convId, agent.id, said).then((r) => { if (!off) setResume(r || { ok: false }); }).catch(() => { if (!off) setResume({ ok: false }); });
     return () => { off = true; };
   }, [convId, agent.id]);
 
   // What this run starts with: the resume words, and a task typed in the chat's box (taken once).
   const [launch, setLaunch] = useState(null);
   const tookDraftRef = useRef(false);
+  // What was written for the agent and has not reached it yet, by chat: Restart, New session and another agent take it along.
+  const notInRef = useRef(new Map());
+  const chatKey = convId || '';
+  const giveBackRef = useRef(giveBack);
+  giveBackRef.current = giveBack;
+  const chatKeyRef = useRef(chatKey);
+  chatKeyRef.current = chatKey;
+  useEffect(() => () => { if (giveBackRef.current) for (const [chat, text] of notInRef.current) giveBackRef.current(chat, text); }, []); // closed, or another chat was opened: back into its own chat's box
   useEffect(() => {
     if (!ready || !cmd || resume === null) return;
     const resumeId = !fresh && resume.ok ? resume.sessionId : '';
@@ -116,18 +131,20 @@ export function AgentTerminal({ cwd, agentId, convId = null, settings = null, ta
     const key = `${agent.id}:${run}:${dir}:${resumeId}`;
     if (launch && launch.key === key) return;
     // Only when the terminal opens (not on Restart or a chat switch), so a half-typed chat message is not taken later.
-    const prompt = !tookDraftRef.current && takeDraft ? String(takeDraft() || '') : '';
+    const prompt = (!tookDraftRef.current && takeDraft ? String(takeDraft() || '') : '') || notInRef.current.get(chatKey) || '';
     tookDraftRef.current = true;
+    if (prompt) notInRef.current.set(chatKey, prompt);
     const plat = (typeof navigator !== 'undefined' && navigator.platform) || '';
-    const sc = startCommand({ bin: cmd, agentId: agent.id, resumeId, prompt, platform: plat });
-    setLaunch({ key, dir, resumed: Boolean(resumeId), command: sc.command, paste: sc.paste, title: promptTitle(prompt) || agent.cli });
+    const missed = fresh ? {} : resume; // New session: on purpose without the chat
+    const sc = startCommand({ bin: cmd, agentId: agent.id, resumeId, prompt, before: missed.before, platform: plat, screenArgs: ((runtimes || []).find((r) => r && r.id === agent.runtime) || {}).screenArgs });
+    setLaunch({ key, dir, chat: chatKey, resumed: Boolean(resumeId), command: sc.command, paste: sc.paste, given: sc.paste ? '' : prompt, before: (sc.paste && missed.before) || '', note: missed.before && sc.paste ? '' : behindNote(missed.behind, agent.label), title: promptTitle(prompt) || agent.cli });
   }, [ready, cmd, resume, fresh, run, cwd, agent.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Akron's status for the agent's own screen, and a notification when it needs you or is done.
   const [status, setStatus] = useState('starting');
   const [backNote, setBackNote] = useState(''); // why Continue in chat brought nothing
   const [bringing, setBringing] = useState(false);
-  const live = useRef({ pty: null, tracker: null, startedAt: 0, lastOut: 0, sawOut: false, paste: '' });
+  const live = useRef({ pty: null, tracker: null, startedAt: 0, lastOut: 0, sawOut: false, paste: '', before: '' });
   const labelRef = useRef(agent.label);
   labelRef.current = agent.label;
   const settingsRef = useRef(settings);
@@ -146,11 +163,13 @@ export function AgentTerminal({ cwd, agentId, convId = null, settings = null, ta
   // siNonce: the tab's shell-integration nonce; without it the tracker ignores the command marks
   // and the terminal could never read "Exited" / "Failed".
   const onStartTab = useCallback((id, siNonce = '') => {
-    live.current = { pty: id, tracker: createTermStatus({ nonce: typeof siNonce === 'string' ? siNonce : '' }), startedAt: Date.now(), lastOut: 0, sawOut: false, paste: (launchRef.current && launchRef.current.paste) || '', broughtTo: 0 };
-    setBackNote('');
+    const l = launchRef.current || {};
+    live.current = { pty: id, tracker: createTermStatus({ nonce: typeof siNonce === 'string' ? siNonce : '', command: l.command, resumed: l.resumed }), startedAt: Date.now(), waitFrom: Date.now(), lastOut: 0, sawOut: false, paste: l.paste || '', given: l.given || '', chat: l.chat || '', before: l.before || '', broughtTo: 0 };
+    setBackNote(l.note || '');
     statusRef.current = 'starting';
     setStatus('starting');
   }, []);
+  const onTyped = useCallback((id, data) => { const L = live.current; if (L.tracker && id === L.pty) L.tracker.typed(data); }, []);
   useEffect(() => {
     const api = window.autobot || {};
     const offData = api.onIdePtyData ? api.onIdePtyData((evt) => {
@@ -168,8 +187,17 @@ export function AgentTerminal({ cwd, agentId, convId = null, settings = null, ta
       if (!L.tracker) return;
       const now = Date.now();
       // A first prompt the CLI takes only in its input box: pasted once its screen is drawn and quiet.
-      if (L.paste && now - L.startedAt > 1500 && readyToPaste({ startedAt: L.startedAt, lastOutputAt: L.lastOut, sawOutput: L.sawOut, now })) {
-        const text = L.paste; const id = L.pty; L.paste = '';
+      // Not into a question of its own (that would answer it) and not into the shell after it ended (that would run it).
+      const hold = L.tracker.hold;
+      if (hold === 'asks' || hold === 'starting') L.waitFrom = now; // the 20 s count from the program's own screen
+      const held = L.paste || (L.given && hold === 'ended') ? heldMessageNote(hold === 'early' && now - L.startedAt < 3000 ? '' : hold, L.paste || L.given, labelRef.current) : '';
+      if (held) { if (L.held !== held) { L.held = held; setBackNote(held); } if (hold === 'ended') { L.paste = ''; L.given = ''; } }
+      // Given with the start line: nothing to paste, but to know when it is in.
+      if (L.given && tookGiven({ hold, state: L.tracker.state, waitedMs: now - L.waitFrom, loading: L.tracker.loading })) { L.given = ''; notInRef.current.delete(L.chat); }
+      if (L.paste && now - L.startedAt > 1500 && readyToPaste({ startedAt: L.waitFrom, lastOutputAt: L.lastOut, sawOutput: L.sawOut, now, quietMs: L.tracker.loading ? 5000 : 900, hold })) {
+        const text = L.before + L.paste; const id = L.pty; L.paste = ''; notInRef.current.delete(L.chat);
+        if (L.before) setResume((r) => (r && r.ok ? { ...r, behind: 0, before: '' } : r)); // this session knows them now, also after Restart; a new one would not
+        if (L.held) { L.held = ''; setBackNote(''); }
         try { api.idePtyWrite({ id, data: pasteSequence(text) }); setTimeout(() => { try { api.idePtyWrite({ id, data: '\r' }); } catch (_) {} }, 80); } catch (_) {}
       }
       moveTo(L.tracker.tick(now));
@@ -227,7 +255,7 @@ export function AgentTerminal({ cwd, agentId, convId = null, settings = null, ta
                   <button key={a.id} type="button" role="menuitemradio" aria-checked={a.id === agent.id} className={a.id === agent.id ? 'on' : ''}
                     onClick={() => { setPickOpen(false); if (a.id !== agent.id) { if (onAgentChange) onAgentChange(a.id); setFresh(false); setRun((n) => n + 1); } }}>
                     <span>{a.label}</span>
-                    <em>{runtimes === null ? '' : here ? (row.source === 'system' ? 'on this computer' : 'installed') : 'not installed'}</em>
+                    <em>{!row && !looked ? '' : here ? (row.source === 'system' ? 'on this computer' : 'installed') : 'not installed'}</em>
                   </button>
                 );
               })}
@@ -262,6 +290,7 @@ export function AgentTerminal({ cwd, agentId, convId = null, settings = null, ta
             initialCommand={launch.command}
             firstTabTitle={launch.title}
             onStartTab={onStartTab}
+            onTyped={onTyped}
             onSendToAgent={onSendToAgent ? (txt, opts) => {
               const prompt = opts && opts.raw ? String(txt || '') : terminalSnippetPrompt(txt, agent.label, cwd);
               if (prompt) onSendToAgent(prompt);

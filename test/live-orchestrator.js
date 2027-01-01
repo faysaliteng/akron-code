@@ -1,4 +1,6 @@
 'use strict';
+// Only by hand and with a key: without one it ends here, before anything is read or sent (a list of test files once started it).
+if (!process.env.NVIDIA_API_KEY) { console.log('not started: this live test needs NVIDIA_API_KEY'); process.exit(0); }
 // LIVE cowork-orchestrator test (manual; needs network + a local Ollama).
 //   NVIDIA_API_KEY=<your key> node test/live-orchestrator.js
 // Registers two workers on two DIFFERENT backends — NVIDIA NIM (cloud) and a
