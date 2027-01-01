@@ -253,7 +253,7 @@ test('8: a send retried with the same request id runs once; the retry gets the f
   assert.equal(sendRid('c1', 'hi'), x);
   assert.notEqual(sendRid('c1', 'other'), x);
   // hunt 47: the composer passes its own box, so typing in it again starts a new send (see hunt47-regress)
-  assert.match(REMOTE, /await request\('send', \{ convId: state\.convId, text, rid: sendRid\(state\.convId, text, \$\('input'\)\) \}\);\n\s*state\.sendTry = null;/);
+  assert.match(REMOTE, /await request\('send', \{ convId, text, rid: sendRid\(convId, text, \$\('input'\)\) \}\);\n\s*state\.sendTry = null;/);
 });
 
 test('9: loosening review, Swarm limits or the approvals alert from the phone asks the owner', async () => {

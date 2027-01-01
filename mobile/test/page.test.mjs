@@ -129,3 +129,38 @@ test('the message box is as high as its text and its border, so no scroll bar st
   i.scrollHeight = 45; i.clientHeight = 43; i.offsetHeight = 45; p.fire(i, 'input'); assert.equal(i.style.height, '47px');
   i.scrollHeight = 900; p.fire(i, 'input'); assert.equal(i.style.height, '140px', 'up to its limit');
 });
+
+// ---------- a choice, and a message right after it ----------
+const MODELS = { models: [{ id: 'old', label: 'old' }, { id: 'new', label: 'new' }], mode: 'single', model: 'old', permissions: 'ask', effort: 'auto' };
+async function chosen(answer) {
+  const order = []; let free; const held = new Promise((r) => { free = r; });
+  const chats = [{ id: 'c1', title: 'First', updatedAt: 2, running: false, messages: 1 }, { id: 'c2', title: 'Second', updatedAt: 1, running: false, messages: 1 }];
+  const p = await openPage({ chats, computer: async (m) => {
+    if (m.op === 'state') return { ...MODELS, convId: 'c1' };
+    if (m.op === 'set') { order.push(`set ${m.value}`); await held; order.push('set done'); return answer; }
+    if (m.op === 'send') { order.push(`send ${m.text}`); return { ok: true, convId: 'c1' }; }
+    return undefined;
+  } });
+  await connected(p); await p.openChat(); p.$('setBtn').onclick();
+  const b = await until(() => [...p.doc.querySelectorAll('#sheetBody .model-list button')].find((x) => /new/.test(x.textContent)), 'the model'); b.onclick();
+  await until(() => order.length, 'the choice on its way');
+  p.$('input').value = 'Go'; const sent = p.$('composer').onsubmit({ preventDefault() {} }); await wait(80);
+  return { p, order, free, sent };
+}
+test('a message sent right after a choice waits for it: the model the person chose answers, not the old one', async () => {
+  const { p, order, free, sent } = await chosen({ ok: true });
+  assert.deepEqual(order, ['set new'], 'not before the computer has taken the choice over');
+  free(); await sent; assert.deepEqual(order, ['set new', 'set done', 'send Go']); assert.equal(p.$('input').value, '');
+});
+test('a choice the computer refuses: it says why, and the message stays in the box instead of going to the old model', async () => {
+  const { p, order, free, sent } = await chosen({ fail: 'The computer has no model “new” any more.' });
+  free(); await sent; await wait(50); assert.deepEqual(order, ['set new', 'set done']);
+  assert.match(p.$('toast').textContent, /has no model/); assert.equal(p.$('input').value, 'Go'); assert.equal(p.$('sendBtn').disabled, false);
+  await p.$('composer').onsubmit({ preventDefault() {} }); assert.equal(order.pop(), 'send Go', 'the next press sends it');
+});
+test('another chat opened while the message waits: it still goes to the chat it was written in', async () => {
+  const { p, free, sent } = await chosen({ ok: true }); p.$('back').onclick();
+  const second = await until(() => [...p.doc.querySelectorAll('#chatList button')].find((x) => /Second/.test(x.textContent)), 'the second chat'); second.click();
+  await until(() => p.heard.some((m) => m.op === 'open' && m.convId === 'c2'), 'the second chat opened'); await wait(50); free(); await sent;
+  assert.deepEqual(p.heard.filter((m) => m.op === 'send').map((m) => m.convId), ['c1']); assert.doesNotMatch(p.$('msgs').textContent, /Go/, 'and is not drawn in the other one');
+});

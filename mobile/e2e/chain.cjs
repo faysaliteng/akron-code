@@ -103,14 +103,14 @@ async function chain({ phone, pc, relay, steps, offline }) {
   });
   await step('a model that runs on the computer itself is in the list, and the phone can choose it', async () => {
     const own = await pc.ownModel(); await phone.tap('#setBtn'); await phone.until("(() => { const b = [...document.querySelectorAll('#sheetBody .model-list button')].find((x) => /made-up-own/.test(x.innerText)); if (b) b.id = 'own-model'; return Boolean(b); })()", 'the model in the list', 30000); await steps.shot('own-model'); await phone.tap('#own-model');
-    await phone.until("[...document.querySelectorAll('#sheetBody .model-list button.on')].some((x) => /made-up-own/.test(x.innerText))", 'the choice to be taken over', 20000); await phone.tap('#sheetClose'); const before = await count(sun); await order('Your own model: tomatoes'); await until(async () => (await count(sun)) === before + 1, 'its answer', 40000); await idle(); assert.ok(own.asked > 0, 'the chosen model was asked');
+    await phone.until("[...document.querySelectorAll('#sheetBody .model-list button.on')].some((x) => /made-up-own/.test(x.innerText))", 'the choice to be taken over', 20000); await phone.tap('#sheetClose'); const before = await count(sun); await order('Your own model: tomatoes'); await until(async () => (await count(sun)) === before + 1, 'its answer', 40000); await idle(); assert.ok(own.asked > 0, 'the chosen model was asked'); await phone.until("/made-up-own/.test([...document.querySelectorAll('#msgs .msg')].pop().innerText)", 'the chosen model named under its answer', 15000);
   });
   await step('the computer\'s Settings open on the phone', async () => {
     await phone.tap('#back'); await phone.tap('#settingsBtn'); await phone.until("document.querySelectorAll('#settingsBody button').length > 3", 'the sections', 30000); await steps.shot('settings'); const t = await phone.text('#settingsBody'); assert.doesNotMatch(t, /\b(?:buy|purchase|pricing|upgrade|subscribe|licen[cs]e key)\b/i, 'words the stores do not allow'); await phone.tap('#back'); return t.replace(/\s+/g, ' ').slice(0, 300);
   });
 
   await step('a turn that fails on the computer ends on the phone, too', async () => {
-    await phone.tap('#chatList button'); await sleep(500); pc.ai.refuse = 99; await order('It fails: tomatoes'); await sleep(1000); await idle(120000); pc.ai.refuse = 0; await steps.shot('failed-turn'); return (await msgs()).split('It fails: tomatoes').pop().replace(/\s+/g, ' ').slice(0, 200);
+    await phone.tap('#chatList button'); await sleep(500); pc.ai.refuse = 99; await order('It fails: tomatoes'); await sleep(1000); await idle(120000); pc.ai.refuse = 0; await until(async () => /This reply failed/.test((await msgs()).split('It fails: tomatoes').pop()), 'the reason in the chat', 15000); await steps.shot('failed-turn'); return (await msgs()).split('It fails: tomatoes').pop().replace(/\s+/g, ' ').slice(0, 200);
   });
 
   await step('Akron is closed on the computer: the phone says so; opened again, the phone is back without pairing', async () => {

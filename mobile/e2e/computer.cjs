@@ -34,7 +34,7 @@ async function startComputer({ bin, relay }) {
       own.server = http.createServer((req, res) => {
         if (/\/api\/tags$/.test(req.url)) { res.setHeader('content-type', 'application/json'); res.end(J({ models: [{ name: 'made-up-own', size: 1 }] })); return; }
         if (/chat\/completions$/.test(req.url)) own.asked += 1;
-        const to = http.request(`${ai.url.replace(/\/v1$/, '')}${req.url}`, { method: req.method, headers: { ...req.headers, host: '127.0.0.1' } }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); }); to.on('error', () => res.destroy()); res.on('close', () => to.destroy()); req.pipe(to);
+        const to = http.request(`${ai.url.replace(/\/v1$/, '')}${req.url}`, { method: req.method, headers: { ...req.headers, host: '127.0.0.1' } }, (r) => { const h = { ...r.headers }; delete h['content-length']; res.writeHead(r.statusCode, h); r.setEncoding('utf8'); r.on('data', (d) => res.write(d.replaceAll('made-up-1', 'made-up-own'))); r.on('end', () => res.end()); }); to.on('error', () => res.destroy()); res.on('close', () => to.destroy()); req.pipe(to);
       });
       await new Promise((r, no) => { own.server.on('error', no); own.server.listen(11434, '127.0.0.1', r); }); pc.own = own; return own;
     },

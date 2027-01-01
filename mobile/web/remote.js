@@ -951,7 +951,7 @@ function segment(sec, choices, current, onPick) {
 async function setOne(field, value, patch) {
   const before = state.settings;
   if (patch && before) { state.settings = { ...before, ...patch }; showSetting(state.settings); redrawSettings(); }
-  try { await request('set', { convId: state.convId, field, value }); }
+  try { await choosing(request('set', { convId: state.convId, field, value })); }
   catch (e) {
     toast(e.message);
     if (patch && before) { state.settings = before; showSetting(before); redrawSettings(); }
@@ -959,6 +959,11 @@ async function setOne(field, value, patch) {
   }
   confirmSettings();
   return true;
+}
+// A message sent right after a choice waits for it (the composer's onsubmit): the model shown is the one that answers.
+function choosing(asked) {
+  const all = Promise.all([state.choosing, asked]); const over = () => { if (state.choosing === all) state.choosing = null; };
+  state.choosing = all; all.then(over, over); return asked;
 }
 // The composer applies a mode or model a moment after it answers, and some changes bring
 // others with them (Orchestrator turns Swarm off, as at the computer): ask twice.
@@ -1215,9 +1220,10 @@ $('composer').onsubmit = async (ev) => {
   if (!text || !convId) return;
   if (text.length > MESSAGE_MAX) { toast(TOO_LONG); return; } // hunt 53 (2): refused here, with the counter saying by how much
   $('sendBtn').disabled = true;
+  if (state.choosing) try { await state.choosing; } catch (_) { $('sendBtn').disabled = showCount().over; return; } // refused: it said why, the message stays in the box
   state.ownSend = { text, at: Date.now() }; // the computer's word that the turn started does not draw it twice
   try {
-    await request('send', { convId: state.convId, text, rid: sendRid(state.convId, text, $('input')) });
+    await request('send', { convId, text, rid: sendRid(convId, text, $('input')) });
     state.sendTry = null;
     if ($('input').value.trim() === text) { $('input').value = ''; autoGrow(); }
     if (state.convId === convId) { // another chat may have been opened while this was on its way
