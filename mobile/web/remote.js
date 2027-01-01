@@ -1267,11 +1267,11 @@ let forgetArmed = false;
 $('forget').onclick = () => {
   if (!forgetArmed) { forgetArmed = true; $('forgetText').textContent = 'Tap again to forget this computer'; setTimeout(() => { forgetArmed = false; $('forgetText').textContent = 'Forget this computer…'; }, 4000); return; }
   // This phone stops getting pushes for the computer it forgets.
-  const unpush = NATIVE && NATIVE.pushToken && state.ws && state.ws.readyState === 1
-    ? NATIVE.pushToken().then((p) => { if (p && p.token && state.ws) state.ws.send(JSON.stringify({ t: 'push-unregister', token: p.token })); }).catch(() => {})
-    : Promise.resolve();
   // An iPhone that Apple gives no push address waits 20 s for one: nothing was ever put on the list then.
-  Promise.race([unpush, new Promise((r) => setTimeout(r, 1500))]).then(() => forgetAll()).then(() => location.reload());
+  const unpush = NATIVE && NATIVE.pushToken && state.ws && state.ws.readyState === 1
+    ? Promise.race([NATIVE.pushToken(), new Promise((r) => setTimeout(r, 1500))]).then((p) => { if (p && p.token && state.ws) state.ws.send(JSON.stringify({ t: 'push-unregister', token: p.token })); }).catch(() => {})
+    : Promise.resolve();
+  unpush.then(() => forgetAll()).then(() => location.reload());
 };
 /** Hunt 53 (5): forgetting the computer removes all that belongs to it: the pairing, the replay guard's memory and the synced
  *  chats' key and cache (the app's sync screen, native.js), which "Forget" left in storage before. */
