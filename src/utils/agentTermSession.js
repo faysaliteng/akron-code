@@ -69,13 +69,14 @@ export function shellQuote(s) {
  * first prompt when it goes as an argument. Returns { command, paste } (paste: text to send once
  * the screen is ready, '' when none).
  */
-export function startCommand({ bin = '', agentId = '', resumeId = '', prompt = '', platform = '' } = {}) {
+export function startCommand({ bin = '', agentId = '', resumeId = '', prompt = '', before = '', platform = '', screenArgs = [] } = {}) {
   if (!bin) return { command: '', paste: '' };
   const parts = [bin];
   const resume = resumeArgs(agentId, resumeId);
-  parts.push(...resume.map(shellQuote));
+  parts.push(...resume.map(shellQuote), ...(Array.isArray(screenArgs) ? screenArgs : []).filter((a) => /^--[a-z][a-z-]*$/.test(a))); // screenArgs: what this copy of the program needs for its own screen (codex-newest.js)
   // Resuming: the prompt is pasted into the reopened session (every CLI takes that the same way).
-  const d = resume.length ? { mode: String(prompt || '').trim() ? 'paste' : 'none', args: [] } : promptDelivery(agentId, prompt, { platform });
+  // So is one with what was said before in front of it (`before`): that is long and has lines.
+  const d = resume.length || before ? { mode: String(prompt || '').trim() ? 'paste' : 'none', args: [] } : promptDelivery(agentId, prompt, { platform });
   parts.push(...d.args.map(shellQuote));
   return { command: parts.join(' '), paste: d.mode === 'paste' ? String(prompt || '').trim() : '' };
 }
@@ -104,14 +105,34 @@ export function pasteSequence(text) {
   return `\x1b[200~${clean}\x1b[201~`;
 }
 
-/** Paste once the CLI has drawn its screen and gone quiet, or after 20 s whatever happens. */
-export function readyToPaste({ startedAt = 0, lastOutputAt = 0, sawOutput = false, now = Date.now(), quietMs = 900, maxWaitMs = 20000 } = {}) {
+/**
+ * Paste once the CLI has drawn its screen and gone quiet, or after 20 s. `hold` is the tracker's: at a program's first
+ * start in a folder it asks whether the folder is trusted, and a pasted message with its Return would say yes; once the
+ * program has ended, they would go to the shell and be run as a command.
+ */
+export function readyToPaste({ startedAt = 0, lastOutputAt = 0, sawOutput = false, now = Date.now(), quietMs = 900, maxWaitMs = 20000, hold = '' } = {}) {
+  if (hold && hold !== 'early') return false;
+  if (hold) return now - startedAt >= maxWaitMs; // the shell has not said that the program began
   if (now - startedAt >= maxWaitMs) return true;
   return Boolean(sawOutput) && now - lastOutputAt >= quietMs;
 }
 
+/** What the person reads while their message is held back, with the message in it, so that it is never lost. '' = nothing to say. */
+/** A chat whose session missed some of its messages, and no message that could take them along. */
+export function behindNote(behind, label = 'The agent') {
+  const n = Number(behind) || 0; if (!n) return '';
+  return `${label} does not know the last ${n === 1 ? 'message' : `${n} messages`} of this chat: Akron answered outside its session. To take them along, write your next message in the chat's box before you open the terminal.`;
+}
+
+export function heldMessageNote(hold, text, label = 'The agent') {
+  if (!text || (hold !== 'asks' && hold !== 'ended')) return ''; // it only has not drawn its screen yet: nothing to say
+  const said = String(text).length > 300 ? `${String(text).slice(0, 300)}…` : String(text);
+  if (hold === 'asks') return `${label} asks you something first. Your message goes in once you have answered in the terminal: “${said}”`;
+  return `${label} ended before it could take your message. Press Restart and it goes along: “${said}”`;
+}
+
 // eslint-disable-next-line no-control-regex
-const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[PX^_][^\x1b]*\x1b\\|\x1b[@-Z\\-_]/g;
+const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[PX^_][^\x1b]*\x1b\\|\x1b[ -/]+[0-~]|\x1b[0-?@-Z\\-_`-~]/g;
 export function stripAnsi(s) { return String(s || '').replace(ANSI, ''); }
 
 // What the CLIs draw while they work (Claude Code, Codex, Gemini/Antigravity, Grok, Kimi,
@@ -119,6 +140,27 @@ export function stripAnsi(s) { return String(s || '').replace(ANSI, ''); }
 const WORKING_RE = /esc to (?:interrupt|cancel|stop)|\(esc to cancel|ctrl\+c to (?:interrupt|cancel|stop)|\bWorking \(|\bThinking(?:…|\.\.\.)/i;
 // … and when they wait for the user's yes.
 const NEEDS_RE = /Do you want to (?:proceed|make this edit|create|run|allow|apply|overwrite)|\bAllow (?:once|always|this|command|execution|edit)|Yes, and don'?t ask again|\bApprove\b[^\n]{0,60}\?|\(y\/n\)|\[y\/N\]|\[Y\/n\]|Waiting for (?:your )?(?:approval|confirmation)|Permission required|needs your (?:approval|permission)/i;
+// What a program asks before it begins. The words can come with cursor moves in place of the spaces. Recorded from the real
+// programs on 1 Jan 2027. ASKS_RE: whether the folder is trusted, and the lists of a very first start.
+const ASKS_RE = /trust\s*(?:the\s*(?:files|contents|authors)|this\s*(?:folder|directory|workspace|project|repo|code|worktree|path|location))|Is\s*this\s*a\s*project\s*you\s*created\s*or\s*one\s*you\s*trust|Workspace\s*Trust\s*Required|choose\s*the\s*text\s*style|select\s*login\s*method/i;
+// LIST_RE: every other opening list (Codex: "9 hooks are new or changed … enter confirm"), known by the line under it that says
+// what Enter does.
+const LIST_RE = /enter\s*(?:to\s*)?(?:confirm|continue|select|choose|accept|proceed|review|toggle|view|details)|trust\s*all\b|any\s*key\s*to\s*(?:continue|proceed)|[([]\s*y\s*\/\s*n\s*[)\]]/i;
+// The program's own input box: words above it belong to the conversation that a continued chat draws again, and ask nothing.
+const BOX_RE = /\?\s*for\s*shortcuts|[❯›][ \t\u00a0]*\r*\n/;
+// … or it says so itself (Codex: ESC ]7501;state=blocked:app=codex:kind=permission:id=startup/hooks), and says when it is over.
+// eslint-disable-next-line no-control-regex
+const SAYS_STATE = /\x1b\]7501;[^\x07\x1b]*\bstate=([a-z-]+)[^\x07\x1b]*(?:\x07|\x1b\\)/g;
+const AFTER_TRUST = 200; // so many letters without that question: the program has gone on to its own screen
+const ANSWERED_MS = 1500; // or the person has answered, the screen has changed, and it has been quiet for so long without a question
+// A key that answers: Return, Escape alone, or one letter or digit. Not an arrow, and not what a terminal answers by itself.
+// eslint-disable-next-line no-control-regex
+const ANSWER_RE = /[\r\n]|^\x1b$|^[!-il-~]$/;
+// Looking through the list: arrows, Tab, Space, j and k, the mouse. What is drawn in reply is still the question.
+// eslint-disable-next-line no-control-regex
+const LOOKS_RE = /^(?:\x1b(?:\[|O)[A-DFHZ]|\x1b\[[56]~|[ \tjk]|\x1b\[<[\d;]+[Mm]|\x1b\[M[\s\S]{3})+$/;
+const last = (re, s) => { let end = -1; for (const m of s.matchAll(new RegExp(re.source, 'gi'))) end = m.index + m[0].length; return end < 0 ? null : { end }; };
+const letters = (s) => s.replace(/[^\p{L}\p{N}]+/gu, '').length; // without lines, boxes and pictures
 // A whole OSC 133 / 633 sequence (ended by BEL or ST). Its payload is checked by
 // parseShellIntegrationOsc against the terminal's shell-integration nonce.
 // eslint-disable-next-line no-control-regex
@@ -132,9 +174,10 @@ export const STATUS_TEXT = { starting: 'Starting', ready: 'Ready', working: 'Wor
  * Follows one agent terminal. feed(chunk, now) with the raw output, tick(now) on a timer,
  * exit(code) when the shell ends. "done": it worked and its status line has been quiet for
  * quietMs. "exited" / "failed": the agent's command ended (the shell's command marks carry the
- * exit code), so the terminal is back at a shell prompt.
+ * exit code), so the terminal is back at a shell prompt. `command`: the start line, which a terminal can draw once more;
+ * `resumed`: the program draws an earlier conversation first.
  */
-export function createTermStatus({ quietMs = 2500, nonce = '' } = {}) {
+export function createTermStatus({ quietMs = 2500, nonce = '', command = '', resumed = false } = {}) {
   let state = 'starting';
   let lastWork = 0;
   let running = false;
@@ -144,8 +187,39 @@ export function createTermStatus({ quietMs = 2500, nonce = '' } = {}) {
   // with no nonce (no shell integration) the marks are not trusted at all.
   let siNonce = typeof nonce === 'string' ? nonce : '';
   let carry = ''; // a mark cut in two by the pty's chunking
+  const typedLine = String(command || '').replace(/\s+/g, '');
+  let ran = false; // the program was started …
+  let shown = false; // … and has drawn its first word
+  let trust = -1; // letters drawn since the question about the folder was last on the screen; -1: it is not asked
+  let signal = false; // the program itself said that it is waiting: only its own word ends that
+  let touched = false; // the person pressed something since the question
+  let seam = ''; // the end of the text before, for a question that came in two pieces
+  let begun = false; // it has worked on something: a list that opens now was opened by the person
+  let answered = 0; // when the person last pressed a key that answers the question
+  let drew = 0; // when the screen last changed after that
+  let loads = 0; // when a first screen last said that it is still loading: a question can come a second later
+  const ask = (n = 0) => { trust = n; seam = ''; answered = 0; touched = false; state = 'needs-you'; };
+  const goesOn = (now) => { trust = -1; answered = 0; signal = false; state = 'starting'; lastOut = now; };
   const api = {
     get state() { return state; },
+    /**
+     * Why a message must not be typed in now: 'asks' (a question of the program), 'ended' (only the shell is there), 'starting'
+     * (the program runs and has drawn nothing yet: what is typed now would answer its first question), 'early' (the shell has not
+     * said that the program began; some shells never do, so this one has an end), or ''.
+     */
+    get hold() {
+      if (state === 'exited' || state === 'failed') return 'ended';
+      if (trust >= 0) return 'asks';
+      return siNonce && !(ran && shown) ? (ran ? 'starting' : 'early') : '';
+    },
+    /** Its first screen says that it is still loading. */
+    get loading() { return loads > 0; },
+    /** What the person types into the terminal: it can answer the question. */
+    typed(data, now = Date.now()) {
+      if (trust < 0) return;
+      const d = String(data || '');
+      if (ANSWER_RE.test(d)) { answered = now; drew = 0; touched = true; } else if (LOOKS_RE.test(d)) { trust = 0; touched = true; }
+    },
     /** The nonce the pty answered with, when it arrives after the tracker was made. */
     setNonce(n) { siNonce = typeof n === 'string' ? n : ''; },
     feed(raw, now = Date.now()) {
@@ -156,21 +230,38 @@ export function createTermStatus({ quietMs = 2500, nonce = '' } = {}) {
       SHELL_MARK.lastIndex = 0;
       let m;
       let ended = null;
+      let fresh = null; // where the output of a command that began in this piece starts
       while ((m = SHELL_MARK.exec(s))) {
         const evt = parseShellIntegrationOsc(m[1], m[2], siNonce);
         if (!evt) continue;
-        if (evt.type === 'executed') { running = true; ended = null; state = 'starting'; lastOut = 0; }
+        if (evt.type === 'executed') { running = true; ran = true; shown = false; signal = false; fresh = SHELL_MARK.lastIndex; ended = null; state = 'starting'; lastOut = 0; trust = -1; seam = ''; begun = false; loads = 0; }
         else if (evt.type === 'finished' && running) { running = false; ended = Number(evt.exitCode || 0); }
       }
       if (ended != null) { state = ended ? 'failed' : 'exited'; return state; }
-      const text = stripAnsi(chunk);
+      if (chunk && answered) drew = now;
+      const says = [...s.matchAll(SAYS_STATE)].map((x) => x[1]).pop();
+      if (says === 'blocked') { if (!begun) { signal = true; ask(); } } else if (says && signal) goesOn(now);
+      const text = stripAnsi(fresh === null ? chunk : s.slice(fresh));
       if (!text.trim()) return state;
+      if (ran && !shown) { const own = text.replace(/\s+/g, ''); shown = /\p{L}{3}/u.test(typedLine ? own.replace(typedLine, '') : own); }
+      if (!begun && /\bloading\b/i.test(text)) loads = now; else if (loads && now - loads > 150) loads = 0;
       if (state === 'starting' || state === 'ready') lastOut = now;
+      const joined = seam + text; seam = joined.slice(-100);
+      if (!begun) {
+        const asks = last(ASKS_RE, joined); const list = last(LIST_RE, joined); const q = asks && (!list || asks.end > list.end) ? asks : list;
+        if (q) {
+          const rest = joined.slice(q.end);
+          if (!BOX_RE.test(rest) && !(resumed && !asks && letters(rest) >= AFTER_TRUST)) { ask(); return state; }
+          if (trust >= 0 && !signal && !touched) goesOn(now);
+        }
+      }
+      if (trust >= 0 && !signal) { trust += letters(text); if (trust >= AFTER_TRUST || (!touched && BOX_RE.test(text))) goesOn(now); }
       if (NEEDS_RE.test(text)) state = 'needs-you';
-      else if (WORKING_RE.test(text)) { state = 'working'; lastWork = now; }
+      else if (WORKING_RE.test(text)) { state = 'working'; lastWork = now; if (trust < 0) begun = true; }
       return state;
     },
     tick(now = Date.now()) {
+      if (trust >= 0 && !signal && answered && drew && now - Math.max(answered, drew) >= ANSWERED_MS) goesOn(drew);
       if (state === 'working' && now - lastWork >= quietMs) state = 'done';
       // A screen that drew and went quiet without working is waiting for its first message
       // (OpenCode's prompt read "Starting" for good, 5 Dec).

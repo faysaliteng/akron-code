@@ -22,5 +22,22 @@ export function loadSlashActions(cwd, { api = globalThis.window && globalThis.wi
   return entry.promise;
 }
 
+/** What fits the letters behind the "/": the very command first, then those that begin so, contain it, or are described so. */
+export function filterSlash(list, query) {
+  const all = list || [];
+  const q = String(query || '').toLowerCase();
+  if (!q) return all.slice(0, 60);
+  const hits = [];
+  for (const item of all) {
+    const name = String(item.name || '').toLowerCase();
+    const aliases = (item.aliases || []).map((x) => String(x).toLowerCase());
+    const rank = name === q ? 0 : aliases.includes(q) ? 1 : name.startsWith(q) ? 2 : name.includes(q) || aliases.some((x) => x.includes(q)) ? 3
+      : String(item.description || '').toLowerCase().includes(q) ? 4 : 99;
+    if (rank < 99) hits.push({ item, rank });
+  }
+  hits.sort((a, b) => a.rank - b.rank);
+  return hits.slice(0, 40).map((h) => h.item);
+}
+
 /** Every name a list answers to, for isSlashCommandText. */
 export const slashNames = (list) => (list || []).flatMap((x) => [x && x.name, ...((x && x.aliases) || [])]);

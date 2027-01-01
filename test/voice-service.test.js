@@ -145,6 +145,13 @@ test('writing in a talk ends by itself when the speaker has finished, not when n
   assert.equal(got.pop().text, 'hello'); assert.equal(w.over(), true);
 });
 
+test('a message that is clearly not finished waits longer, "stop" counts at once', async () => {
+  const { createWriter } = require(`${V}writer`);
+  const ends = async (text) => { let done = false; const w = createWriter({ vad: ear(), write: async () => text, emit: (m) => { if (m.kind === 'final') done = true; }, endAfter: 2000 }); w.hear(loud(30)); await wait(2); let n = 0; while (!done && n < 400) { w.hear(still(1)); n++; if (n % 5 === 0) await wait(1); } return (n * 512) / 16; };
+  const whole = await ends('Write to Anna that I am late.'); const open = await ends('Write to Anna and'); const stop = await ends('Stop.');
+  assert.ok(whole >= 2000 && whole < 2400, `a whole message: ${whole} ms`); assert.ok(open >= 3400 && open < 4000, `one that goes on: ${open} ms`); assert.ok(stop < 1300, `stop: ${stop} ms`);
+});
+
 test('while an answer is read, its own words out of the loudspeaker are not taken for the user', async () => {
   const { createCutIn, isUser } = require(`${V}cut-in`); const own = 'The function is ready and sorts the names.';
   assert.equal(isUser('function is ready and sort', own), false); assert.equal(isUser('wait please make it shorter', own), true); assert.equal(isUser('Stop!', own), true); assert.equal(isUser('Stop', 'Press stop to end it.'), false); assert.equal(isUser('hm', own), false);

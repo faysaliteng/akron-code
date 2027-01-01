@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
-const { sealedEnv } = require('../../test/helpers/sealed-env');
+const { sealedForApp } = require('../../test/helpers/sealed-env');
 
 const LIMIT = 90000 * Math.max(1, Number(process.env.AKRON_SLOW) || 1);
 
@@ -24,7 +24,7 @@ function resourcesOf(bin) {
 
 function start(bin, { shot = '' } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-check-')));
-  const env = sealedEnv(process.env, { root, realHome: os.homedir() });
+  const env = sealedForApp(process.env, { root, realHome: os.homedir() });
   Object.assign(env, { AKRON_COLD_BOOT_CHECK: '1', AKRON_NO_DIALOG: '1', AKRON_DISABLE_DOCTOR: '1', AKRON_TAURI_TRACE: '1', CFFIXED_USER_HOME: env.HOME });
   return new Promise((resolve) => {
     const t0 = Date.now(); let out = ''; let hung = false;

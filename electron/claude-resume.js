@@ -20,6 +20,8 @@ const { planSessionTurn } = require('./cli-session-history');
 const WARM_MS = Number(process.env.AKRON_CLAUDE_RESUME_WARM_MS) || 5 * 60 * 1000;
 const MAX_ENTRIES = 200;
 const MAX_OWNED = 5000;
+// An ordinary coding turn has a session of its own beside the chat's full one; it is kept under `<chat>#solo` (cli-runner.js).
+const SOLO_SLOT = '#solo';
 
 function file() {
   return path.join(process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot'), 'claude-sessions.json');
@@ -91,6 +93,22 @@ function forget(convId) {
   return true;
 }
 
+/**
+ * Under which name this chat's last session is kept: of the chat's two (full, solo) the one that had the last turn,
+ * which knows all that was said in the chat. '' when neither is kept.
+ */
+function lastSlot(entries, convId) {
+  const id = String(convId || '');
+  const kept = [id, id + SOLO_SLOT].filter((k) => id && entries && entries[k] && entries[k].sessionId);
+  return kept.sort((a, b) => (entries[b].at || 0) - (entries[a].at || 0))[0] || '';
+}
+
+/** A deleted chat: both of its sessions. */
+function forgetChat(convId) {
+  const id = String(convId || '');
+  return [id, id + SOLO_SLOT].map((k) => forget(k)).some(Boolean);
+}
+
 /** Was this Claude session made by Akron? (the importer skips those) */
 function isOwned(sessionId) {
   return Boolean(sessionId && load().owned[String(sessionId)]);
@@ -120,4 +138,4 @@ function removeEphemeralSession(sessionId, { claudeHome = process.env.CLAUDE_CON
   return false;
 }
 
-module.exports = { record, planResume, forget, isOwned, compact, file, removeEphemeralSession, WARM_MS };
+module.exports = { record, planResume, forget, forgetChat, lastSlot, SOLO_SLOT, isOwned, compact, file, removeEphemeralSession, WARM_MS };

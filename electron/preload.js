@@ -167,7 +167,7 @@ contextBridge.exposeInMainWorld('autobot', {
   parts: (action) => ipcRenderer.invoke('autobot:parts', action || 'status'),
   runtimesCheck: () => ipcRenderer.invoke('autobot:runtimesCheck'),
   runtimeResolve: (id) => ipcRenderer.invoke('autobot:runtimeResolve', id),
-  cliResumeId: (convId, agentId) => ipcRenderer.invoke('autobot:cliResumeId', convId, agentId), // item 63
+  cliResumeId: (convId, agentId, said) => ipcRenderer.invoke('autobot:cliResumeId', convId, agentId, said), // item 63; said: the chat's messages, to know what its session missed
   cliTerminalTurns: (agentId, opts) => ipcRenderer.invoke('autobot:cliTerminalTurns', agentId, opts), // item 63: Continue in chat
   cliAdoptSession: (convId, agentId, sessionId, history) => ipcRenderer.invoke('autobot:cliAdoptSession', convId, agentId, sessionId, history), // item 63
   perfReport: (r) => ipcRenderer.send('perf:report', r), // item 70: long tasks in the window → debug log

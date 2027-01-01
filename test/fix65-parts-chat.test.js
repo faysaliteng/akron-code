@@ -198,7 +198,7 @@ test('shell 8, 9, 12: the cookie switch is kept, translated names are found, the
   const el = (id) => ({ scrollIntoView: () => seen.push(id), classList: { add() {}, remove() {} } });
   const { FindBar } = loadJsx('src/features/AppModals.jsx', {
     react: mini.React, '../components/Icon.jsx': {}, '../utils/imeGuard.js': { isComposingEvent: () => false },
-    '../hooks/useJumpToMessage.js': { shownMessage: el }, '../i18n-dom.js': { tf: (s) => s },
+    '../hooks/useJumpToMessage.js': { shownMessage: el }, '../i18n-dom.js': { tf: (s) => s }, '../hooks/usePointerMoved.js': { usePointerMoved: () => () => false },
   });
   const messages = [{ id: 'm1', role: 'user', content: 'fox' }, { id: 'm2', role: 'assistant', content: 'a fox' }];
   const draw = (q, list = messages) => mini.render(FindBar, { query: q, setQuery() {}, messages: list, onClose() {} });
