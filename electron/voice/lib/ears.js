@@ -90,7 +90,8 @@ function createEars({ vad, write, emit, who = null, spot = () => null, stopper =
   /** It was heard by its sound, it was short, and the speech model made something else of it: "So.", "100.", "Isto aqui." What begins with a clear "stop" is taken by its words: "stop music" is something else. */
   /** Where others talk on, and far softer than who gave the order, a word of theirs that only sounds like "stop" is none. One that is written down as "stop" counts, whoever says it. */
   const theirTalk = (t) => !!t.among && usual != null && level(t) < usual - AWAY;
-  const bare = (t) => { if (!t.halts || !t.text || t.first == null || t.last - t.first > ms(BARE) || calledSomebody(t.text) || called(t.text) != null || theirTalk(t)) return false; const n = t.text.trim().split(/\s+/).length; return n === 1 || (n === 2 && t.mode === 'wake' && !/^stop\b/i.test(t.text)); };
+  const unlike = (x) => { const w = flat(x).replace(/\s+/g, ''); return /^[a-z]+$/.test(w) && !/[stpdbz]/.test(w); }; // "Okay.", "No.", "Hey.": not one sound of "stop" is in it, so it was written down as what it is
+  const bare = (t) => { if (unlike(t.text) || !t.halts || !t.text || t.first == null || t.last - t.first > ms(BARE) || calledSomebody(t.text) || called(t.text) != null || theirTalk(t)) return false; const n = t.text.trim().split(/\s+/).length; return n === 1 || (n === 2 && t.mode === 'wake' && !/^stop\b/i.test(t.text)); };
   /** Was "stop" among the last words, by its sound? Then the hands rest at once, while it is still being written down. */
   let dear = 0; function halting(t, sure = false) { if (sounds(t, sure)) { t.halts = true; emit({ kind: 'halt', on: true }); } }
   function sounds(t, sure, over = false) {
@@ -110,7 +111,7 @@ function createEars({ vad, write, emit, who = null, spot = () => null, stopper =
     const from = room ? room.begin - ms(100) : Math.max(t.first - ms(BEFORE), at - ms(MOMENT)); const alone = t.cut; const l = lately(t, from, alone || !!room); const x = new Float32Array(l.length + ms(AFTER)); x.set(l); t.harks = true; if (job && !unsure && !t.halts) { t.halts = true; emit({ kind: 'halt', on: true }); } while (running) await running; if (turn !== t) return;
     running = (async () => { try { return String((await write(x)) || '').trim(); } catch (_) { return ''; } })();
     const text = await running; running = null; t.harks = false; if (turn !== t) { if (turn && turn.again) ask(turn); return; }
-    if (room) { const so = called(text); const what = so == null ? text : so; const s = stopper(); if (aloneStop(what) || nearStop(what) || (room.short && so == null && text.split(/\s+/).length === 1 && flat(text).length <= 6 && !calledSomebody(text) && (usual == null || asLoud(room)) && s && s.is(l, true))) { stopped(t); return; } if (so === '' && t.halts && t.on) { t.haltAt = at; t.read = room.end; return; } if (t.halts) goOn(t); settle(); return; } // "Alex, stop." is one as well; and after "Alex." comes what they want: the hands go on resting for a moment
+    if (room) { const so = called(text); const what = so == null ? text : so; const s = stopper(); if (aloneStop(what) || nearStop(what) || (room.short && so == null && text.split(/\s+/).length === 1 && flat(text).length <= 6 && !calledSomebody(text) && (usual == null || asLoud(room)) && s && s.is(l, true))) { stopped(t); return; } if (so === '' && t.halts && t.on) { t.haltAt = at; t.read = room.end; return; } if (text) t.other = room.end; if (t.halts) goOn(t); settle(); return; } // "Alex, stop." is one as well; and after "Alex." comes what they want: the hands go on resting for a moment
     if ((hasStop(text) && !ourStop(text, t.own || speaking || '')) || nearStop(text) || (alone && !unsure && text && text.split(/\s+/).length === 1 && !calledSomebody(text))) { stopped(t, hasStop(text) ? stopAside(text, t.own || speaking || '') : 'Stop.'); return; } if (t.halts) goOn(t); settle();
   }
   /**
@@ -190,7 +191,9 @@ function createEars({ vad, write, emit, who = null, spot = () => null, stopper =
   /** "Alex, stop.": behind the name one short word. "Start over" is longer. */
   function lastly(t) { if (t.plain !== t.last) { t.plain = t.last; const w = word(t); t.plainly = !!w && w.short && w.end - w.begin <= ms(JUST) && plain(t, w); } return t.plainly; }
   /** One short word that sounds like "stop", alone or behind the name, and then silence. The hands rest already. A quick computer has written it down in a moment, and its words decide. A slow one needs two seconds for that, and the job would hang for so long: there the sound decides at once. */
-  const hurried = (t, quiet) => job && t.halts && !t.on && !t.teach && t.first != null && speaking == null && t.own == null && quiet >= (cost > SLOW ? HURRY : WRITTEN) && !covers(t) && !theirTalk(t) && (t.last - t.first <= ms(t.sure ? CALLED : WORD) || (cost > SLOW && t.last - t.first <= ms(CALLED + 300) && lastly(t)));
+  /** It has been written down already, and was another word: "Okay." Then a sound that is only a little like "stop" ends no job. */
+  const other1 = (t) => (t.other != null && t.last <= t.other + ms(PAUSED)) || (!!t.text && !isStop(t.text) && (t.upto || 0) >= t.last - ms(PAUSED) && t.text.split(/\s+/).length <= 2);
+  const hurried = (t, quiet) => job && t.halts && !t.on && !t.teach && t.first != null && speaking == null && t.own == null && quiet >= (cost > SLOW ? HURRY : WRITTEN) && !covers(t) && !theirTalk(t) && (!other1(t) || plain(t)) && (t.last - t.first <= ms(t.sure ? CALLED : WORD) || (cost > SLOW && t.last - t.first <= ms(CALLED + 300) && lastly(t)));
   function settle() {
     const t = turn; if (!t) return;
     const quiet = t.last == null ? 0 : ((at - t.last) * 1000) / RATE;

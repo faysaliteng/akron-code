@@ -80,7 +80,7 @@ test('play: keys at their own times, from the first one on; only plain keys, and
 });
 
 // The Mac helper itself on made-up pictures (`--play`): nothing is clicked, no screen is looked at.
-const path = require('path'); const fs = require('fs'); const { spawnSync } = require('child_process'); const HELPER = path.join(__dirname, '..', 'build', 'computer-helper', 'akron-computer-helper'); const built = process.platform === 'darwin' && fs.existsSync(HELPER) && spawnSync(HELPER, ['--play'], { input: '{"play":"moves","frames":[]}\n', encoding: 'utf8' }).stdout.includes('calls');
+const path = require('path'); const fs = require('fs'); const { spawnSync } = require('child_process'); const HELPER = path.join(__dirname, '..', '..', 'build', 'computer-helper', 'akron-computer-helper'); const built = process.platform === 'darwin' && fs.existsSync(HELPER) && spawnSync(HELPER, ['--play'], { input: '{"play":"moves","frames":[]}\n', encoding: 'utf8' }).stdout.includes('calls');
 const moves = (o) => JSON.parse(spawnSync(HELPER, ['--play'], { input: `${JSON.stringify({ play: 'moves', ...o })}\n`, encoding: 'utf8', timeout: 60000, maxBuffer: 1 << 26 }).stdout.trim()); const far = (w, x, y) => Math.hypot(w[0] - x, w[1] - y);
 
 test('follow: in the helper, a thing keeps being the same one among others that look like it, also when they cross, one hides behind another, or it goes fast', { skip: !built }, () => {
@@ -163,7 +163,7 @@ test('beside the person: a thing is followed in the window that is worked in, wi
   const q = await call({ cmd: 'react_status' }); assert.deepStrictEqual([q.on, q.why, q.done], [false, 'done', 1]); const { sent } = await call({ play: 'sent' }); none(sent); assert.deepStrictEqual(sent.slice(-2).map((e) => [e.type, e.win]), [[1, 2], [2, 2]]); assert.ok(Math.abs(sent.at(-1).x - 136) < 8, String(sent.at(-1).x)); (h.close || h.stop || (() => {})).call(h);
 });
 
-test('beside the person: the helper takes a watched place and a thing to follow in this mode (1.23.0 refused both)', { skip: !built }, (t) => {
+test('beside the person: the helper takes a watched place and a thing to follow in this mode (1.23.0 refused both)', { skip: !built || !process.env.AKRON_HELPER_FOR_REAL }, (t) => {
   const own = { beside: process.pid, host: 0 }; const a = spawnSync(HELPER, [], { input: `${[{ id: 1, cmd: 'trusted' }, { id: 2, cmd: 'spots_set', rule: 'a', x: 5, y: 5, combo: 'a', ...own }, { id: 3, cmd: 'react_start', to: 'follow', x: 5, y: 5, ...own }].map((l) => JSON.stringify(l)).join('\n')}\n`, encoding: 'utf8', timeout: 20000 }).stdout.trim().split('\n').map((l) => JSON.parse(l)); if (!a[0].trusted) { t.skip('no permission here'); return; }
   assert.deepStrictEqual(a.slice(1).map((x) => x.code), ['no_frame', 'no_frame'], 'only the picture is missing');
 });

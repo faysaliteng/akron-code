@@ -188,6 +188,8 @@ public static class Helper {
   static string Str(Dictionary<string, object> r, string k) { object v = Get(r, k); return v == null ? "" : Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture); }
   static bool Yes(Dictionary<string, object> r, string k) { object v = Get(r, k); return v is bool && (bool)v; }
   static double Clamp(double v, double lo, double hi) { return Math.Max(lo, Math.Min(hi, v)); }
+  /// A text that is being written is told whole; of a very long one its beginning and its end, for what is added to it comes at the end.
+  static string Written(string s) { return s.Length <= 920 ? s : s.Substring(0, 300) + " [\u2026] " + s.Substring(s.Length - 600); }
   static string Clip(string s, int n) { return s.Length > n ? s.Substring(0, n) : s; }
   static long NowMs() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds; }
   static readonly Stopwatch clock = Stopwatch.StartNew();
@@ -871,7 +873,7 @@ public static class Helper {
       s = Cached(e, ValuePattern.ValueProperty) as string;
       if (string.IsNullOrEmpty(s)) { object t = Cached(e, TogglePattern.ToggleStateProperty); if (t != null && Is(Cached(e, AutomationElement.IsTogglePatternAvailableProperty))) s = t.ToString() == "On" ? "1" : t.ToString() == "Off" ? "0" : "mixed"; }
       if (string.IsNullOrEmpty(s)) { object t = Cached(e, RangeValuePattern.ValueProperty); if (t is double && RoleOf(e) != "ScrollBar" && ((double)t) != 0) s = ((double)t).ToString(System.Globalization.CultureInfo.InvariantCulture); }
-      if (!string.IsNullOrEmpty(s)) n["value"] = Clip(s, 120);
+      if (!string.IsNullOrEmpty(s)) n["value"] = RoleOf(e) == "Edit" || RoleOf(e) == "Document" ? Written(s) : Clip(s, 120);
       // How far a slider goes: without it nobody knows where on it a value lies.
       if (RoleOf(e) == "Slider" || RoleOf(e) == "Spinner") {
         object lo = Cached(e, RangeValuePattern.MinimumProperty), hi = Cached(e, RangeValuePattern.MaximumProperty);

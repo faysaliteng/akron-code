@@ -182,6 +182,16 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.npm.outcome == 'success' }}
         timeout-minutes: 10
         run: bash scripts/build-computer-helper.sh
+      - name: What the engine asks of that helper, in its pretend mode (swoopdive-moving, -plays and -ready.test.js)
+        id: helper_tests
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.npm.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        timeout-minutes: 10
+        env:
+          AKRON_HELPER_FOR_REAL: '1' # nobody sits here: the one test that starts it as the app does runs as well
+        # A test that does not find the helper skips itself: that is a fault here.
+        run: |
+          node --test --test-reporter=tap --test-timeout=240000 swoopdive/test/swoopdive-moving.test.js swoopdive/test/swoopdive-plays.test.js swoopdive/test/swoopdive-ready.test.js 2>&1 | tee test-output/helper-tests.tap
+          ! grep '# SKIP' test-output/helper-tests.tap | grep -v 'no permission here'
       - name: SwoopDive's helper for Linux (it sees the screen and moves the mouse)
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.npm.outcome == 'success' }}
         timeout-minutes: 10

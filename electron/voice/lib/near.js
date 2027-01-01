@@ -12,7 +12,7 @@ const { createSpectrum } = require('./sounds');
 const FRAME = 512; const PER = 16000 / FRAME; const frames = (ms) => Math.round((ms * PER) / 1000);
 const WORD = 10; const TAIL = 3; const HANG = 4; // a word is as loud as the third loudest of its ten frames: a click or a bang is none; its last sound is soft; and in a still room the detector itself says that it is over
 const STEP = 7; const LOUDER = 2; // dB: so much louder than a moment ago, and than the loudest until now, and it is somebody nearer
-const MUCH = 12; const AT_ONCE = frames(600); // but whoever spoke up out of a stiller room is the speaker already, and louder words are theirs too, unless it is this much; and whoever speaks as soon as the button is pressed has this long to get louder
+const MUCH = 12; const SETTLED = 8; const TALKED = frames(1500); const AT_ONCE = frames(600); // but whoever spoke up out of a stiller room is the speaker already, and louder words are theirs too, unless it is this much, or this much after they have talked for so long; and whoever speaks as soon as the button is pressed has this long to get louder
 const LEAST = 6; const MOST = 12; // dB below the speaker, where it is no longer them: half the way down to what was there before, within these two
 const OVER = 3; const OVER_YOUNG = 2; const GREY = 5; // dB: "no louder than before" is up to so much more, a voice has loud and soft words; up to the last one when the colour says "the room" too
 const YOUNG = frames(1900); // they have only just begun: the automatic gain may still be turning down
@@ -37,7 +37,7 @@ const apart = (a, b) => { let n = 0; for (let k = 0; k < BANDS; k++) n += (a[k] 
 
 function createNear() {
   const spectrum = createSpectrum(FRAME);
-  let loud; let voiced; let colour; let level; let near; // for each frame: its loudness, a voice or not, its colour, the speaker's loudness as known then, was it them
+  let loud; let voiced; let colour; let level; let near; let tops; // for each frame: its loudness, a voice or not, its colour, the speaker's loudness as known then, was it them, and the loudest until then
   let speaker; let peak; let before; let first; let jumped; let clear; let risen; let still = null; // the speaker's loudness, now and at its highest; the room's before them; the first voice of this turn; did they speak up out of a stiller room; and is it certain that they were not there before; and was that noticed by nobody yet
   let start; let last; let born; let talk; let rest; let since; let lean; // their first and last frame; where the turn began; frames of a voice before them; the three loudest frames since their last, and how many of those were a voice; what the colour says
   const third = (a, b) => { let x = -Infinity; let y = x; let z = x; for (let i = Math.max(0, a); i < b; i++) { const v = loud[i]; if (v > x) { z = y; y = x; x = v; } else if (v > y) { z = y; y = v; } else if (v > z) z = v; } return z; };
@@ -75,15 +75,15 @@ function createNear() {
     /** The next 32 ms. `on`: the detector hears a voice in them. */
     hear(samples, on) { let e = 0; for (let i = 0; i < samples.length; i++) e += samples[i] * samples[i]; me.level(10 * Math.log10(e / (samples.length || 1) + 1e-10), !!on, samples.length === FRAME ? colourOf(spectrum(samples)) : null); },
     level(db, on, tone = null) {
-      if (loud.length >= KEEP) { const n = KEEP / 2; start -= n; last -= n; born -= n; loud = loud.slice(n); voiced = voiced.slice(n); colour = colour.slice(n); level = level.slice(n); near = near.slice(n); }
+      if (loud.length >= KEEP) { const n = KEEP / 2; start -= n; last -= n; born -= n; loud = loud.slice(n); voiced = voiced.slice(n); colour = colour.slice(n); level = level.slice(n); near = near.slice(n); tops = tops.slice(n); }
       const i = loud.push(db) - 1; voiced.push(on); colour.push(tone); near.push(false); lean = null; if (i > last + TAIL) { rest.push(db); rest.sort((a, b) => b - a); rest.pop(); if (on) since++; }
       if (on && i > 1) {
         const w = third(i + 1 - WORD, i + 1); const was = level[i - WORD - 2]; const old = was === null || was === undefined ? first : was;
-        if (speaker === null || (w > old + STEP && w > peak + (jumped ? MUCH : LOUDER) && (before !== null || i - start >= AT_ONCE))) begins(w, i); else if (w > speaker) speaker = w;
+        if (speaker === null || (w > old + STEP && w > (jumped && i - WORD - 2 >= start ? tops[i - WORD - 2] : peak) + (jumped ? (i - start > TALKED ? SETTLED : MUCH) : LOUDER) && (before !== null || i - start >= AT_ONCE))) begins(w, i); else if (w > speaker) speaker = w;
         else if (w <= theirs()) { /* the others, still */ } else if (before !== null && i - last > SURE && leans() < -2 * THEM && !(w <= before + GREY && steady())) { speaker = w; them(i); } else if (before !== null && i - last > SOFTER && w > room() && w > speaker - FAR && !(w <= before + GREY && (leans() > 0 || steady()))) { speaker = w; them(i); }
         if (db >= Math.max(speaker - gap(), theirs())) { them(i); near[i] = true; speaker = Math.max(w, speaker - (i - start < FIRST ? SINKS_FIRST : SINKS)); } peak = Math.max(peak, speaker);
       }
-      level.push(speaker);
+      level.push(speaker); tops.push(peak);
     },
     /** Is only the room still heard, and not the speaker? */
     only() {
@@ -121,7 +121,7 @@ function createNear() {
     /** A turn begins: the speaker is learned anew, the room stays known. */
     begin() { known = null; speaker = before = first = null; peak = -Infinity; jumped = clear = risen = false; start = last = born = loud.length; talk = 0; level.fill(null); near.fill(false); them(last); },
     /** The microphone was closed: nothing is known. */
-    reset() { loud = []; voiced = []; colour = []; level = []; near = []; me.begin(); },
+    reset() { loud = []; voiced = []; colour = []; level = []; near = []; tops = []; me.begin(); },
     get state() { return { speaker, before, start, last, talk, near, n: loud.length }; },
   };
   me.reset(); return me;

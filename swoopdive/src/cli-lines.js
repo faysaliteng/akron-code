@@ -191,7 +191,8 @@ function wordsFor(name, text) {
 
 /** The program, started as a server in an empty folder. */
 function started({ kind, command, model, effort, spawnFn, env, cwd }) {
-  const args = kind === 'codex' ? ['app-server'] : ACP_ARGS[kind]({ model, effort });
+  const args = kind === 'codex' ? [...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), 'app-server'] : // an older Codex does not start at all where a newer one has written an effort into the settings that it does not know
+    ACP_ARGS[kind]({ model, effort });
   const cmd = /\.(?:cmd|bat)$/i.test(command); const q = (a) => `"${String(a).replace(/"/g, '\\"')}"`; const clean = {}; for (const [k, v] of Object.entries({ ...env, ...ENV_MORE[kind] })) if (!/^(?:ELECTRON_RUN_AS_NODE|NODE_OPTIONS)$/.test(k)) clean[k] = v;
   const p = Object.keys(clean).find((k) => k.toLowerCase() === 'path') || 'PATH'; clean[p] = [path.dirname(command), clean[p]].filter((x) => x && x !== '.').join(path.delimiter);
   return spawnFn(cmd ? q(command) : command, cmd ? args.map(q) : args, { cwd, env: clean, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...(cmd ? { shell: true } : {}) });

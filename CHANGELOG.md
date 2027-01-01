@@ -62,6 +62,9 @@ All notable changes to **Akron Code** are documented here.
 - **A long text goes in at once** on the Mac, instead of letter by letter, and your clipboard holds afterwards what it held before.
 - **Live eyes.** What moves is followed on your computer while the AI thinks, and the click lands on the thing that was meant. A mark that has leaped to another row is not run after.
 - **A text field called "Post text" is no "Send" button,** so nothing stops there any more when you said "don't send it".
+- **A draft stays a draft.** After "write a post, but let me see it first" you can have it changed as often as you like, and it is not posted. "Yes" or "post it" lets it go, also when SwoopDive had asked nothing.
+- **"It is posted" is not believed when nothing was pressed.** SwoopDive then does it, or tells you that it is not sent yet.
+- **"Ask first" also stops at a send button without a name,** such as a paper plane, when something is written beside it.
 - **Windows: "Open Notes" opens Notepad,** and a text in the Start menu is no longer taken for an app.
 - **Shorter waits before that, too.** It goes on as soon as a page is ready, instead of sitting out the time it meant to wait. In SwoopDive's own test a written plan with 15 things to check took 138 seconds instead of 289.
 - **Fewer lost clicks and letters:** in a list that has just opened, and in a field that the page draws anew while you change to it.

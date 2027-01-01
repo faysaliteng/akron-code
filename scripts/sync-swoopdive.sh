@@ -13,6 +13,11 @@ rm -f "$TO/test/swoopdive-name.test.js" "$TO/test/swoopdive-package.test.js" # i
 for t in "$TO"/test/swoopdive-*.test.js; do if grep -q "require('\.\./\(app\|bench\)/" "$t"; then rm -f "$t"; fi; done # these need its own app
 # and these need it through one of their helpers
 for h in "$TO"/test/helpers/*.js; do grep -qE "require\('\.\./\.\./(app|bench|tiny)/" "$h" || continue; n="$(basename "$h" .js)"; for t in "$TO"/test/swoopdive-*.test.js; do if grep -q "require('\./helpers/$n')" "$t"; then rm -f "$t"; fi; done; rm -f "$h"; done
+# The macOS helper is built one folder higher here (scripts/build-computer-helper.sh): without this the tests that ask it would not find it and skip themselves.
+for t in "$TO"/test/swoopdive-*.test.js; do perl -pi -e "s/__dirname, '\.\.', 'build', 'computer-helper'/__dirname, '..', '..', 'build', 'computer-helper'/g" "$t"; done
+# They talk to it in its pretend mode (--play). The only one that starts it for real does so where it is wanted, and not on the computer of whoever runs the tests.
+REAL="(1.23.0 refused both)', { skip: !built }"; grep -qF "$REAL" "$TO/test/swoopdive-ready.test.js" || { echo "swoopdive-ready.test.js has changed: the test that starts the helper for real is not found any more" >&2; exit 1; }
+REAL="$REAL" perl -pi -e 's/\Q$ENV{REAL}\E/(1.23.0 refused both)\x27, { skip: !built || !process.env.AKRON_HELPER_FOR_REAL }/' "$TO/test/swoopdive-ready.test.js"
 if [ "${WITH_VOICE:-}" = 1 ]; then # only when it is asked for: Akron has a wake name and a talk of its own, tested apart from the engine
 # Its voice: hearing, the wake name, the natural voices and the list of speech models with their checksums. What is Akron's own stands in electron/voice/ itself.
 VOICE="$TO/../electron/voice/lib"; mkdir -p "$VOICE"; for f in ears hear words letters names one-ear spotter models unpack mouth indian-voices near own-voice sounds accent; do cp "$FROM/app/lib/$f.js" "$VOICE/$f.js"; done

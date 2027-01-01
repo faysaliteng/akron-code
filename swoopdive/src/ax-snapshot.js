@@ -44,6 +44,8 @@ function clip(s, n) { s = String(s == null ? '' : s).normalize('NFC').replace(/\
 /** An identifier is a label only when a person wrote it: `_NS:122`-style auto ids are not words. */
 function usefulIdent(id) { const s = String(id || '').trim(); return s && !/^_NS:|^_?[A-Z]{2,}:\d|^\d+$/.test(s) ? s : ''; }
 /** A sentence that is longer than a name: told whole. The value of a heading is only its level. */
+/** A text that is being written, longer than a name: what is added to it comes at its end, so the end is told as well. */
+function writtenOf(n, kind, secure) { const t = String(n.value || '').normalize('NFC').replace(/\s+/g, ' ').trim(); return !secure && t.length > 80 && /^(?:field|text area|search field)$/.test(kind) && /\s/.test(t) ? { written: (t.length > 920 ? `${t.slice(0, 300)} […] ${t.slice(-600)}` : t).replace(HALF, '') } : {}; }
 function wholeOf(n, secure) { const t = String((n.role === 'AXHeading' ? n.title || n.desc : n.value || n.title) || '').normalize('NFC'); return TEXT_ROLES.has(n.role) && !secure && t.length > 60 ? { whole: t.slice(0, 600).replace(HALF, '') } : {}; }
 function labelOf(n) { return clip(n.title || n.desc || n.placeholder || usefulIdent(n.ident) || '', 60); }
 /** Is there anything in this password field? Only yes or no: never the text, never its length. */
@@ -179,7 +181,7 @@ function buildSnapshot(raw, o = {}) {
       role: n.role,
       subrole: n.subrole || '',
       kind: roleWord(n.role, n.subrole),
-      label: labelOf(n), ...wholeOf(n, secure || !!card), ...(o.full && !secure && String(n.title || n.desc || '').length > 60 ? { long: clip(n.title || n.desc, 600) } : {}),
+      label: labelOf(n), ...wholeOf(n, secure || !!card), ...writtenOf(n, roleWord(n.role, n.subrole), secure || !!card), ...(o.full && !secure && String(n.title || n.desc || '').length > 60 ? { long: clip(n.title || n.desc, 600) } : {}),
       // A password field's value never leaves this module: AppKit gives bullets (a length leak), a
       // "show password" toggle or a custom field gives the secret itself.
       value: secure || card ? '' : clip(n.value || '', 80), ...(Number.isFinite(n.min) && Number.isFinite(n.max) && n.max > n.min ? { min: n.min, max: n.max } : {}),

@@ -1336,7 +1336,7 @@ func readNode(_ el: AXUIElement) -> AXNode {
         frame = sane(CGRect(origin: p, size: s))
     }
     return AXNode(el: el, role: axString(vals[0]), subrole: axString(vals[1]), title: axString(vals[2]), desc: axString(vals[3]),
-                  value: String(axString(vals[4]).prefix(600)), ident: axString(vals[5]), help: axString(vals[6]),
+                  value: written(axString(vals[4]), axString(vals[0]), axString(vals[1]), 600), ident: axString(vals[5]), help: axString(vals[6]),
                   placeholder: axString(vals[7]), frame: frame, enabled: (vals[11] as? Bool) ?? true,
                   children: (vals[10] as? [AXUIElement]) ?? [])
 }
@@ -1560,6 +1560,12 @@ func sane(_ r: CGRect) -> CGRect? {
     return r
 }
 
+/// A text that is being written is told whole; of a very long one its beginning and its end, for what is added to it comes at the end.
+func written(_ s: String, _ role: String, _ subrole: String, _ most: Int) -> String {
+    guard ["AXTextArea", "AXTextField", "AXComboBox"].contains(role), subrole != "AXSecureTextField" else { return String(s.prefix(most)) }
+    return s.utf16.count <= 920 ? s : String(s.prefix(300)) + " […] " + String(s.suffix(600))
+}
+
 func snapNodeDict(_ n: AXNode, index: Int, parent: Int, depth: Int, focused: Bool, actions: [String]) -> [String: Any] {
     var d: [String: Any] = ["i": index, "p": parent, "d": depth, "role": n.role]
     if let fr = n.frame {
@@ -1569,7 +1575,7 @@ func snapNodeDict(_ n: AXNode, index: Int, parent: Int, depth: Int, focused: Boo
     if !n.subrole.isEmpty { d["subrole"] = n.subrole }
     if !n.title.isEmpty { d["title"] = String(n.title.prefix(n.role == "AXHeading" ? 600 : 120)) }
     if !n.desc.isEmpty { d["desc"] = String(n.desc.prefix(120)) }
-    if !n.value.isEmpty { d["value"] = String(n.value.prefix(n.role == "AXStaticText" ? 600 : 120)) } // what a page says is told whole: often it is the very instruction
+    if !n.value.isEmpty { d["value"] = written(n.value, n.role, n.subrole, n.role == "AXStaticText" ? 600 : 120) } // what a page says is told whole: often it is the very instruction
     // How far a slider goes: without it nobody knows where on it a value lies.
     if n.role == "AXSlider" || n.role == "AXIncrementor" {
         for (k, a) in [("min", kAXMinValueAttribute), ("max", kAXMaxValueAttribute)] { if let v = axAttr(n.el, a) as? NSNumber, v.doubleValue.isFinite { d[k] = v.doubleValue } }

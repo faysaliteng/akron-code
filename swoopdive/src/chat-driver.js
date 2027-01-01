@@ -177,6 +177,7 @@ function createChatDriver({ baseUrl, apiKey, model, format = 'openai', sees = tr
       const mine = { stop: new AbortController(), words: [], told: [], shown: [], stopped: false, touched: false }; live = mine; let over = false; const used = createUsed(); const asks = (a, b, c, d) => ask(a, b, c, d, (x) => { used.add(x); if (!over) onEvent({ kind: 'usage', used: used.sum() }); }); let t = null; try { t = tools(); } catch (e) { live = null; return { ...none(clean(e && e.message)), touched: false, code: 'live_error' }; } const long = setTimeout(() => { mine.late = true; mine.stop.abort(); }, maxMs);
       let going = null; // the call that is carried out while it is written: { reader, name, open, run }
       const end = async (status, message, code, then = null) => {
+        const truth = status === 'done' && t && t.truth ? t.truth(message) : null; if (truth) ({ status, message } = truth); // it says that it has gone out, and it has not (unsent.js)
         clearTimeout(long); const begun = !!(going && going.run); if (begun) going.run.drop().catch(() => {}); going = null; if (open || begun) { try { await t.call('swoopdive_stop', status === 'done' ? { done: true } : {}); } catch (_) {} } live = null;
         const out = { status, message: String(message || '').trim().slice(0, 20000), actions, touched: !!mine.touched || actions > 0, ...((status === 'failed' ? mine.told : []).length + mine.words.length ? { unheard: [...(status === 'failed' ? mine.told : []), ...mine.words.splice(0)] } : {}), ms: now() - t0, used: used.sum(), ...(code ? { code } : {}) }; const way = status === 'done' && smooth && settled(out.message) ? wayOf(went, text) : null; onEvent({ kind: 'ended', ...out }); if (way) { out.way = way; const k = { task: text, app: where, way }; if (!before) kept = [k, ...kept].slice(0, 20); } over = true; if (then) thinksOn(then); return out;
       };
@@ -217,7 +218,7 @@ function createChatDriver({ baseUrl, apiKey, model, format = 'openai', sees = tr
           if (!m.calls.length) {
             if (mine.words.length) { talk.user(given()); continue; }
             if (open && nudged++ < 2) { talk.user(['(The job is still open. When it is finished, call swoopdive_finish with the words on the screen that prove it; if not, go on with the next step.)']); continue; }
-            const done = proven ? proven.status === 'done' : !open; return await end(done ? 'done' : 'failed', m.text || (proven && proven.message) || (done ? 'Done.' : 'The job was not finished.'));
+            const done = proven ? proven.status === 'done' : !open; const why = done && t.doubt ? await t.doubt(m.text) : ''; if (why) { talk.user([`(${why})`]); continue; } return await end(done ? 'done' : 'failed', m.text || (proven && proven.message) || (done ? 'Done.' : 'The job was not finished.'));
           }
           let picture = null; let wanted = false; const results = [];
           for (const c of m.calls) {
@@ -225,7 +226,7 @@ function createChatDriver({ baseUrl, apiKey, model, format = 'openai', sees = tr
             const run = c === m.calls[0] && going ? going.run : null; if (spoken && !run) { results.push({ id: c.id, said: 'Not done: the user has said something meanwhile, and their words count now.', screen: '', isError: false }); continue; } if (run) { const l = a && Array.isArray(a.steps) ? a.steps : []; for (let i = going.sent; i < l.length; i++) run.push(l[i]); t1 = run.t0; going = null; }
             const asked = guides && a && !Array.isArray(a) ? guides.asked(a) : { text: '', only: false }; if (asked.only && !run) { results.push({ id: c.id, said: asked.text, screen: '', isError: false }); continue; }
             // The job is over and proven already, and this is only the closing sentence.
-            if (c.name === 'swoopdive_finish' && !open && proven && proven.status === 'done' && a && String(a.say || '').trim()) return await end('done', a.say);
+            if (c.name === 'swoopdive_finish' && !open && proven && proven.status === 'done' && a && String(a.say || '').trim()) { const why = t.doubt ? await t.doubt(a.say) : ''; if (why) { results.push({ id: c.id, said: why, screen: '', isError: false }); continue; } return await end('done', a.say); }
             if (a && !Array.isArray(a) && c.name === 'swoopdive_start' && !String(a.task || '').trim()) a.task = text; // some models leave it out: it is known here
             // Another start in the middle of the job is its next part.
             if (a && open && c.name === 'swoopdive_start' && (a.app || Array.isArray(a.steps))) { c.name = 'swoopdive_steps'; a = { ...a, steps: [...(a.app ? [{ action: 'open', app: a.app }] : []), ...(Array.isArray(a.steps) ? a.steps : [])].slice(0, MOST) }; delete a.app; delete a.task; }

@@ -198,7 +198,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       hud: hudHooks,
       handoverMs: 180000, // a password, a code, "I'm not a robot": the person does it, then the run goes on by itself
       audit: theAudit, emit: (e) => { minded(e); sign.emit(e); }, mail: theMail(),
-      asksFirst: (goes) => abilities.asksFirst(goes), saidBefore: () => abilities.saidBefore(),
+      asksFirst: abilities.asksFirst, saidBefore: abilities.saidBefore, saidNow: abilities.saidNow, unsent: abilities.unsent,
     });
     return agent;
   }
@@ -320,12 +320,12 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   const hand = (e) => { if (!e) return; if (e.kind === 'paused') { if (!handAt) handAt = Date.now(); } else if (handAt && ['resumed', 'ended', 'started'].includes(e.kind)) { handMs += Date.now() - handAt; handAt = 0; } };
   function makeTools(more = {}) {
     return createSwoopDiveTools({
-      ...more, marks, idleMs: 4 * 3600000, badge: noSign, confirm: (o) => theConfirm({ ...o, title: 'SwoopDive asks' }),
+      ...more, marks, unsent: abilities.unsent, idleMs: 4 * 3600000, badge: noSign, confirm: (o) => theConfirm({ ...o, title: 'SwoopDive asks' }),
       createAgent: (o) => {
         const nat = theNative();
         const a = (createStepAgent || swoopdive.createAgent)({
           ...o, platform, native: nat, enabled: flagOn, systemQuestions: answersSystem, givesWay, openApp: theOpenApp(), excludeBundle: ownBundle(), ownPid: ownPid(), ownName: 'Akron', hud: hudHooks, audit: theAudit, mail: theMail(),
-          asksFirst: abilities.asksFirst, saidBefore: abilities.saidBefore,
+          asksFirst: abilities.asksFirst, saidBefore: abilities.saidBefore, saidNow: abilities.saidNow,
           emit: (e) => { hand(e); minded(e); sign.emit(e); if (e && e.kind === 'ended' && e.status === 'stopped') { try { require('../swoopdive-drive').stop(); } catch (_) {} } }, // Esc twice: the AI is not waited for
           ...(monitorDep !== undefined ? { monitor: monitorDep } : {}), ...(watcherDep !== undefined ? { watcher: watcherDep } : {}),
         });
@@ -333,7 +333,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
         return { ...a, stop: (why) => (halted === '' ? !!(halted = why || 'user') : a.stop(why)), run: (r) => {
           const claim = computer && typeof computer.claimInput === 'function' ? computer.claimInput('swoopdive') : { ok: true }; // a job that goes on after its proof begins here too
           if (!claim.ok) return Promise.resolve({ status: 'failed', message: claim.error || 'Computer Use is busy.', actions: 0, ms: 0 });
-          stepping = true; begun = true;
+          stepping = true; begun = true; abilities.unsent.begin({ order: stepWords || (r && r.task) || '' }); // a job of a chat has begun its own
           const look = setInterval(() => { if (!flagOn()) { windDown('switched off'); stopSteps('switched off'); } }, 250); if (look.unref) look.unref();
           try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: true, bareEscape: !ownSign, ownSign }); } catch (_) {}
           halted = '';

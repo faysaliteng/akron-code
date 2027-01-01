@@ -202,3 +202,9 @@ test('IPC: run / stop / grants / voice / audit ops drive the loop with injected 
   assert.strictEqual(stop.stopped, false, 'nothing was running');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('the engine\'s tests that ask the built macOS helper look where Akron Code builds it, and the one that starts it for real only runs when told to', () => {
+  const root = path.join(__dirname, '..'); const dir = path.join(root, 'swoopdive', 'test'); const build = fs.readFileSync(path.join(root, 'scripts', 'build-computer-helper.sh'), 'utf8'); assert.match(build, /OUT_DIR="\$ROOT\/build\/computer-helper"/); let n = 0;
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.test.js'))) for (const [, up] of fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/path\.join\(__dirname, ((?:'\.\.', )+)'build', 'computer-helper', 'akron-computer-helper'\)/g)) { n++; assert.equal(path.join(dir, ...up.match(/\.\./g), 'build'), path.join(root, 'build'), f); }
+  assert.ok(n >= 3, `${n} of them name it`); const ready = fs.readFileSync(path.join(dir, 'swoopdive-ready.test.js'), 'utf8'); assert.equal((ready.match(/spawnSync\(HELPER, \[\]/g) || []).length, 1); assert.match(ready, /refused both\)', \{ skip: !built \|\| !process\.env\.AKRON_HELPER_FOR_REAL \}/);
+});

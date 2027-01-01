@@ -780,3 +780,23 @@ test('live: whoever clicks or types has the computer; it goes on the moment they
     assert.ok(on.afterMs >= least && on.afterMs <= most, `${how}: went on after ${on.afterMs} ms`);
   }
 });
+
+test('live: a click on a line of the text that is being written sets the cursor, also when the line speaks of posting; the real Post button and its words are still held until the user says yes', async () => {
+  const LINE = { x: 110, y: 110, w: 180, h: 20 }; const BOX = { x: 100, y: 100, w: 300, h: 80 }; const POST = { x: 320, y: 190, w: 60, h: 30 };
+  const shown = (kind, label, f, more = {}) => ({ id: `e${label.length}`, index: 1, role: '', kind, label, value: '', frame: f, center: { x: f.x + f.w / 2, y: f.y + f.h / 2 }, windowIndex: 1, enabled: true, actions: [], ...more });
+  const run = async ({ over, kind = 'text area', at, elements, said }) => {
+    const h = rig({ native: { hit: async () => ({ ok: true, hit: true, snap: 's9', pid: 7, app: { name: 'Fake', bundleId: 'com.fake', pid: 7 }, node: { i: 0, snap: 's9', actions: [], ...over } }) }, deps: { asksFirst: Object.assign((what) => what === 'send', { reads: (what) => what === 'send' }) },
+      snapshot: { windowFrame: { x: 0, y: 0, w: 400, h: 200 }, elements: elements || [shown(kind, 'Post text', BOX, { value: 'Lovely day at the lake. I will post the photos' }), shown('button', 'Post', POST)] } });
+    const s = fakeSession(); const job = h.loop.run({ task: 'add that the photos come tomorrow', openSession: s.open }); await settle(); s.call('click', { x: at[0], y: at[1], frame_id: last(s), ...(said ? { target: said } : {}) }); for (let i = 0; i < 40 && !s.results.length; i++) await settle(20); const r = (s.results[0] || { result: {} }).result; await h.loop.stop('test'); await settle(); await job.catch(() => {}); return { ok: r.ok === true, clicked: h.native.calls.some((c) => c[0] === 'clickAt' || c[0] === 'node'), why: r.reason || '' }; };
+  const text = (title, f) => ({ role: 'AXStaticText', title, x: f.x, y: f.y, w: f.w, h: f.h });
+  for (const kind of ['text area', 'field', 'search field']) { const a = await run({ kind, over: text('I will post the photos', LINE), at: [60, 60] }); assert.ok(a.ok && a.clicked, `${kind}: the click goes into the draft: ${a.why}`); }
+  const b = await run({ over: { role: 'AXButton', title: 'Post', x: POST.x, y: POST.y, w: POST.w, h: POST.h }, at: [175, 102] }); assert.ok(!b.ok && !b.clicked, 'the button is held');
+  const c = await run({ over: text('Post', POST), at: [175, 102] }); assert.ok(!c.ok && !c.clicked, 'and so are the words on the button');
+  const e = await run({ over: text('Send it', { x: 340, y: 110, w: 50, h: 20 }), at: [182, 60] }); assert.ok(!e.ok && !e.clicked, 'words that do not stand in the draft are a button without a role');
+  const bare = { role: 'AXGroup', title: '', x: BOX.x, y: BOX.y, w: BOX.w, h: BOX.h }; const g = await run({ over: bare, at: [100, 70], said: 'end of the post text' }); assert.ok(g.ok && g.clicked, `a part of the draft without a name: ${g.why}`); const k = await run({ over: bare, at: [100, 70], said: 'Post button' }); assert.ok(!k.ok && !k.clicked, 'the AI itself speaks of a button');
+  // The hint of an empty field, or its name, is a click into it: it was held as a press of "Post".
+  const HINT = { x: 104, y: 104, w: 120, h: 20 }; const empty = [shown('text area', 'Post text', BOX), shown('button', 'Post', POST)]; const full = [shown('text area', 'Post text', BOX, { value: 'Lovely day at the lake.' }), shown('button', 'Post', POST)];
+  for (const [over, elements] of [[text('Post your reply', HINT), empty], [{ ...text('Post your reply', { ...BOX, w: 290 }), role: 'AXGroup' }, empty], [text('Post text', BOX), full]]) { const x = await run({ over, at: [60, 57], elements }); assert.ok(x.ok && x.clicked, `${over.role} "${over.title}": ${x.why}`); }
+  for (const [over, elements] of [[text('Send', HINT), full], [text('Send', HINT), [...empty, shown('button', 'Send', HINT)]], [text('Send', { x: 350, y: 110, w: 40, h: 20 }), empty]]) { const x = await run({ over, at: [(over.x + 10) / 2, (over.y + 10) / 2], elements }); assert.ok(!x.ok && !x.clicked, 'a "Send" that is not the hint of an empty field is held'); }
+  const d = await run({ over: text('Post', { x: 340, y: 150, w: 40, h: 20 }), at: [180, 80], elements: [shown('text area', 'Post text', BOX), shown('button', 'Post', { x: 330, y: 145, w: 60, h: 30 })] }); assert.ok(!d.ok && !d.clicked, 'a button that lies on the text field stays one');
+});
