@@ -152,6 +152,9 @@ test('resume ids: read from the files Akron keeps for its own chats, never writt
   assert.deepStrictEqual(resumeIdFor('draft', 'claude', { dir }), { ok: false, reason: 'no_chat' });
   assert.deepStrictEqual(resumeIdFor('c1', 'claude', { dir: path.join(dir, 'missing') }), { ok: false, reason: 'no_session' });
   assert.strictEqual(before(), snap, 'the files are only read');
+  // An ordinary coding turn of Claude Code is kept beside the full session: the one that had the last turn goes on.
+  const two = (full, solo) => { fs.writeFileSync(path.join(dir, 'claude-sessions.json'), JSON.stringify({ entries: { ...(full ? { c4: { sessionId: 'full-0001', cwd: '/w', at: full } } : {}), ...(solo ? { 'c4#solo': { sessionId: 'solo-0001', cwd: '/w', at: solo } } : {}), other: { sessionId: 'other-001', cwd: '/w', at: 99 } } })); return resumeIdFor('c4', 'claude', { dir }).sessionId; };
+  assert.deepStrictEqual([two(0, 5), two(5, 0), two(5, 9), two(9, 5), two(0, 0)], ['solo-0001', 'full-0001', 'solo-0001', 'full-0001', undefined]);
   // The real file names match the modules that write them.
   assert.match(read('electron', 'claude-resume.js'), /'claude-sessions\.json'/);
   assert.match(read('electron', 'codex-app-server.js'), /'codex-threads\.json'/);
@@ -159,12 +162,30 @@ test('resume ids: read from the files Akron keeps for its own chats, never writt
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('a quick question that ran outside the chat\'s session goes along into the terminal with the first message, for every agent that keeps one', async () => {
+  const { resumeIdFor } = require('../electron/cli-resume-ids'); const { behindNote } = await esm(); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-missed-'));
+  const knew = [{ role: 'user', content: 'Build the shop' }, { role: 'assistant', content: 'The shop stands.' }]; const quick = [{ role: 'user', content: 'Which number stands in the picture?' }, { role: 'assistant', content: '4827' }];
+  fs.writeFileSync(path.join(dir, 'claude-sessions.json'), JSON.stringify({ entries: { c: { sessionId: 'sess-0001', cwd: '/w', at: 5, history: knew } } })); fs.writeFileSync(path.join(dir, 'codex-threads.json'), JSON.stringify({ c: { threadId: 'sess-0001', cwd: '/w', at: 5, history: knew } })); fs.writeFileSync(path.join(dir, 'opencode-sessions.json'), JSON.stringify({ entries: { c: { sessionId: 'sess-0001', cwd: '/w', at: 5, history: knew } } }));
+  for (const agent of ['claude', 'chatgpt', 'opencode']) {
+    const r = resumeIdFor('c', agent, { dir, said: [...knew, ...quick] }); assert.strictEqual(r.behind, 2, agent); const sent = `${r.before}Add 1 to it.`;
+    assert.match(sent, /User: Which number stands in the picture\?\n\nAssistant: 4827\n\n[^\n]+\nAdd 1 to it\.$/, agent); assert.ok(!sent.includes('Build the shop'), 'what it knows is not said again');
+    for (const said of [knew, [], [{ role: 'user', content: 'Another beginning altogether' }, ...quick]]) { const o = resumeIdFor('c', agent, { dir, said }); assert.ok(o.ok && !('behind' in o) && !('before' in o), `${agent}: nothing to add`); }
+    const long = resumeIdFor('c', agent, { dir, said: [...knew, quick[0], { role: 'assistant', content: 'x'.repeat(30000) }] }); assert.deepStrictEqual([long.behind, long.before], [2, ''], 'too long to go along: the person is told');
+  }
+  // No session is kept (only quick questions so far, or this agent keeps none): a new one is told the whole chat.
+  for (const [agent, where] of [['claude', dir], ['claude', path.join(dir, 'missing')], ['cursor', dir]]) { const r = resumeIdFor('quick-only', agent, { dir: where, said: quick }); assert.deepStrictEqual([r.ok, r.behind], [false, 2]); assert.match(r.before, /Assistant: 4827/); assert.ok(!('before' in resumeIdFor('quick-only', agent, { dir: where, said: [] }))); }
+  const { startCommand } = await esm(); assert.deepStrictEqual(startCommand({ bin: 'claude', agentId: 'claude', prompt: 'Add 1 to it.', before: 'x' }), { command: 'claude', paste: 'Add 1 to it.' }); assert.deepStrictEqual(startCommand({ bin: 'claude', agentId: 'claude', prompt: '', before: 'x' }), { command: 'claude', paste: '' });
+  assert.match(behindNote(2, 'Codex'), /^Codex does not know the last 2 messages of this chat/); assert.match(behindNote(1, 'Codex'), /the last message of/); assert.strictEqual(behindNote(0), ''); assert.strictEqual(behindNote(undefined), '');
+  const ui = fs.readFileSync(path.join(__dirname, '..', 'src/components/chat/AgentTerminal.jsx'), 'utf8'); assert.match(ui, /cliResumeId\(convId, agent\.id, said\)/); assert.match(ui, /const text = L\.before \+ L\.paste;/); assert.match(ui, /heldMessageNote\(L\.tracker\.hold, L\.paste,/, 'the person reads their own words');
+  assert.strictEqual((fs.readFileSync(path.join(__dirname, '..', 'src/App.jsx'), 'utf8').match(/getSaid=\{saidInChat\}/g) || []).length, 2, 'both places where the terminal opens');
+});
+
 test('wired: IPC, the terminal bar\'s status and New session, the first tab\'s output, the chat\'s box', () => {
-  assert.match(read('electron', 'ipc', 'ipc-runtimes.js'), /ipcMain\.handle\('autobot:cliResumeId', async \(_event, convId, agentId\) => \{/);
-  assert.match(read('electron', 'preload.js'), /  cliResumeId: \(convId, agentId\) => ipcRenderer\.invoke\('autobot:cliResumeId', convId, agentId\),/);
+  assert.match(read('electron', 'ipc', 'ipc-runtimes.js'), /ipcMain\.handle\('autobot:cliResumeId', async \(_event, convId, agentId, said\) => \{/);
+  assert.match(read('electron', 'preload.js'), /  cliResumeId: \(convId, agentId, said\) => ipcRenderer\.invoke\('autobot:cliResumeId', convId, agentId, said\),/);
   const term = read('src', 'components', 'chat', 'AgentTerminal.jsx');
-  assert.match(term, /api\.cliResumeId\(convId, agent\.id\)/);
-  assert.match(term, /const sc = startCommand\(\{ bin: cmd, agentId: agent\.id, resumeId, prompt, platform: plat \}\);/);
+  assert.match(term, /api\.cliResumeId\(convId, agent\.id, said\)/);
+  assert.match(term, /const sc = startCommand\(\{ bin: cmd, agentId: agent\.id, resumeId, prompt, before: missed\.before, platform: plat \}\);/);
   assert.match(term, /const dir = \(resumeId && resume\.cwd\) \|\| cwd \|\| '';/, 'a resumed Claude session opens in its own folder');
   assert.match(term, /data-testid="agent-term-status"/);
   assert.match(term, /onClick=\{\(\) => \{ setFresh\(true\); setRun\(\(n\) => n \+ 1\); \}\}/, 'New session');

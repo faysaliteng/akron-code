@@ -1152,8 +1152,10 @@ function createLiveLoop(deps = {}) {
       const snap = dialog && r.lastView && r.lastView.v && r.lastView.v.snapshot;
       if (!snap || gate.isBrowser(snap.app)) return '';
       const front = frontWindow(snap);
-      const open = (snap.elements || []).some((e) => (!front || e.windowIndex === front) && /button/.test(e.kind) && CANCEL.test(String(e.label || '').trim()));
-      return open ? 'A window with a Cancel button is still open, so this looks like a step on the way. Finish what it asks for; call done only if the task was to open it.' : '';
+      // The little x in a search field is called Cancel too, and asks nobody anything.
+      const clears = (e) => !!e.center && (snap.elements || []).some((f) => f !== e && /text|field|search|combo|edit/i.test(String(f.kind || '')) && f.frame && f.frame.h < 60 && e.center.x >= f.frame.x && e.center.x <= f.frame.x + f.frame.w && e.center.y >= f.frame.y && e.center.y <= f.frame.y + f.frame.h);
+      const open = (snap.elements || []).some((e) => (!front || e.windowIndex === front) && /button/.test(e.kind) && CANCEL.test(String(e.label || '').trim()) && !clears(e));
+      return open ? 'A window with a Cancel button is still open, so this looks like a step on the way. Finish what it asks for; call done only if the task was to open it, or nothing is asked there. The user has not heard your sentence yet: when you call done again, say it to them whole, without a word about this note.' : '';
     };
     /** Where the keys go is where the pointer is seen: at the caret, else in the field that has the keyboard, else at least in the window. */
     const toCaret = async () => {

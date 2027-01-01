@@ -439,7 +439,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     if (first.why) { over(); return { ok: false, code: 'stopped', error: 'Stopped.' }; }
     let mine; let started;
     try {
-      mine = abilities.begin({ id: 'live', task, words: said, agent: !!p.granted }); const extra = abilities.asking() ? abilities.context(mine, { lines: false }) : '';
+      mine = abilities.begin({ id: 'live', task, words: said, agent: !!p.granted }); const extra = abilities.asking() ? abilities.context(mine, { lines: false }) : abilities.endless(mine);
       started = a.run({ task: extra ? `${task}\n\n(${extra})` : task, app: typeof p.app === 'string' ? p.app : '', mode, maxMs: Math.min(600000, Math.max(30000, Number(p.maxMs) || 300000)), speed, ...(typeof p.words === 'string' || extra ? { words: said } : {}) });
     } catch (e) { over(); throw e; } // nothing began: the window is as it was
     started.then((x) => abilities.finish(mine, x), () => abilities.finish(mine, { status: 'failed' }));

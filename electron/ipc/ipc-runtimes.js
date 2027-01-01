@@ -375,8 +375,8 @@ ipcMain.handle('autobot:runtimeResolve', async (_event, id) => {
 });
 
 // Item 63: "Continue in terminal" resumes the session the chat used (read-only; see cli-resume-ids.js).
-ipcMain.handle('autobot:cliResumeId', async (_event, convId, agentId) => {
-  try { return require('../cli-resume-ids').resumeIdFor(convId, agentId); } catch (e) { return { ok: false, error: oneLine(e) }; }
+ipcMain.handle('autobot:cliResumeId', async (_event, convId, agentId, said) => {
+  try { return require('../cli-resume-ids').resumeIdFor(convId, agentId, { said: Array.isArray(said) ? said : null }); } catch (e) { return { ok: false, error: oneLine(e) }; }
 });
 
 // Item 63: "Continue in chat": the turns typed in the agent's terminal since it opened (read-only).

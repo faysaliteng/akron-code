@@ -21,14 +21,14 @@ function sizeOf(file) {
 
 /** What is said, and what is done, for the newest question in `text`; `before` is all that was said in this chat. */
 function answer(text, before) {
-  const all = `${before}\n${text}`; const known = [
-    [/What is 17 times 3\?/g, () => '51'],
-    [/Double that number/g, () => (/17 times 3/.test(all) ? '102' : 'Which number?')],
+  const all = `${before}\n${text}`; const twice = () => { const m = [...all.matchAll(/What is (\d+) times (\d+)\?/g)].pop(); return m ? String(2 * m[1] * m[2]) : ''; }; const known = [
+    [/What is (\d+) times (\d+)\?/g, (m) => String(m[1] * m[2])],
+    [/Double that number, then add 1 to the number in the picture/g, () => `${twice() || 'Which number?'} and ${/\b4827\b/.test(all) ? '4828' : 'which picture?'}`],
+    [/Double that number/g, () => twice() || 'Which number?'],
     [/Which number stands in the picture\?/g, () => {
       const f = (all.match(/(?:\/|[A-Z]:\\)[^\n"'<>]*?\.(?:png|jpe?g)/g) || []).pop(); if (!f) return 'I see no picture.';
       const [w, h] = sizeOf(f); return w === 1000 && h === 300 ? '4827' : `The picture is ${w} by ${h}.`;
     }],
-    [/Add 1 to the number in the picture/g, () => (/\b4827\b/.test(all) ? '4828' : 'Which picture?')],
     [/Create the file (.+?)\. Its whole content is this one word: (\w+)/g, (m) => ({ say: 'Written.', write: [[m[1], m[2]]] })],
     [/In the file (.+?) the function six returns the wrong number/g, (m) => ({ say: 'Changed.', write: [[m[1], fs.readFileSync(m[1], 'utf8').replace('return 5', 'return 6')]] })],
     [/In the folder (.+?) is a small program of four files/g, (m) => {
@@ -79,11 +79,11 @@ function main() {
   const ask = () => process.stdout.write('\r\n> '); const open = () => { process.stdout.write(`\x1b[2J\x1b[HClaude Code, made up for a test. Return sends, Control-C twice ends. ${'It works in the folder that was open, and goes on with the chat that it is given. '.repeat(3)}\r\n${past.map(([w, t]) => `${w === 'user' ? '> ' : ''}${t}`).join('\r\n')}`); ask(); };
   const yes = path.join(root, '..', 'made-up-trust.json'); const trust = (() => { try { return JSON.parse(fs.readFileSync(yes, 'utf8')); } catch (_) { return {}; } })(); let asks = !trust[process.cwd()]; let early = '';
   if (asks) process.stdout.write('Quick safety check: Is this a project you created or one you trust?\r\n\u276f 1. Yes, I trust this folder\r\n  2. No, exit\r\n'); else open();
-  let typed = ''; let quits = 0; if (process.stdin.isTTY) process.stdin.setRawMode(true); process.stdout.write('\x1b[?2004h');
+  let typed = ''; let quits = 0; let pasted = false; // what is pasted may have lines: only a typed Return sends if (process.stdin.isTTY) process.stdin.setRawMode(true); process.stdout.write('\x1b[?2004h');
   process.stdin.on('data', (d) => {
     if (asks) { early += String(d); if (!/[\r\n]$/.test(early)) return; asks = false; trust[process.cwd()] = { typed: early }; fs.mkdirSync(path.dirname(yes), { recursive: true }); fs.writeFileSync(yes, JSON.stringify(trust)); open(); return; }
-    for (const c of String(d).replace(/\x1b\[20[01]~/g, '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')) {
-      if (c === '\x03') { quits += 1; if (quits > 1) process.exit(0); } else if (c === '\r' || c === '\n') { const t = typed.trim(); typed = ''; quits = 0; if (t) { process.stdout.write('\r\n'); next(t).then(ask); } } else if (c === '\x7f') typed = typed.slice(0, -1); else { typed += c; process.stdout.write(c); }
+    for (const c of String(d).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').match(/\x1b\[20[01]~|[^]/gu) || []) {
+      if (c.length > 4) pasted = c === '\x1b[200~'; else if (pasted) { typed += c; process.stdout.write(c === '\n' ? '\r\n' : c); } else if (c === '\x03') { quits += 1; if (quits > 1) process.exit(0); } else if (c === '\r' || c === '\n') { const t = typed.trim(); typed = ''; quits = 0; if (t) { process.stdout.write('\r\n'); next(t).then(ask); } } else if (c === '\x7f') typed = typed.slice(0, -1); else { typed += c; process.stdout.write(c); }
     }
   });
   process.stdin.on('end', () => process.exit(0));

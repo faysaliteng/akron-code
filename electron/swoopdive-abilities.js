@@ -20,6 +20,7 @@ const path = require('path');
 const sending = require('../swoopdive/src/sending');
 const secrets = require('../swoopdive/src/secrets');
 const keeping = require('../swoopdive/src/memory');
+const untilStop = require('../swoopdive/src/until-stop');
 const { createUnsent } = require('../swoopdive/src/unsent');
 const { createNoted } = require('./swoopdive-noted');
 
@@ -154,6 +155,8 @@ function createAbilities({ settings = () => ({}), file = '', cipher = null, onSc
     }
     return true;
   }
+  /** "Again and again until I say stop": that word never reaches the AI, and it is told so, in whatever way it works. '' for any other order. */
+  const endless = (job) => (job ? untilStop.told([job.task, ...job.words]) : '');
   /** What the AI is told besides the job. `lines`: it writes lines, so it can say itself that it asks, and that the user said yes. */
   function context(job, { lines = true } = {}) {
     const a = asking(); const known = !lines && learns() && !job.off ? memory.told(job.task) : '';
@@ -161,7 +164,7 @@ function createAbilities({ settings = () => ({}), file = '', cipher = null, onSc
       (a || job.leftOpen) && job.yes ? sending.GO(short(job.asked, 400), !job.leftOpen) : a && job.waits && lines ? sending.LINES.yes(job.waits === 'pay' ? 'buy' : job.waits === 'send' ? 'send' : 'send or buy', short(job.asked, 400)) : lines && job.draft && !job.sends ? sending.LINES.open(short(job.draft, 400), short(job.keptFor, 300), job.keptBy) : '',
       (((a || job.leftOpen) && job.waits) || (lines && job.draft && !job.sends)) && job.agent ? `The words of the user now, as they wrote them: “${short(job.words[0], 1000)}”.` : '',
       job.since ? 'You have been quiet, because the user talks with somebody or listens to something that you opened. They have spoken to you now. When that goes on after this job, write quiet again before done, and say as little as you can.' : '',
-      known ? `(${known})` : ''].filter(Boolean).join(' ');
+      endless(job), known ? `(${known})` : ''].filter(Boolean).join(' ');
   }
   /** The memory for one job: what it is told, and where what it writes down goes. */
   function remembers(job) {
@@ -205,7 +208,7 @@ function createAbilities({ settings = () => ({}), file = '', cipher = null, onSc
     return [...mine, more ? `${mine.length ? 'I also know' : 'I know'} ${more}.` : '', 'All of it stands in Settings → Permissions & Privacy → SwoopDive, where you can delete it.'].filter(Boolean).join(' ');
   }
 
-  return { mode, asking, turn, begin, heard, asksFirst, saidNow, unsent, saidBefore, held, understood, context, known, remembers, mind, finish, hide, about, current, rests, resting: () => !!(current() || {}).resting,
+  return { mode, asking, turn, begin, heard, asksFirst, saidNow, unsent, saidBefore, held, understood, context, endless, known, remembers, mind, finish, hide, about, current, rests, resting: () => !!(current() || {}).resting,
     TOLD: sending.TOLD, chat: (id) => { const c = chats.get(String(id || '')) || {}; return { waits: c.offer || null, quiet: !!c.silent, answers: !!(c.offer || c.answers) }; },
     memory: { list: () => memory.list(), drop: (id) => drop(String(id || '')), clear: () => { if (noted) noted.forget(); if (rest) rest.write({ facts: [], ways: [] }, true); memory.clear(); } } };
 }

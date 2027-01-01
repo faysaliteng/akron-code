@@ -836,7 +836,7 @@ const stopChatJobs = (id) => {
   const cid = String(id);
   try { require('../bg').stopOwnedBy(cid); } catch (_) { /* never block the delete */ }
   try { require('../cli-runner').disposeCliSession(cid, 'deleted'); } catch (_) {}
-  try { require('../claude-resume').forget(cid); } catch (_) {}
+  try { require('../claude-resume').forgetChat(cid); } catch (_) {}
   try { require('../codex-app-server').forgetThread(cid); } catch (_) {}
   try { require('../opencode-cli').forgetSession(cid); } catch (_) {}
 };

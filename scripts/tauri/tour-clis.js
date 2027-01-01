@@ -20,7 +20,7 @@ function wrapped(dir, { bin }) {
 }
 
 module.exports = (list) => (x) => {
-  const { app, P, at, until, write, send, loaded, call, box, home } = x; const stops = [];
+  const { app, P, at, until, write, send, loaded, call, box } = x; const stops = [];
   const last = "(() => { const all = [...document.querySelectorAll('.msg.assistant, .message.assistant, [data-role=assistant]')]; return all.length ? all[all.length - 1].innerText : document.body.innerText.slice(-1500); })()";
   const busy = "Boolean(document.querySelector('.inputbar [aria-label^=Stop],.inputbar [title^=Stop]'))";
   const ask = async (text, test, ms = 120000) => {
@@ -38,14 +38,14 @@ module.exports = (list) => (x) => {
   /** The terminal of the open chat, with words typed in the chat's box beforehand; gives what its program draws. */
   const terminal = async (words) => {
     await app.page("window.__pty = window.__pty || (window.autobot.onIdePtyData((e) => { window.__pty[e.id] = ((window.__pty[e.id] || '') + e.data).slice(-200000); window.__ptyLast = e.id; }), {}); window.__ptyLast = null; true");
-    await write(words); await app.page("__t.click(document.querySelector('[data-testid=chat-terminal-btn]')); true");
+    await write(words); await app.page("if (!document.querySelector('[data-testid=conv-terms-mine]')) __t.click(document.querySelector('[data-testid=chat-terminal-btn]')); true");
     await app.until("document.querySelector('[data-testid=conv-terms-mine]')", { ms: 10000 }); await app.page("__t.click(document.querySelector('[data-testid=conv-terms-mine]')); true"); await app.until('window.__ptyLast', { ms: 30000, what: 'the terminal draws' });
     return async () => plain(await app.page("window.__pty[window.__ptyLast] || ''"));
   };
   const shut = async () => { await app.page("if (window.__ptyLast) window.autobot.idePtyKill({ id: window.__ptyLast }); __t.click(document.querySelector('[data-testid=chat-terminal-btn]')); true"); await sleep(1000); };
   const note = () => app.page("(document.querySelector('.agent-term-note') || { innerText: '' }).innerText");
   for (const c of list) {
-    const checks = [];
+    const checks = []; let long = ''; // the chat that went on in the terminal
     checks.push(['is found, answers in a new chat', async () => {
       await app.page(`localStorage.setItem('autobot:provider', ${J(J({ oauthProvider: c.oauthProvider, transport: c.transport || c.oauthProvider, cliId: c.cliId || c.name, cliMode: true, model: c.model || '', routingMode: 'direct', ...(c.baseURL ? { oauthProvider: '', transport: '', cliId: '', cliMode: false, baseURL: c.baseURL, apiKey: 'none' } : {}) }))}); setTimeout(() => location.reload(), 50); true`); await sleep(1500); await loaded();
       await app.page("(() => { const b = [...document.querySelectorAll('button')].find((e) => /^New (chat|session)/i.test(e.title || e.getAttribute('aria-label') || e.textContent.trim())); if (b) __t.click(b); return Boolean(b); })()"); await sleep(500); await send(`/add-dir ${P}`); await sleep(1200);
@@ -80,21 +80,22 @@ module.exports = (list) => (x) => {
     // "Continue in terminal" needs the number that the program gave its own chat. Only these three keep one.
     const kept = { claude: 'claude-sessions.json', chatgpt: 'codex-threads.json', opencode: 'opencode-sessions.json' }[c.oauthProvider];
     if (kept) checks.push(['the chat can go on in the terminal', async () => {
-      const j = JSON.parse(fs.readFileSync(path.join(await app.node('return process.env.AUTOBOT_HOME;'), kept), 'utf8')); const all = j.entries || j; const conv = Object.keys(all).sort((a, b) => (all[b].at || 0) - (all[a].at || 0))[0];
-      const r = await call(`A.cliResumeId(${J(conv)}, ${J(c.oauthProvider)})`); assert.ok(r && r.ok && /^[\w.:-]{8,}$/.test(r.sessionId) && r.cwd, J(r)); return `its own number is known (${r.sessionId.length} signs)`;
+      const j = JSON.parse(fs.readFileSync(path.join(await app.node('return process.env.AUTOBOT_HOME;'), kept), 'utf8')); const all = j.entries || j; const conv = await here(); // the chat that is open, not just any
+      const r = await call(`A.cliResumeId(${J(conv)}, ${J(c.oauthProvider)})`); assert.ok(r && r.ok && /^[\w.:-]{8,}$/.test(r.sessionId) && r.cwd, `${J(r)}; kept are ${Object.keys(all).join(', ')}, open is ${conv}`); return `its own number is known (${r.sessionId.length} signs)`;
     }]);
     if (kept && kept !== 'opencode-sessions.json') checks.push(['goes on in the terminal, with what was said in the chat', async () => {
-      const q = 'Add 1 to the number in the picture that I showed you. Answer with the number only.'; const t = Date.now(); const drawn = await terminal(q); await app.until("document.querySelector('.agent-term-resumed')", { ms: 10000, what: 'it says that it continues this chat' }); const trust = /trust\s*(?:the\s*(?:files|contents)|this\s*folder)|one\s*you\s*trust/i; let asked = '';
-      await until(async () => { const s = await drawn(); if (/\b4828\b/.test(s)) return true; if (!asked && trust.test(s)) {
+      // The quick question right before it is answered outside the chat's own session: the terminal must know it all the same.
+      await ask('What is 12 times 12? Answer with the number only.', /\b144\b/); const q = 'Double that number, then add 1 to the number in the picture that I showed you. Answer with the two numbers only.'; const both = /\b288\b[^]{0,60}\b4828\b/; const t = Date.now(); long = await here(); const drawn = await terminal(q); if ((await call(`A.cliResumeId(${J(long)}, ${J(c.oauthProvider)})`)).ok) await app.until("document.querySelector('.agent-term-resumed')", { ms: 10000, what: 'it says that it continues this chat' }).catch(async (e) => { throw new Error(`${e.message}; the open chat is ${J(await here())}, it was ${J(long)}, whose number is ${J(await call(`A.cliResumeId(${J(long)}, ${J(c.oauthProvider)})`))}; the panel: ${String(await app.page("(document.querySelector('.agent-term') || document.querySelector('[data-testid=conv-terms]') || { innerText: 'none' }).innerText")).replace(/\s+/g, ' ').slice(0, 300)}; it shows: ${(await drawn()).replace(/\s+/g, ' ').slice(-200)}`); }); const trust = /trust\s*(?:the\s*(?:files|contents)|this\s*folder)|one\s*you\s*trust/i; let asked = '';
+      await until(async () => { const s = await drawn(); if (both.test(s)) return true; if (!asked && trust.test(s)) {
         // A program that asks first whether the folder is trusted: what was typed must not say yes to that.
-        await sleep(4000); asked = ', after its question about the folder, which the message did not answer'; const said = await note(); assert.ok(said.includes('Add 1 to the number'), `the person is told that the message waits: ${said}`); if (c.madeUp) assert.ok(!fs.existsSync(path.join(home, '.claude', 'made-up-trust.json')), 'nobody has answered it');
+        await sleep(4000); asked = ', after its question about the folder, which the message did not answer'; const said = await note(); assert.ok(said.includes('“Double that number'), `the person is told that the message waits: ${said}`); if (c.madeUp) assert.ok(!fs.existsSync(path.join(app.home, '.claude', 'made-up-trust.json')), 'nobody has answered it');
         if (!c.madeUp && process.env.AKRON_CLI_TRUST !== '1') throw new Error('it asks whether the folder is trusted, and nobody answered (AKRON_CLI_TRUST=1 says yes; the program then keeps this folder in its settings)'); await app.page("window.autobot.idePtyWrite({ id: window.__ptyLast, data: '\\r' }); true");
       } return false; }, 'the answer in the terminal', 120000).catch(async (e) => { throw new Error(`${e.message}; it shows: ${(await drawn()).replace(/\s+/g, ' ').slice(-700)}; note: ${await note()}`); });
       const took = Date.now() - t; let back = '';
       if (c.madeUp) { // its chats lie in the made-up home, where the app finds them; those of a real program lie in the person's own
-        assert.ok(asked, 'it asks at its first start in a folder'); await app.page("__t.click(document.querySelector('[data-testid=agent-term-continue-chat]')); true"); await until(async () => /\b4828\b/.test(String(await app.page(last))), 'the answer in the chat', 20000).catch(async (e) => { throw new Error(`${e.message}; note: ${await note()}`); }); back = '; the chat took it over';
+        assert.ok(asked, 'it asks at its first start in a folder'); await app.page("__t.click(document.querySelector('[data-testid=agent-term-continue-chat]')); true"); await until(async () => both.test(String(await app.page(last))), 'the answer in the chat', 20000).catch(async (e) => { throw new Error(`${e.message}; note: ${await note()}`); }); back = '; the chat took it over';
       }
-      await shut(); return `4828 after ${took} ms${asked}${back}`;
+      await shut(); if (c.madeUp) assert.match(Object.values(JSON.parse(fs.readFileSync(path.join(app.home, '.claude', 'made-up-trust.json'), 'utf8')))[0].typed, /^[\r\n]$/, 'the question got the one Return of this walk and nothing else'); return `288 and 4828 after ${took} ms${asked}${back}`;
     }]);
     // AKRON_FURTHER: a folder outside the temporary one, where some of these programs may write anyhow.
     if (process.env.AKRON_FURTHER) checks.push(['works in a further folder, added while the chat goes on', async () => {
@@ -116,7 +117,7 @@ module.exports = (list) => (x) => {
       await open(b); assert.match(String(await app.page(last)), /\b51\b/); return `51 after ${r.first} ms${still ? ', while the other one went on writing' : ''}`;
     }]);
     if (c.madeUp) checks.push(['a program that ends at once leaves the message out of the shell', async () => {
-      const conv = await here(); const id = await until(async () => { const r = await call(`A.cliResumeId(${J(conv)}, 'claude')`); return r && r.ok && r.sessionId; }, 'the number of its chat'); const root = path.join(home, '.claude', 'projects'); for (const d of fs.readdirSync(root)) fs.rmSync(path.join(root, d, `${id}.jsonl`), { force: true });
+      if (long) await open(long); else long = await here(); const id = await until(async () => { const r = await call(`A.cliResumeId(${J(long)}, 'claude')`); return r && r.ok && r.sessionId; }, 'the number of its chat'); const root = path.join(app.home, '.claude', 'projects'); for (const d of fs.readdirSync(root)) fs.rmSync(path.join(root, d, `${id}.jsonl`), { force: true });
       const f = at('by-the-shell.txt'); const drawn = await terminal(`echo six > ${f}`); await until(async () => /No conversation found/.test(await drawn()), 'the program says why it ends', 30000); await until(async () => /was not sent/.test(await note()), 'the person is told', 15000).catch(async (e) => { throw new Error(`${e.message}; the shell ran it: ${fs.existsSync(f)}; it shows: ${(await drawn()).replace(/\s+/g, ' ').slice(-500)}`); });
       await sleep(4000); assert.ok(!fs.existsSync(f), 'the shell ran the message'); assert.ok((await note()).includes('echo six'), 'the message is not lost'); const told = await note(); await shut(); return told.slice(0, 120);
     }]);

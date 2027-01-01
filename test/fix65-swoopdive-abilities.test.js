@@ -369,6 +369,16 @@ function page(name = 'Post') {
 /** A chat on that page; `reply(question, number)` is the made-up AI. `say` tells how often it was asked for that message, too. */
 function posts(reply, settings = {}, name = 'Post') { const w = page(name); let n = 0; const ai = world.claude([(q) => reply(q, n++, w) ?? 'done | Nothing more.\n']); const h = app(w, ai, { settings }); return { w, h, say: async (text, o) => { const from = ai.asked.length; const r = await h.say(text, o); return { ...r, heard: ai.asked.slice(from) }; } }; }
 
+test('"again and again until I say stop": the AI hears that this word never reaches it, in both settings and in the words of an agent, and nothing for any other order', async () => {
+  const NEVER = /“stop” goes straight to your hands and ends the job/; const ORDER = 'Write a note about the lake, again and again until I say stop';
+  for (const deepdiveSends of ['auto', 'ask']) {
+    const a = posts((q, n) => [WRITES, LEFT][n] || 'done | Nothing more.\n', { deepdiveSends }); try {
+      const r = await a.say(ORDER); assert.match(r.heard[0], NEVER, deepdiveSends); assert.match(r.heard.slice(1).join('\n'), /they have not said stop/, 'the first "done" is no end'); const o = await a.say('What stands on the page?'); assert.doesNotMatch(o.heard.join('\n'), NEVER, deepdiveSends);
+      const mind = require('../electron/swoopdive-abilities').now(); const job = mind.begin({ id: 'j1', conv: 'c7', task: 'Press Like on each post', words: 'like the posts until I say stop', agent: true }); for (const lines of [true, false]) assert.match(mind.context(job, { lines }), NEVER, 'the agent left it out of its task, the user said it'); mind.finish(job, { status: 'stopped' });
+    } finally { await a.h.done(); }
+  }
+});
+
 test('a text that was left open: a bare yes means it, also when the answer asked nothing', async () => {
   for (const deepdiveSends of ['auto', 'ask']) for (const yes of ['Yes.', 'Go ahead', 'Ja', 'হ্যাঁ']) {
     const { w, h, say } = posts((q, n) => [WRITES, LEFT, 'click Post\n', UP][n], { deepdiveSends });

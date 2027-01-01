@@ -2390,7 +2390,7 @@ const CLI_SESSION_BUSY_WAIT_MS = 8000;
 const CLI_SESSION_PROTOCOLS = new Set(['claude-stream-json', 'agy-stream-json']);
 // Plan item 38: a Claude chat keeps a second session for its ordinary ("solo") coding turns, which
 // run with Akron's short instructions and the coding tools only.
-const CLI_SOLO_SLOT = '#solo';
+const CLI_SOLO_SLOT = require('./claude-resume').SOLO_SLOT;
 const _cliSessions = new Map(); // conversation id -> session
 let _lastCliSessionDispose = null;
 

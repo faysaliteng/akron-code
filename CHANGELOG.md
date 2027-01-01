@@ -32,6 +32,8 @@ All notable changes to **Akron Code** are documented here.
 - **Further folders.** A chat can work in more than one folder. Claude Code, Codex, Grok, OpenCode and the AIs with an API key all get them, also when you add one in the middle of a chat.
 - **Instructions and memory** of the project can be opened from the panel.
 - **Stop all** ends everything that runs in the background for this chat.
+- **"Continue in terminal" knows what was said in the chat** also after an ordinary coding turn with Claude Code (it opened a new, empty session then) and after quick questions, which every agent answers outside its session: they go along with your first message. Where nothing can go along, it says so.
+- **A deleted chat takes both of its Claude Code sessions with it** from Akron's own list. One of them stayed there, with the beginning and the end of its messages.
 - **A message that goes into the terminal with you waits its turn.** When the program there first asks whether you trust the folder, your typed message no longer says yes to that, and when the program ends at once, the message does not go to the shell. Akron shows it to you instead.
 
 **Voice**
@@ -64,6 +66,7 @@ All notable changes to **Akron Code** are documented here.
 - **It waits while you use the computer.** Click, type or scroll, in whatever window, and it steps back and says so. It goes on about half a second after you let go of the mouse, and about a second after the last key.
 - **Stop ends a job at once,** also while the AI is thinking or an app is being opened. Before, it could go on saying that it works for seconds.
 - **It no longer waits.** After typing, keys and scrolling the AI is asked in the same moment, and everything on the screen is looked at at the same time.
+- **"Again and again until I say stop" goes on until you say stop.** Some AIs did it once and then waited for that word, which goes to SwoopDive's hands and never to them.
 - **A long text goes in at once** on the Mac, instead of letter by letter, and your clipboard holds afterwards what it held before.
 - **Live eyes.** What moves is followed on your computer while the AI thinks, and the click lands on the thing that was meant. A mark that has leaped to another row is not run after.
 - **A text field called "Post text" is no "Send" button,** so nothing stops there any more when you said "don't send it".

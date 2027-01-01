@@ -69,13 +69,14 @@ export function shellQuote(s) {
  * first prompt when it goes as an argument. Returns { command, paste } (paste: text to send once
  * the screen is ready, '' when none).
  */
-export function startCommand({ bin = '', agentId = '', resumeId = '', prompt = '', platform = '' } = {}) {
+export function startCommand({ bin = '', agentId = '', resumeId = '', prompt = '', before = '', platform = '' } = {}) {
   if (!bin) return { command: '', paste: '' };
   const parts = [bin];
   const resume = resumeArgs(agentId, resumeId);
   parts.push(...resume.map(shellQuote));
   // Resuming: the prompt is pasted into the reopened session (every CLI takes that the same way).
-  const d = resume.length ? { mode: String(prompt || '').trim() ? 'paste' : 'none', args: [] } : promptDelivery(agentId, prompt, { platform });
+  // So is one with what was said before in front of it (`before`): that is long and has lines.
+  const d = resume.length || before ? { mode: String(prompt || '').trim() ? 'paste' : 'none', args: [] } : promptDelivery(agentId, prompt, { platform });
   parts.push(...d.args.map(shellQuote));
   return { command: parts.join(' '), paste: d.mode === 'paste' ? String(prompt || '').trim() : '' };
 }
@@ -116,6 +117,12 @@ export function readyToPaste({ startedAt = 0, lastOutputAt = 0, sawOutput = fals
 }
 
 /** What the person reads while their message is held back, with the message in it, so that it is never lost. '' = nothing to say. */
+/** A chat whose session missed some of its messages, and no message that could take them along. */
+export function behindNote(behind, label = 'The agent') {
+  const n = Number(behind) || 0; if (!n) return '';
+  return `${label} does not know the last ${n === 1 ? 'message' : `${n} messages`} of this chat: Akron answered outside its session. To take them along, write your next message in the chat's box before you open the terminal.`;
+}
+
 export function heldMessageNote(hold, text, label = 'The agent') {
   if (!text || !hold) return '';
   const said = String(text).length > 300 ? `${String(text).slice(0, 300)}…` : String(text);
