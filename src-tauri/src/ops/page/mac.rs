@@ -620,7 +620,10 @@ unsafe extern "C-unwind" fn will_open_menu(this: &AnyObject, _: Sel, menu: &AnyO
 }
 
 /// WebKit has selected the word that was hit; the system says whether it is misspelt and what may have been meant.
-pub fn misspelt(word: &str) -> Option<Vec<String>> {
+pub fn misspelt(word: &str, tell: impl FnOnce(Option<Vec<String>>) + Send + 'static) {
+    tell(guesses(word));
+}
+fn guesses(word: &str) -> Option<Vec<String>> {
     // SAFETY: plain calls with live objects on the main thread.
     unsafe {
         let checker: Obj = msg_send![class(c"NSSpellChecker"), sharedSpellChecker];

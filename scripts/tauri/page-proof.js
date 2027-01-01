@@ -70,12 +70,12 @@ document.getElementById('login').addEventListener('submit', async (e) => {
 
     // ---- the right-click menu, in the app's own window
     await app.page(`{ const d = document.createElement('div'); d.id = 'proof'; d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#fff;color:#000;font:16px/20px sans-serif'; d.innerHTML = '<a id=pa href="https://example.com/x" style="position:absolute;left:10px;top:10px">a link</a><p id=pp style="position:absolute;left:10px;top:40px;margin:0">some plain words</p><textarea id=pt style="position:absolute;left:10px;top:80px;width:300px;height:40px">alice recieve bob</textarea><div id=own style="position:absolute;left:10px;top:200px">own menu</div><div id=stop style="position:absolute;left:210px;top:200px">stops it</div><input id=pw type=password value=secret style="position:absolute;left:10px;top:230px">'; document.body.append(d); const c = document.createElement('canvas'); c.width = 60; c.height = 40; const x = c.getContext('2d'); x.fillStyle = '#336699'; x.fillRect(0, 0, 60, 40); const i = new Image(); i.id = 'pi'; i.alt = 'a picture'; i.src = c.toDataURL(); i.style.cssText = 'position:absolute;left:10px;top:140px'; d.append(i); document.getElementById('own').addEventListener('contextmenu', (e) => e.preventDefault()); document.getElementById('stop').addEventListener('contextmenu', (e) => e.stopImmediatePropagation()); } true`);
-    const menuAt = async (id, prepare = '', dx = 20) => {
+    const menuAt = async (id, prepare = '', dx = 20, ms = 10000) => {
       await app.held();
       const at = await app.page(`${prepare}; (() => { const r = document.getElementById('${id}').getBoundingClientRect(); return { x: r.x + Math.min(${dx}, r.width / 2), y: r.y + Math.min(10, r.height / 2) }; })()`);
       await node(`win.webContents.once('context-menu', (_e, p) => { globalThis.__params = { ...p, frame: undefined }; }); globalThis.__params = null; await area.call('test', { label: win._label, do: 'rightClick', x: ${at.x}, y: ${at.y} }); return true;`);
       let held = [];
-      for (let i = 0; i < 40 && !held.length; i += 1) { await sleep(50); held = (await app.held()).filter((h) => h.op === 'menu.popup'); }
+      for (const end = Date.now() + ms; !held.length && Date.now() < end;) { await sleep(50); held = (await app.held()).filter((h) => h.op === 'menu.popup'); }
       return { items: held.length ? held[0].a.template.map((t) => (t.type === 'separator' ? '-' : `${t.label}${t.enabled === false ? ' (off)' : ''}`)) : null, template: held.length ? held[0].a.template : [], params: await node('return globalThis.__params') };
     };
     const press = (m, label) => node(`require('./electron-shim/menu').onMenuClick({ id: ${JSON.stringify(m.template.find((t) => t.label === label).id)} }); await wait(300); return true;`);
@@ -104,6 +104,16 @@ document.getElementById('login').addEventListener('submit', async (e) => {
       return `asked for ${path.basename(asked.a.defaultPath)}`;
     });
     await check('menu', 'a misspelt word in a text field', async () => { const m = await menuAt('pt', "document.getElementById('pt').focus()", 65); assert.strictEqual(m.params.selectionText, mac ? 'recieve' : '', 'on a Mac alone the click selects the word'); assert.strictEqual(m.params.isEditable, true); assert.strictEqual(m.params.misspelledWord, 'recieve', JSON.stringify(m.params)); assert.ok(m.params.dictionarySuggestions.includes('receive'), JSON.stringify(m.params.dictionarySuggestions)); return `${JSON.stringify(m.items)} ${JSON.stringify(m.params.dictionarySuggestions)}`; });
+    // Windows loads its dictionaries for the first word, which can take seconds; on the main thread the whole app would stand still meanwhile.
+    if (win32) await check('menu', 'while a word is looked up the app works on, and a click elsewhere is the one that counts', async () => {
+      const spelling = (more = '') => node(`return await area.call('test', { label: win._label, do: 'spelling'${more} });`); await spelling(', hold: 6000');
+      try {
+        await menuAt('pt', "document.getElementById('pt').focus()", 65, 0); const m = await menuAt('pa'); const { open } = await spelling();
+        assert.ok(m.items && m.items.includes('Copy Link Address'), JSON.stringify(m.items)); assert.strictEqual(open, 1, 'the word was answered before the other menu came');
+        for (const end = Date.now() + 30000; (await spelling()).open && Date.now() < end;) await sleep(100);
+        await sleep(500); assert.strictEqual((await spelling()).open, 0); assert.deepStrictEqual((await app.held()).filter((h) => h.op === 'menu.popup'), [], 'the menu of the word came over the other one');
+      } finally { await spelling(', hold: 0'); }
+    });
     const value = () => app.page("document.getElementById('pt').value");
     await check('menu', 'the word is replaced; undo and redo', async () => {
       await node("win.webContents.replaceMisspelling('receive'); await wait(400); return true;"); assert.strictEqual(await value(), 'alice receive bob');
@@ -127,7 +137,7 @@ document.getElementById('login').addEventListener('submit', async (e) => {
         try { for (let i = 0; i < 60 && !(got.open = await seen()) && !got.error; i += 1) await wait(50); await wait(300); const t = Date.now(); got.page = await win.webContents.executeJavaScript('6 * 7'); got.took = Date.now() - t; got.early = shut; await seen({ choose: 'First & last' }); await Promise.race([end, wait(5000)]); got.shut = shut; await wait(300); got.after = await seen(); } finally { channel.setFilter(hold); } return got;`, { ms: 30000 });
       assert.deepStrictEqual(r.open && r.open.names, ['First & last', '', 'Off', 'More'], JSON.stringify(r)); assert.strictEqual(r.page, 42); assert.strictEqual(r.early, false); assert.strictEqual(r.shut, true, JSON.stringify(r)); assert.strictEqual(r.chosen, 1, JSON.stringify(r)); assert.strictEqual(r.after, null); return JSON.stringify(r);
     });
-    await check('menu', 'a page that keeps the click for itself gets no second menu', async () => { const m = await menuAt('own'); assert.strictEqual(m.items, null); assert.strictEqual(m.params, null); });
+    await check('menu', 'a page that keeps the click for itself gets no second menu', async () => { const m = await menuAt('own', '', 20, 2000); assert.strictEqual(m.items, null); assert.strictEqual(m.params, null); });
     await check('menu', 'a page that stops the event on its way still gets the menu, twice', async () => { const took = []; for (let i = 0; i < 2; i += 1) { const t = Date.now(); const m = await menuAt('stop'); took.push(Date.now() - t); assert.ok(m.items && m.items.includes('Select All'), `${i}: ${JSON.stringify(m)}`); } return `${took.join(' and ')} ms`; });
     await check('menu', 'a key is told to the back end', async () => { const k = await node("return await new Promise((r) => { win.webContents.once('before-input-event', (_e, i) => r(i)); area.call('test', { label: win._label, do: 'key', key: 'j', code: 38 }); setTimeout(() => r(null), 3000); })"); assert.strictEqual(k && k.type, 'keyDown'); assert.strictEqual(k.key, 'j'); });
     await app.page("document.getElementById('proof').remove(); true").catch(() => {});
