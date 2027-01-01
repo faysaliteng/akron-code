@@ -33,7 +33,10 @@ All notable changes to **Akron Code** are documented here.
 
 - **Live typing.** Press the microphone or Command+Shift+M (Ctrl+Shift+M on Windows) and your words appear in the message box while you speak. Esc or a second press stops it and keeps the text.
 - **Read aloud.** Every answer has a small speaker. A switch reads each new answer while it is still being written. It falls silent when you speak or press stop.
-- **Talk.** Say "Hey Akron", or start a voice conversation: it listens, sends, reads the answer and listens again. You can cut in. You can give it another name.
+- **Talk.** Say "Hey Akron", or start a voice conversation: it listens, sends, reads the answer and listens again. You can cut in. You can give it another name. "Akron, what is new in this project?" is enough, too.
+- **It lets you finish.** In a talk it waits two seconds after your last word, and three and a half when the sentence is clearly not finished. "Stop" counts at once.
+- **It hears its name while others talk.** In a train or beside a television the nearer voice counts: it is heard when it calls, and its message ends when it ends.
+- **English with an accent stays English.** The precise model could write an English sentence with a strong accent in the letters of another language. Such a sentence is read once more as English.
 - **Bengali and its neighbours.** Voice typing writes Bengali in its own letters: choose Bengali under Settings, Voice, and the precise model. Answers in Bengali, Assamese, Kannada, Malayalam, Marathi, Nepali, Punjabi, Tamil, Telugu and more can be read by a natural voice, one download of 117 MB. The voices were recorded in India by AI4Bharat, IIT Madras (CC BY 4.0).
 - **Older processors.** The precise model wrote nonsense on processors without a function called VNNI: most Intel ones from before 2020 or so, AMD's from before Zen 4, nearly every Intel Mac. Akron Code now writes the numbers of that model another way there, once, in a few seconds; it stays the same model. The name of a language no longer stands in front of a sentence either.
 - **On your computer.** The speech models run on your own computer: 328 MB for the quick one, 560 MB for the precise one, fetched once when you choose it. Everything about voice is off until you switch it on, and the microphone opens only then.

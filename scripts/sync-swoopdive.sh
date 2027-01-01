@@ -15,15 +15,17 @@ for t in "$TO"/test/swoopdive-*.test.js; do if grep -q "require('\.\./\(app\|ben
 for h in "$TO"/test/helpers/*.js; do grep -qE "require\('\.\./\.\./(app|bench|tiny)/" "$h" || continue; n="$(basename "$h" .js)"; for t in "$TO"/test/swoopdive-*.test.js; do if grep -q "require('\./helpers/$n')" "$t"; then rm -f "$t"; fi; done; rm -f "$h"; done
 if [ "${WITH_VOICE:-}" = 1 ]; then # only when it is asked for: Akron has a wake name and a talk of its own, tested apart from the engine
 # Its voice: hearing, the wake name, the natural voices and the list of speech models with their checksums. What is Akron's own stands in electron/voice/ itself.
-VOICE="$TO/../electron/voice/lib"; mkdir -p "$VOICE"; for f in ears hear words letters names one-ear spotter models unpack mouth; do cp "$FROM/app/lib/$f.js" "$VOICE/$f.js"; done
+VOICE="$TO/../electron/voice/lib"; mkdir -p "$VOICE"; for f in ears hear words letters names one-ear spotter models unpack mouth indian-voices near own-voice sounds accent; do cp "$FROM/app/lib/$f.js" "$VOICE/$f.js"; done
 swap() { grep -qF "$2" "$VOICE/$1" || { echo "$1 has changed: \"$2\" is not in it any more" >&2; exit 1; }; FROM_TEXT="$2" TO_TEXT="$3" perl -0pi -e 's/\Q$ENV{FROM_TEXT}\E/$ENV{TO_TEXT}/g' "$VOICE/$1"; }
 swap words.js "[path.join(__dirname, '..', 'core', 'src', 'language.js'), path.join(__dirname, '..', '..', 'src', 'language.js')].find((f) => fs.existsSync(f))" "path.join(__dirname, '..', '..', '..', 'swoopdive', 'src', 'language.js')"
 swap words.js "const fs = require('fs'); const path = require('path');" "const path = require('path');"
 swap words.js "return BYES.has(flat(text)) || BYES.has(t);" "return BYED.has(flat(text)) || BYED.has(t);"
 swap words.js "const isBye = (text) =>" "const BYED = new Set([...BYES].map(flat)); // the way they are compared: \"tschüss\" is \"tschuss\"
 const isBye = (text) =>"
-swap ears.js "const { heard } = require('./quick');" "const heard = () => ''; // simple commands that need no AI are SwoopDive's own; here every sentence is one for the chat"
-swap ears.js "nameIs } = require('./words');" "nameIs } = require('../call');"
+swap ears.js "const { heard } = require('./quick');" "const heard = () => ''; /* simple commands that need no AI are SwoopDive's own; here every sentence is one for the chat */"
+swap ears.js "hangs } = require('./words');" "hangs } = require('../call');"
+swap accent.js "require('../../src/language')" "require('../../../swoopdive/src/language')"
+swap accent.js "apart } = require('./words');" "apart } = require('../call');"
 swap models.js "or a newer SwoopDive." "or a newer Akron Code."
 swap models.js "your own name for SwoopDive:" "the name you call:"
 fi

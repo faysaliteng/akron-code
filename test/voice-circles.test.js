@@ -42,5 +42,6 @@ test('the part that listens hears such a sound once more, then without the langu
   assert.strictEqual(await once(() => ROUND), '', 'nothing goes into the chat');
   const any = async (f) => { reads = f; heard = []; id += 1; const mine = id; port.emit('message', { data: { op: 'once', id: mine, samples: new Float32Array(1600).fill(1), lang: '' } }); return (await until(() => said.find((m) => m.kind === 'once' && m.id === mine))).text; };
   assert.strictEqual(await any(() => 'language German. Schreib bitte eine Nachricht.'), 'Schreib bitte eine Nachricht.'); assert.deepStrictEqual(heard, ['first any']);
+  assert.strictEqual(await any((h) => (h === 'first English' ? 'Alex, open the calculator.' : 'آليكس، أوكن ذاكل كيلاتير.')), 'Alex, open the calculator.', 'English with an accent is read once more as English');
   assert.strictEqual(await any((h) => (h === 'first German' ? 'Schreib eine Nachricht.' : 'language German')), 'Schreib eine Nachricht.', 'only the name: heard once more as that language'); assert.strictEqual(await any(() => 'language None'), '');
 });
