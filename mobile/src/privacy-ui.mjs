@@ -17,8 +17,8 @@ export const DISCLOSURE = [
 
 export const SPEECH = 'When you speak a message, the phone’s own speech recognition turns it into text, on the phone itself where the phone can do that; otherwise the phone’s speech service (Apple’s on an iPhone, for example Google’s on Android) gets the sound. Akron Remote gets the text only and keeps no sound.';
 
-/** `native` is window.AkronNative (its secure store); `asks`: whether the app asks before the first message. Returns { allowSend, withdraw, open, mount }. */
-export function installPrivacy({ native, asks = true, doc = document, now = () => new Date() } = {}) {
+/** `native` is window.AkronNative (its secure store); `asks`: whether the app asks before the first message; `report` opens the form of report-ui.mjs. Returns { allowSend, withdraw, open, mount }. */
+export function installPrivacy({ native, asks = true, report = null, doc = document, now = () => new Date() } = {}) {
   const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
   const button = (cls, text, onclick) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = onclick; return b; };
   const allowedAt = async () => { try { return (await native.store.get(ALLOW_KEY)) || ''; } catch (_) { return ''; } };
@@ -70,7 +70,8 @@ export function installPrivacy({ native, asks = true, doc = document, now = () =
       const kept = el('p', 'muted', 'If you allow notifications, akroncode.dev keeps this device’s notification address to send them. “Forget this computer” in the menu, while connected, removes it there.');
       kept.style.margin = '0';
       const speech = el('p', 'muted', SPEECH); speech.style.margin = '0';
-      body.append(speech, kept, link(PRIVACY_URL, 'Privacy policy'), link(CONTACT_URL, 'Contact us, or report a harmful answer'));
+      body.append(speech, kept, link(PRIVACY_URL, 'Privacy policy'), link(CONTACT_URL, 'Contact us'));
+      if (report) body.appendChild(button('new-chat', 'Report a harmful answer', () => { close(); report({ sheet, button, el }); }));
     });
   }
 

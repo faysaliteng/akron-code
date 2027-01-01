@@ -29,6 +29,7 @@ import { StatusBar, Style } from '@capacitor/status-bar';
 import { App } from '@capacitor/app';
 import { installSync } from './sync-ui.mjs';
 import { installPrivacy } from './privacy-ui.mjs';
+import { openReport } from './report-ui.mjs';
 import { ASKED_KEY, installPermissions } from './permissions-ui.mjs';
 import { installSpeech } from './speech-ui.mjs';
 import { installDemo } from './demo.mjs';
@@ -172,8 +173,8 @@ try {
 } catch (_) {}
 
 // "Privacy and support" in the menu, on both systems (Google Play asks for the privacy policy inside the app, and for a way
-// to report a harmful answer). iPhone and iPad also ask once before the first message (App Store rule 5.1.2).
-const privacy = installPrivacy({ native: window.AkronNative, asks: IOS });
+// to report a harmful answer without leaving the app). iPhone and iPad also ask once before the first message (App Store rule 5.1.2).
+const privacy = installPrivacy({ native: window.AkronNative, asks: IOS, report: (parts) => openReport({ http: CapacitorHttp, platform: Capacitor.getPlatform(), addMic: speech && speech.addMic, ...parts }) });
 if (IOS) {
   window.AkronNative.allowSend = privacy.allowSend;
   window.AkronNative.forgetAllowSend = privacy.withdraw;

@@ -181,6 +181,7 @@ final class Walk: XCTestCase {
         }
         step("permissions and app lock") { self.tap("Menu") && self.tap("Permissions and app lock") && self.sees("App lock") && self.page.switches.firstMatch.exists ? nil : self.all() }
         step("privacy and support") { self.tap("Done") && self.tap("Menu") && self.tap("Privacy and support") && self.sees("Privacy policy") ? nil : self.all() }
+        step("the report form opens; nothing is sent from here") { self.tap("Report a harmful answer") && self.sees("Send report") && self.tap("Close") ? nil : self.all() }
         step("closed and opened again") { self.app.terminate(); self.open(); return self.sees("Connected to", 60) ? nil : self.all() }
         step("the computer saw sealed messages only") { let s = self.ask("/sealed"); return s.hasPrefix("sealed") ? nil : s }
         step("forget the computer") { self.tap("Menu") && self.tap("Forget this computer") && self.tap("Tap again") && self.sees("Connect to your computer", 40) && self.until(10) { self.ask("/count") == "0" } ? nil : self.all() }

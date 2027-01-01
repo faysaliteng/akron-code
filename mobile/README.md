@@ -10,7 +10,9 @@ iPhone and iPad, because the ML Kit plugin does not support Swift packages (`cap
 it; that is expected). On iPhone and iPad the app also asks once, before the first message, whether
 what is typed may go to the AI service chosen on the computer, and has *Privacy and support* in the
 menu (`src/privacy-ui.mjs`; App Review Guidelines 5.1.1, 5.1.2 and 1.5). Android has *Privacy and
-support*, too, without the question. `test/store.test.mjs` keeps both.
+support*, too, without the question. `test/store.test.mjs` keeps both. *Report a harmful answer* is
+in the same place (`src/report-ui.mjs`; Google Play asks for it inside the app): what stands in the box
+goes to the website's problem reports (`POST /api/crash`), with the version and the kind of phone.
 
 - **First start** (`src/permissions-ui.mjs`): one page says what the app may use and why; *Continue*
   then lets the phone ask for everything in one go (iPhone: camera, microphone and speech
