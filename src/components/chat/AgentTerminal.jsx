@@ -6,7 +6,7 @@ import '../../styles/agent-terminal.css';
 import { tildePath } from '../../utils/homePath.js';
 import { sendDesktopNotification } from '../../utils/appHelpers.jsx';
 import {
-  canResume, startCommand, promptTitle, pasteSequence, readyToPaste, createTermStatus, statusNotice, STATUS_TEXT,
+  canResume, startCommand, promptTitle, pasteSequence, readyToPaste, heldMessageNote, behindNote, createTermStatus, statusNotice, STATUS_TEXT,
 } from '../../utils/agentTermSession.js';
 
 // Item 63 (owner, 2 Dec 20:07: "Orca have CLI also chat mode"): the Terminal surface.
@@ -20,6 +20,8 @@ export function agentCommand(agent, runtimes = []) {
   const row = (runtimes || []).find((r) => r && r.id === agent.runtime);
   if (!row || row.source === 'missing') return '';
   // The binary Akron manages (absolute), so PATH order never picks another copy.
+  // (Windows: what Akron installed is on its PATH by name; a Codex that came with an editor is not. Its terminal is PowerShell.)
+  if (row.source === 'editor' && /^[A-Za-z]:\\/.test(row.binPath || '')) return `& '${row.binPath.replace(/'/g, "''")}'`;
   const bin = row.binPath && /^\//.test(row.binPath) ? row.binPath : (row.bin || '');
   if (!bin) return '';
   return /^[\w@%+=:,./-]+$/.test(bin) ? bin : `'${bin.replace(/'/g, `'\\''`)}'`;
@@ -47,7 +49,7 @@ export function continueInChatError(r, label) {
   return (r && r.error) ? `Could not read the ${label} session: ${String(r.error).split('\n')[0]}` : `Could not read the ${label} session.`;
 }
 
-export function AgentTerminal({ cwd, agentId, convId = null, settings = null, takeDraft = null, onAgentChange, onSwitchToChat, onOpenAccounts, onSendToAgent, onContinueInChat, theme, Icon, inPane = false }) {
+export function AgentTerminal({ cwd, agentId, convId = null, settings = null, takeDraft = null, getSaid = null, onAgentChange, onSwitchToChat, onOpenAccounts, onSendToAgent, onContinueInChat, theme, Icon, inPane = false }) {
   const [runtimes, setRuntimes] = useState(null);
   const [run, setRun] = useState(0); // bump to restart the terminal
   const [fresh, setFresh] = useState(false); // "New session": do not reopen the chat's session
@@ -71,7 +73,7 @@ export function AgentTerminal({ cwd, agentId, convId = null, settings = null, ta
       if (api.runtimeResolve) {
         const rows = await Promise.all(CLI_AGENTS.map(async (a) => {
           const r = await api.runtimeResolve(a.runtime).catch(() => null);
-          return r && r.ok ? { id: a.runtime, bin: a.cli, binPath: r.bin, source: r.source } : { id: a.runtime, source: 'missing' };
+          return r && r.ok ? { id: a.runtime, bin: a.cli, binPath: r.bin, source: r.source, screenArgs: r.screenArgs || [] } : { id: a.runtime, source: 'missing' };
         }));
         setRuntimes(rows);
         return;
@@ -102,7 +104,8 @@ export function AgentTerminal({ cwd, agentId, convId = null, settings = null, ta
     setResume(null);
     const api = window.autobot || {};
     if (!convId || !canResume(agent.id) || !api.cliResumeId) { setResume({ ok: false }); return undefined; }
-    api.cliResumeId(convId, agent.id).then((r) => { if (!off) setResume(r && r.ok ? r : { ok: false }); }).catch(() => { if (!off) setResume({ ok: false }); });
+    const said = ((getSaid && getSaid(convId)) || []).map((m) => ({ role: m.role, content: m.content })); // what its session missed goes along with the first message
+    api.cliResumeId(convId, agent.id, said).then((r) => { if (!off) setResume(r || { ok: false }); }).catch(() => { if (!off) setResume({ ok: false }); });
     return () => { off = true; };
   }, [convId, agent.id]);
 
@@ -119,15 +122,16 @@ export function AgentTerminal({ cwd, agentId, convId = null, settings = null, ta
     const prompt = !tookDraftRef.current && takeDraft ? String(takeDraft() || '') : '';
     tookDraftRef.current = true;
     const plat = (typeof navigator !== 'undefined' && navigator.platform) || '';
-    const sc = startCommand({ bin: cmd, agentId: agent.id, resumeId, prompt, platform: plat });
-    setLaunch({ key, dir, resumed: Boolean(resumeId), command: sc.command, paste: sc.paste, title: promptTitle(prompt) || agent.cli });
+    const missed = fresh ? {} : resume; // New session: on purpose without the chat
+    const sc = startCommand({ bin: cmd, agentId: agent.id, resumeId, prompt, before: missed.before, platform: plat, screenArgs: ((runtimes || []).find((r) => r && r.id === agent.runtime) || {}).screenArgs });
+    setLaunch({ key, dir, resumed: Boolean(resumeId), command: sc.command, paste: sc.paste, before: (sc.paste && missed.before) || '', note: missed.before && sc.paste ? '' : behindNote(missed.behind, agent.label), title: promptTitle(prompt) || agent.cli });
   }, [ready, cmd, resume, fresh, run, cwd, agent.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Akron's status for the agent's own screen, and a notification when it needs you or is done.
   const [status, setStatus] = useState('starting');
   const [backNote, setBackNote] = useState(''); // why Continue in chat brought nothing
   const [bringing, setBringing] = useState(false);
-  const live = useRef({ pty: null, tracker: null, startedAt: 0, lastOut: 0, sawOut: false, paste: '' });
+  const live = useRef({ pty: null, tracker: null, startedAt: 0, lastOut: 0, sawOut: false, paste: '', before: '' });
   const labelRef = useRef(agent.label);
   labelRef.current = agent.label;
   const settingsRef = useRef(settings);
@@ -146,11 +150,12 @@ export function AgentTerminal({ cwd, agentId, convId = null, settings = null, ta
   // siNonce: the tab's shell-integration nonce; without it the tracker ignores the command marks
   // and the terminal could never read "Exited" / "Failed".
   const onStartTab = useCallback((id, siNonce = '') => {
-    live.current = { pty: id, tracker: createTermStatus({ nonce: typeof siNonce === 'string' ? siNonce : '' }), startedAt: Date.now(), lastOut: 0, sawOut: false, paste: (launchRef.current && launchRef.current.paste) || '', broughtTo: 0 };
-    setBackNote('');
+    live.current = { pty: id, tracker: createTermStatus({ nonce: typeof siNonce === 'string' ? siNonce : '' }), startedAt: Date.now(), lastOut: 0, sawOut: false, paste: (launchRef.current && launchRef.current.paste) || '', before: (launchRef.current && launchRef.current.before) || '', broughtTo: 0 };
+    setBackNote((launchRef.current && launchRef.current.note) || '');
     statusRef.current = 'starting';
     setStatus('starting');
   }, []);
+  const onTyped = useCallback((id, data) => { const L = live.current; if (L.tracker && id === L.pty) L.tracker.typed(data); }, []);
   useEffect(() => {
     const api = window.autobot || {};
     const offData = api.onIdePtyData ? api.onIdePtyData((evt) => {
@@ -168,8 +173,13 @@ export function AgentTerminal({ cwd, agentId, convId = null, settings = null, ta
       if (!L.tracker) return;
       const now = Date.now();
       // A first prompt the CLI takes only in its input box: pasted once its screen is drawn and quiet.
-      if (L.paste && now - L.startedAt > 1500 && readyToPaste({ startedAt: L.startedAt, lastOutputAt: L.lastOut, sawOutput: L.sawOut, now })) {
-        const text = L.paste; const id = L.pty; L.paste = '';
+      // Not into a question of its own (that would answer it) and not into the shell after it ended (that would run it).
+      const held = L.paste ? heldMessageNote(L.tracker.hold, L.paste, labelRef.current) : '';
+      if (held) { if (L.held !== held) { L.held = held; setBackNote(held); } if (L.tracker.hold === 'ended') L.paste = ''; }
+      if (L.paste && now - L.startedAt > 1500 && readyToPaste({ startedAt: L.startedAt, lastOutputAt: L.lastOut, sawOutput: L.sawOut, now, quietMs: L.tracker.loading ? 5000 : 900, hold: L.tracker.hold })) {
+        const text = L.before + L.paste; const id = L.pty; L.paste = '';
+        if (L.before) setResume((r) => (r && r.ok ? { ...r, behind: 0, before: '' } : r)); // this session knows them now, also after Restart; a new one would not
+        if (L.held) { L.held = ''; setBackNote(''); }
         try { api.idePtyWrite({ id, data: pasteSequence(text) }); setTimeout(() => { try { api.idePtyWrite({ id, data: '\r' }); } catch (_) {} }, 80); } catch (_) {}
       }
       moveTo(L.tracker.tick(now));
@@ -262,6 +272,7 @@ export function AgentTerminal({ cwd, agentId, convId = null, settings = null, ta
             initialCommand={launch.command}
             firstTabTitle={launch.title}
             onStartTab={onStartTab}
+            onTyped={onTyped}
             onSendToAgent={onSendToAgent ? (txt, opts) => {
               const prompt = opts && opts.raw ? String(txt || '') : terminalSnippetPrompt(txt, agent.label, cwd);
               if (prompt) onSendToAgent(prompt);

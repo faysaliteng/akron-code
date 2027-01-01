@@ -2264,7 +2264,7 @@ async function swarm(goal, opts = {}) {
         worktreeInfo = { gitRoot, wtDir: taken.dir, wtBranch, baseHead, reused: taken.reused };
       } catch (e) {
         worktreeInfo = null;
-        const why = String((e && (e.stderr || e.message)) || e || 'unknown error').split(/\r?\n/).find(Boolean) || 'unknown error';
+        const why = require('./git-turns').reasonOf(e);
         if (task.inPlace === true || opts.worktreeFallback === 'in-place') {
           emit({ type: 'swarm', phase: 'no-worktree', taskId: String(task.id), reason: why.slice(0, 300) });
         } else {

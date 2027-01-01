@@ -42,7 +42,7 @@ function fakeSession() {
     call: (name, args, id) => s.onEvent({ kind: 'toolCall', id: id || `c${s.sent.length + 1}`, name, args }) };
   return s;
 }
-function harness({ buttonTitle = 'OK', confirm = async () => true, monitor = null, judge = null } = {}) {
+function harness({ buttonTitle = 'OK', confirm = async () => true, monitor = null, judge = null, more = {} } = {}) {
   let t = 1000;
   const now = () => t;
   const advance = (ms) => { t += ms; };
@@ -51,7 +51,7 @@ function harness({ buttonTitle = 'OK', confirm = async () => true, monitor = nul
   // Every input changes the screen: the stream has a new frame after it.
   for (const k of ['node', 'clickAt', 'type', 'key', 'scroll']) { const inner = native[k]; native[k] = async (o) => { const r = await inner(o); watcher.bump(); return r; }; }
   const events = []; const ledger = []; const journal = [];
-  const loop = createLiveLoop({ approvals: 'ask', native, watcher, gate, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }), confirm, requestGrant: async () => true, monitor, judge,
+  const loop = createLiveLoop({ approvals: 'ask', native, watcher, gate, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }), confirm, requestGrant: async () => true, monitor, judge, ...more,
     // The fake clock advances with every sleep except the frame loop's own interval (fps 1 → exactly 1000 ms), so a
     // command's observation → command time is what the test set, not the frame loop's ticks.
     audit: (e) => ledger.push(e), journal: { append: (e) => journal.push(e) }, emit: (e) => events.push(e), now, sleep: async (ms) => { if (ms !== 1000) advance(ms); await tick(); }, fps: 1, keyframeMs: 1e9 });
@@ -767,4 +767,36 @@ test('a spoken wish to throw something out is a wish to delete, in many language
   for (const w of ['throw out the clip with the thumb','Cut the first five seconds of the arrival, throw out the clip with the thumb','throw away the blurry photos','throw the blurry ones out','get rid of the old draft','take out the second song','take the second song out','cut the last scene out','bin the old invoices','trash those files','toss it out','discard the changes','wipe the list','I do not want the green tea any more',"I don't need this file anymore",'I no longer need the scarf','schmeiß den Clip mit dem Daumen raus','wirf die alten Fotos weg','nimm das zweite Lied raus','lösche den Entwurf','weg damit','jette les vieilles photos','enlève le clip avec le pouce','retire la deuxième chanson','tira la canción 3 y guarda','quita la segunda foto','quítala','borra eso','togli la seconda foto','butta via le foto vecchie','apaga a segunda foto','joga essa foto fora','verwijder de tweede foto','gooi de oude foto weg','haal dat weg','usuń drugie zdjęcie','wyrzuć stare pliki','убери второе фото','выброси старые файлы','видали фото','smaž druhou fotku','töröld a képet','șterge poza','ta bort bilden','slet billedet','poista kuva','ikinci fotoğrafı sil','xóa ảnh thứ hai','hapus foto kedua','σβήσε τη φωτογραφία','দ্বিতীয় ছবিটা বাদ দাও','পুরনো ছবি ফেলে দাও','ছবিটা মুছে দাও','पुराना फोटो हटा दो','दूसरा गाना निकाल दो','احذف الصورة','پرانی تصویر ہٹا دو','عکس را حذف کن','绿茶不要了，换成一包大吉岭红茶','把第二张扔掉','二枚目を捨てて','두 번째 사진 빼 줘','ลบรูปที่สอง','இரண்டாவது படத்தை நீக்கு','రెండో ఫోటో తొలగించు','מחק את התמונה']) { assert.ok(says(w, 'delete'), w); assert.ok(!forbids(w, 'delete'), w); }
   for (const w of ['call the film Our Summer','order one pack of green tea','take out a loan calculator','take out an ad','write to Lena that I am back','drop the file into the folder','put it away in the box','send the letter','how do I get out of here','make the list clear','open the bin folder','play music','tell him to throw the ball','cut the first five seconds','zeig mir den Weg','mach das Licht an','wie komme ich raus','je veux partir','quiero salir','la tira cómica','quita-se','kuva on hyvä','silent mode on','sort by size','retired people','virement de 20 euros','le virus','find photos of the sea','what does the fox say','copy the text out loud','take a photo','read it out','work it out','print it out','figure out the sum','cut the paper','quite good','wisdom quotes','silver spoon','slettet du es?','fold it in half','cancel the order','open Notes']) assert.ok(!says(w, 'delete'), w);
   for (const w of ['do not throw anything away',"don't throw the clip out",'never get rid of my files','wirf nichts weg','nimm nichts raus','ne jette rien','no quites la foto','do not discard the changes','gooi niets weg','ne supprime rien']) assert.ok(forbids(w, 'delete'), w);
+});
+
+test('live: whoever clicks or types has the computer; it goes on the moment they let go, and never makes them wait for it', async () => {
+  for (const [how, kind, waits, least, most] of [['they let go', 'click', true, 550, 1100], ['they stop typing', 'key', true, 1100, 1800], ['they say so', 'key', true, 0, 600], ['only the mouse moved', 'mouse', true, 500, 1100], ['the setting is off', 'click', false, 500, 1100]]) {
+    const sub = []; const monitor = { start: () => {}, stop: () => {}, on: (fn) => { sub.push(fn); return () => {}; }, status: () => ({}) };
+    const h = harness({ monitor, more: { givesWay: () => waits } }); const s = fakeSession(); const run = h.loop.run({ task: 'type', openSession: s.open }); await settle();
+    h.advance(50); sub[0]({ type: 'input', kind, at: h.now() }); if (how === 'they say so') await h.loop.hold(false);
+    for (let i = 0; i < 40 && !h.events.some((e) => e.kind === 'resumed'); i++) { h.watcher.bump(); await settle(); }
+    const p = h.events.find((e) => e.kind === 'paused'); const on = h.events.find((e) => e.kind === 'resumed'); h.loop.stop('user'); h.watcher.bump(); await settle(); await run;
+    assert.ok(p && on, `${how}: it waits and goes on`); assert.strictEqual(!!p.yours, waits && kind !== 'mouse', `${how}: whose turn it is`);
+    assert.ok(on.afterMs >= least && on.afterMs <= most, `${how}: went on after ${on.afterMs} ms`);
+  }
+});
+
+test('live: a click on a line of the text that is being written sets the cursor, also when the line speaks of posting; the real Post button and its words are still held until the user says yes', async () => {
+  const LINE = { x: 110, y: 110, w: 180, h: 20 }; const BOX = { x: 100, y: 100, w: 300, h: 80 }; const POST = { x: 320, y: 190, w: 60, h: 30 };
+  const shown = (kind, label, f, more = {}) => ({ id: `e${label.length}`, index: 1, role: '', kind, label, value: '', frame: f, center: { x: f.x + f.w / 2, y: f.y + f.h / 2 }, windowIndex: 1, enabled: true, actions: [], ...more });
+  const run = async ({ over, kind = 'text area', at, elements, said }) => {
+    const h = rig({ native: { hit: async () => ({ ok: true, hit: true, snap: 's9', pid: 7, app: { name: 'Fake', bundleId: 'com.fake', pid: 7 }, node: { i: 0, snap: 's9', actions: [], ...over } }) }, deps: { asksFirst: Object.assign((what) => what === 'send', { reads: (what) => what === 'send' }) },
+      snapshot: { windowFrame: { x: 0, y: 0, w: 400, h: 200 }, elements: elements || [shown(kind, 'Post text', BOX, { value: 'Lovely day at the lake. I will post the photos' }), shown('button', 'Post', POST)] } });
+    const s = fakeSession(); const job = h.loop.run({ task: 'add that the photos come tomorrow', openSession: s.open }); await settle(); s.call('click', { x: at[0], y: at[1], frame_id: last(s), ...(said ? { target: said } : {}) }); for (let i = 0; i < 40 && !s.results.length; i++) await settle(20); const r = (s.results[0] || { result: {} }).result; await h.loop.stop('test'); await settle(); await job.catch(() => {}); return { ok: r.ok === true, clicked: h.native.calls.some((c) => c[0] === 'clickAt' || c[0] === 'node'), why: r.reason || '' }; };
+  const text = (title, f) => ({ role: 'AXStaticText', title, x: f.x, y: f.y, w: f.w, h: f.h });
+  for (const kind of ['text area', 'field', 'search field']) { const a = await run({ kind, over: text('I will post the photos', LINE), at: [60, 60] }); assert.ok(a.ok && a.clicked, `${kind}: the click goes into the draft: ${a.why}`); }
+  const b = await run({ over: { role: 'AXButton', title: 'Post', x: POST.x, y: POST.y, w: POST.w, h: POST.h }, at: [175, 102] }); assert.ok(!b.ok && !b.clicked, 'the button is held');
+  const c = await run({ over: text('Post', POST), at: [175, 102] }); assert.ok(!c.ok && !c.clicked, 'and so are the words on the button');
+  const e = await run({ over: text('Send it', { x: 340, y: 110, w: 50, h: 20 }), at: [182, 60] }); assert.ok(!e.ok && !e.clicked, 'words that do not stand in the draft are a button without a role');
+  const bare = { role: 'AXGroup', title: '', x: BOX.x, y: BOX.y, w: BOX.w, h: BOX.h }; const g = await run({ over: bare, at: [100, 70], said: 'end of the post text' }); assert.ok(g.ok && g.clicked, `a part of the draft without a name: ${g.why}`); const k = await run({ over: bare, at: [100, 70], said: 'Post button' }); assert.ok(!k.ok && !k.clicked, 'the AI itself speaks of a button');
+  // The hint of an empty field, or its name, is a click into it: it was held as a press of "Post".
+  const HINT = { x: 104, y: 104, w: 120, h: 20 }; const empty = [shown('text area', 'Post text', BOX), shown('button', 'Post', POST)]; const full = [shown('text area', 'Post text', BOX, { value: 'Lovely day at the lake.' }), shown('button', 'Post', POST)];
+  for (const [over, elements] of [[text('Post your reply', HINT), empty], [{ ...text('Post your reply', { ...BOX, w: 290 }), role: 'AXGroup' }, empty], [text('Post text', BOX), full]]) { const x = await run({ over, at: [60, 57], elements }); assert.ok(x.ok && x.clicked, `${over.role} "${over.title}": ${x.why}`); }
+  for (const [over, elements] of [[text('Send', HINT), full], [text('Send', HINT), [...empty, shown('button', 'Send', HINT)]], [text('Send', { x: 350, y: 110, w: 40, h: 20 }), empty]]) { const x = await run({ over, at: [(over.x + 10) / 2, (over.y + 10) / 2], elements }); assert.ok(!x.ok && !x.clicked, 'a "Send" that is not the hint of an empty field is held'); }
+  const d = await run({ over: text('Post', { x: 340, y: 150, w: 40, h: 20 }), at: [180, 80], elements: [shown('text area', 'Post text', BOX), shown('button', 'Post', { x: 330, y: 145, w: 60, h: 30 })] }); assert.ok(!d.ok && !d.clicked, 'a button that lies on the text field stays one');
 });

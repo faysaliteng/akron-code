@@ -80,6 +80,70 @@ test('paste: bracketed, escape characters removed; waits for the screen to be dr
   assert.strictEqual(readyToPaste({ startedAt: 0, lastOutputAt: 0, sawOutput: false, now: 20000 }), true, 'gives up waiting after 20 s');
 });
 
+// What the real programs drew at their first start in a new folder on 1 Jan 2027 (the folder's name and the colours left out).
+const OPENINGS = {
+  'Claude Code 2.1.357': '\x1b[2G\x1b[1mTrust\x1b[8Gthis\x1b[13Gfolder?\x1b[22m\r\r\n\x1b[2GFiles\x1b[8Ghere\x1b[13Gcan\x1b[17Grun\x1b[21Gcode\x1b[26Gwithout\x1b[34Gasking.\r\r\n\x1b[2G❯\x1b[4GNo,\x1b[8Gexit\r\r\n\x1b[4GYes,\x1b[9GI\x1b[11Gtrust\x1b[17Gthis\x1b[22Gfolder\r\r\n\r\r\n\x1b[2Genter\x1b[8Gto\x1b[11Gconfirm\x1b[19G·\x1b[21Gesc\x1b[25Gto\x1b[28Gcancel\r\r\n',
+  'the same in a repository': '\x1b[2GTrust\x1b[8Gthis\x1b[13Grepository?\r\r\n\x1b[2G❯\x1b[4GNo,\x1b[8Gexit\r\r\n\x1b[4GYes,\x1b[9GI\x1b[11Gtrust\x1b[17Gthis\x1b[22Grepository\r\r\n',
+  'Codex 0.180, hooks': '\x1b[2;3H\x1b[1mHooks \x1b[2;10Heed review\x1b[3;3H9 hooks are new or changed.\x1b[7;1H› 1. Review hooks\x1b[8;3H2.\x1b[8;6HTrust\x1b[8;12Hall\x1b[8;16Hand\x1b[8;20Hcontinue\x1b[11;3H\x1b[1menter\x1b[22m\x1b[2m confirm · \x1b[1mesc\x1b[22m skip',
+  'Codex 0.180, only its own signal': '\x1b]7501;state=blocked:app=codex:kind=permission:id=startup/hooks\x1b\\',
+  'Grok 1.0.122': 'Do you trust the contents of this directory?\r\nGrok Build may run or modify contents in this directory, posing security risks.\r\nYes, proceed y\r\nNo, quit n',
+  'Cursor': '⚠ Workspace Trust Required\r\nCursor Agent can execute code and access files in this directory.\r\nDo you trust the contents of this directory?\r\n▶ [a] Trust this workspace\r\n[q] Quit\r\nUse arrow keys to navigate, Enter to select, or press the key shown',
+  'some other opening list': 'Choose a theme\r\n❯ Dark\r\n  Light\r\nPress Enter to continue',
+};
+test('whatever a program asks before it begins, the typed message waits for the person\'s own answer, and then goes in', async () => {
+  const { createTermStatus, readyToPaste, heldMessageNote } = await esm();
+  for (const [name, screen] of Object.entries(OPENINGS)) {
+    const st = createTermStatus(); st.feed(screen, 1000); assert.strictEqual(st.hold, 'asks', name); assert.strictEqual(st.state, 'needs-you', name);
+    assert.strictEqual(readyToPaste({ startedAt: 0, lastOutputAt: 1000, sawOutput: true, now: 60000, hold: st.hold }), false, name); assert.match(heldMessageNote(st.hold, 'Hello', 'X'), /once you have answered/);
+    // Looking through the list, and what the terminal answers by itself, is no answer.
+    for (const d of ['\x1b[B', '\x1b[I', '\x1b[1;1R', '\x1b[?62;22c']) st.typed(d, 2000); st.feed('\x1b[9;1H❯', 2100); st.tick(9000); assert.strictEqual(st.hold, 'asks', `${name}: an arrow is no answer`);
+    // Return, and a small screen after it (under 200 letters): half a second is too early, two seconds are enough.
+    st.typed('\r', 10000); st.feed('\x1b[2J> ', 10100); st.tick(10600); assert.strictEqual(st.hold, 'asks', name); st.tick(11700); assert.strictEqual(st.hold, '', `${name}: answered`);
+    // The next question right after the first one holds it again.
+    st.feed('Press Enter to continue', 11800); assert.strictEqual(st.hold, 'asks', `${name}: and another one`);
+  }
+  // No answer, no change of the screen: it goes on waiting. Once it works, a list that the person opens is theirs.
+  const st = createTermStatus(); st.feed(OPENINGS['Grok 1.0.122'], 1); st.tick(600000); assert.strictEqual(st.hold, 'asks');
+  const at = createTermStatus(); at.feed('Working (2s • esc to interrupt)', 1); at.feed('Select a model\r\nenter to select', 2); assert.strictEqual(at.hold, '');
+});
+
+test('Codex: its screen is there before its question, so a first screen that is still loading gets more time', async () => {
+  const { createTermStatus } = await esm(); const st = createTermStatus();
+  st.feed('>_ OpenAI Codex (v0.180.0) \x1b[3;1Hloading\r\n› Ask Codex to do anything', 270); assert.strictEqual(st.loading, true); st.feed('? for shortcuts', 275); assert.strictEqual(st.loading, true, 'the same screen in pieces');
+  st.feed('model: gpt-6.2-sol', 1240); assert.strictEqual(st.loading, false);
+  const ui = fs.readFileSync(path.join(__dirname, '..', 'src/components/chat/AgentTerminal.jsx'), 'utf8'); assert.match(ui, /quietMs: L\.tracker\.loading \? 5000 : 900/); assert.match(ui, /onTyped=\{onTyped\}/);
+});
+
+test('Codex opens its own screen without the background server that only a whole installation has', async () => {
+  const { startCommand } = await esm(); const id = '019a0b1c-aaaa-bbbb-cccc-1234567890ab';
+  assert.strictEqual(startCommand({ bin: '/x/codex', agentId: 'chatgpt', resumeId: id, screenArgs: ['--no-daemon'] }).command, `/x/codex resume ${id} --no-daemon`);
+  assert.strictEqual(startCommand({ bin: '/x/codex', agentId: 'chatgpt', prompt: 'Fix it', screenArgs: ['--no-daemon'], platform: 'MacIntel' }).command, "/x/codex --no-daemon 'Fix it'");
+  assert.strictEqual(startCommand({ bin: '/x/codex', agentId: 'chatgpt', screenArgs: ['--a; rm x', '$(x)'] }).command, '/x/codex', 'nothing else gets into the line');
+  const { screenArgs } = require('../electron/codex-newest'); const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'akron-codex-'));
+  const put = (name, help, code = 0) => { const js = path.join(dir, `${name}.js`); fs.writeFileSync(js, `console.log(${JSON.stringify(help)}); process.exit(${code});`); const f = path.join(dir, process.platform === 'win32' ? `${name}.cmd` : name); fs.writeFileSync(f, process.platform === 'win32' ? `@"${process.execPath}" "${js}" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 }); return f; };
+  try {
+    assert.deepStrictEqual(await screenArgs(put('new', 'Options:\n      --no-daemon\n          Run without the background server')), ['--no-daemon']);
+    assert.deepStrictEqual(await screenArgs(put('old', 'Options:\n  -m, --model <MODEL>')), [], 'an older one does not know the word and would end at it');
+    assert.deepStrictEqual(await screenArgs(put('broken', '--no-daemon', 1)), []); assert.deepStrictEqual(await screenArgs(path.join(dir, 'not-there')), []);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a typed message never answers the question whether the folder is trusted, and never goes to the shell after the program ended', async () => {
+  const { createTermStatus, readyToPaste, heldMessageNote } = await esm(); const late = { startedAt: 0, lastOutputAt: 1000, sawOutput: true, now: 60000 };
+  for (const q of ['Quick safety check: Is this a project you created or one you trust?\n❯ 1. Yes, I trust this folder\n  2. No, exit', 'Do\x1b[1Cyou\x1b[1Ctrust\x1b[1Cthe\x1b[1Cfiles\x1b[1Cin\x1b[1Cthis\x1b[1Cfolder?', 'Do you trust the contents of this directory?\n› 1. Yes, continue\n  2. No, quit']) {
+    const st = createTermStatus(); assert.strictEqual(st.feed(q, 500), 'needs-you', q); assert.strictEqual(st.hold, 'asks');
+    assert.strictEqual(readyToPaste({ ...late, hold: st.hold }), false, 'Return would say yes');
+    st.feed('❯ 2. No, exit', 900); assert.strictEqual(st.hold, 'asks', 'an arrow key drew a part of it again'); assert.strictEqual(st.tick(9000), 'needs-you');
+    st.feed(`Welcome back. ${'What was said so far stands here. '.repeat(10)}`, 10000); assert.strictEqual(st.hold, '', 'answered: its own screen is there'); assert.strictEqual(readyToPaste({ ...late, hold: st.hold }), true);
+  }
+  const two = createTermStatus(); two.feed('Quick safety check: Is this a project you crea', 1); two.feed('ted or one you trust?', 2); assert.strictEqual(two.hold, 'asks', 'a question in two pieces');
+  const nonce = 'n-1'; const end = createTermStatus({ nonce }); const mark = (p) => `\x1b]633;${p};${nonce}\x07`;
+  end.feed(mark('C'), 1); end.feed('No conversation found with session ID: x\r\n', 2); assert.strictEqual(end.hold, ''); end.feed(mark('D;1'), 3);
+  assert.deepStrictEqual([end.state, end.hold], ['failed', 'ended']); assert.strictEqual(readyToPaste({ ...late, hold: end.hold }), false, 'the shell would run it as a command');
+  assert.match(heldMessageNote('asks', 'six oranges', 'Codex'), /^Codex asks you something first\..*“six oranges”$/); assert.match(heldMessageNote('ended', 'six oranges', 'Codex'), /was not sent: “six oranges”$/); assert.strictEqual(heldMessageNote('', 'six oranges'), ''); assert.strictEqual(heldMessageNote('asks', ''), '');
+  const ui = fs.readFileSync(path.join(__dirname, '..', 'src/components/chat/AgentTerminal.jsx'), 'utf8'); assert.match(ui, /readyToPaste\(\{[^}]*hold: L\.tracker\.hold \}\)/); assert.match(ui, /hold === 'ended'\) L\.paste = ''/, 'what was held back is not typed in later');
+});
+
 test('status: working while the CLI shows its interrupt line, needs you on an approval question, done when quiet', async () => {
   const { createTermStatus, stripAnsi } = await esm();
   // The shell hook ends each command mark with the terminal's nonce (round 21: marks without it are not trusted).
@@ -136,6 +200,9 @@ test('resume ids: read from the files Akron keeps for its own chats, never writt
   assert.deepStrictEqual(resumeIdFor('draft', 'claude', { dir }), { ok: false, reason: 'no_chat' });
   assert.deepStrictEqual(resumeIdFor('c1', 'claude', { dir: path.join(dir, 'missing') }), { ok: false, reason: 'no_session' });
   assert.strictEqual(before(), snap, 'the files are only read');
+  // An ordinary coding turn of Claude Code is kept beside the full session: the one that had the last turn goes on.
+  const two = (full, solo) => { fs.writeFileSync(path.join(dir, 'claude-sessions.json'), JSON.stringify({ entries: { ...(full ? { c4: { sessionId: 'full-0001', cwd: '/w', at: full } } : {}), ...(solo ? { 'c4#solo': { sessionId: 'solo-0001', cwd: '/w', at: solo } } : {}), other: { sessionId: 'other-001', cwd: '/w', at: 99 } } })); return resumeIdFor('c4', 'claude', { dir }).sessionId; };
+  assert.deepStrictEqual([two(0, 5), two(5, 0), two(5, 9), two(9, 5), two(0, 0)], ['solo-0001', 'full-0001', 'solo-0001', 'full-0001', undefined]);
   // The real file names match the modules that write them.
   assert.match(read('electron', 'claude-resume.js'), /'claude-sessions\.json'/);
   assert.match(read('electron', 'codex-app-server.js'), /'codex-threads\.json'/);
@@ -143,12 +210,30 @@ test('resume ids: read from the files Akron keeps for its own chats, never writt
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('a quick question that ran outside the chat\'s session goes along into the terminal with the first message, for every agent that keeps one', async () => {
+  const { resumeIdFor } = require('../electron/cli-resume-ids'); const { behindNote } = await esm(); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-missed-'));
+  const knew = [{ role: 'user', content: 'Build the shop' }, { role: 'assistant', content: 'The shop stands.' }]; const quick = [{ role: 'user', content: 'Which number stands in the picture?' }, { role: 'assistant', content: '4827' }];
+  fs.writeFileSync(path.join(dir, 'claude-sessions.json'), JSON.stringify({ entries: { c: { sessionId: 'sess-0001', cwd: '/w', at: 5, history: knew } } })); fs.writeFileSync(path.join(dir, 'codex-threads.json'), JSON.stringify({ c: { threadId: 'sess-0001', cwd: '/w', at: 5, history: knew } })); fs.writeFileSync(path.join(dir, 'opencode-sessions.json'), JSON.stringify({ entries: { c: { sessionId: 'sess-0001', cwd: '/w', at: 5, history: knew } } }));
+  for (const agent of ['claude', 'chatgpt', 'opencode']) {
+    const r = resumeIdFor('c', agent, { dir, said: [...knew, ...quick] }); assert.strictEqual(r.behind, 2, agent); const sent = `${r.before}Add 1 to it.`;
+    assert.match(sent, /User: Which number stands in the picture\?\n\nAssistant: 4827\n\n[^\n]+\nAdd 1 to it\.$/, agent); assert.ok(!sent.includes('Build the shop'), 'what it knows is not said again');
+    for (const said of [knew, [], [{ role: 'user', content: 'Another beginning altogether' }, ...quick]]) { const o = resumeIdFor('c', agent, { dir, said }); assert.ok(o.ok && !('behind' in o) && !('before' in o), `${agent}: nothing to add`); }
+    const long = resumeIdFor('c', agent, { dir, said: [...knew, quick[0], { role: 'assistant', content: 'x'.repeat(30000) }] }); assert.deepStrictEqual([long.behind, long.before], [2, ''], 'too long to go along: the person is told');
+  }
+  // No session is kept (only quick questions so far, or this agent keeps none): a new one is told the whole chat.
+  for (const [agent, where] of [['claude', dir], ['claude', path.join(dir, 'missing')], ['cursor', dir]]) { const r = resumeIdFor('quick-only', agent, { dir: where, said: quick }); assert.deepStrictEqual([r.ok, r.behind], [false, 2]); assert.match(r.before, /Assistant: 4827/); assert.ok(!('before' in resumeIdFor('quick-only', agent, { dir: where, said: [] }))); }
+  const { startCommand } = await esm(); assert.deepStrictEqual(startCommand({ bin: 'claude', agentId: 'claude', prompt: 'Add 1 to it.', before: 'x' }), { command: 'claude', paste: 'Add 1 to it.' }); assert.deepStrictEqual(startCommand({ bin: 'claude', agentId: 'claude', prompt: '', before: 'x' }), { command: 'claude', paste: '' });
+  assert.match(behindNote(2, 'Codex'), /^Codex does not know the last 2 messages of this chat/); assert.match(behindNote(1, 'Codex'), /the last message of/); assert.strictEqual(behindNote(0), ''); assert.strictEqual(behindNote(undefined), '');
+  const ui = fs.readFileSync(path.join(__dirname, '..', 'src/components/chat/AgentTerminal.jsx'), 'utf8'); assert.match(ui, /cliResumeId\(convId, agent\.id, said\)/); assert.match(ui, /const text = L\.before \+ L\.paste;/); assert.match(ui, /heldMessageNote\(L\.tracker\.hold, L\.paste,/, 'the person reads their own words');
+  assert.strictEqual((fs.readFileSync(path.join(__dirname, '..', 'src/App.jsx'), 'utf8').match(/getSaid=\{saidInChat\}/g) || []).length, 2, 'both places where the terminal opens');
+});
+
 test('wired: IPC, the terminal bar\'s status and New session, the first tab\'s output, the chat\'s box', () => {
-  assert.match(read('electron', 'ipc', 'ipc-runtimes.js'), /ipcMain\.handle\('autobot:cliResumeId', async \(_event, convId, agentId\) => \{/);
-  assert.match(read('electron', 'preload.js'), /  cliResumeId: \(convId, agentId\) => ipcRenderer\.invoke\('autobot:cliResumeId', convId, agentId\),/);
+  assert.match(read('electron', 'ipc', 'ipc-runtimes.js'), /ipcMain\.handle\('autobot:cliResumeId', async \(_event, convId, agentId, said\) => \{/);
+  assert.match(read('electron', 'preload.js'), /  cliResumeId: \(convId, agentId, said\) => ipcRenderer\.invoke\('autobot:cliResumeId', convId, agentId, said\),/);
   const term = read('src', 'components', 'chat', 'AgentTerminal.jsx');
-  assert.match(term, /api\.cliResumeId\(convId, agent\.id\)/);
-  assert.match(term, /const sc = startCommand\(\{ bin: cmd, agentId: agent\.id, resumeId, prompt, platform: plat \}\);/);
+  assert.match(term, /api\.cliResumeId\(convId, agent\.id, said\)/);
+  assert.match(term, /const sc = startCommand\(\{ bin: cmd, agentId: agent\.id, resumeId, prompt, before: missed\.before, platform: plat, screenArgs: .+\}\);/);
   assert.match(term, /const dir = \(resumeId && resume\.cwd\) \|\| cwd \|\| '';/, 'a resumed Claude session opens in its own folder');
   assert.match(term, /data-testid="agent-term-status"/);
   assert.match(term, /onClick=\{\(\) => \{ setFresh\(true\); setRun\(\(n\) => n \+ 1\); \}\}/, 'New session');
@@ -157,7 +242,7 @@ test('wired: IPC, the terminal bar\'s status and New session, the first tab\'s o
   assert.match(term, /onStartTab=\{onStartTab\}/);
   assert.match(term, /const prompt = !tookDraftRef\.current && takeDraft \?/, 'the chat box is read once, when the terminal opens');
   const panel = read('src', 'ide', 'TerminalPanel.jsx');
-  assert.match(panel, /initialCommand = '', firstTabTitle = '', onStartTab \}\)/);
+  assert.match(panel, /initialCommand = '', firstTabTitle = '', onStartTab, onTyped \}\)/);
   // Hunt 59: the start tab's shell-integration nonce goes with it, so the command marks are trusted.
   assert.match(panel, /try \{ if \(onStartTabRef\.current\) onStartTabRef\.current\(id, siNonce\); \} catch \(_\) \{\}/);
   const app = read('src', 'App.jsx');

@@ -130,6 +130,16 @@ test('the program that has Akron\'s windows is the one left out of the picture: 
   assert.deepEqual(await seen({}), ['com.akronbot.app', process.pid]);
 });
 
+test('an order that the user ends with their own "stop": the model of the chat and that of an agent\'s job are told so', async () => {
+  const h = app(); const NEVER = /“stop” goes straight to your hands and ends the job/; const ORDER = 'press Next again and again until I say stop';
+  try {
+    chat.set('c1', true); const heard = []; const turn = (content) => chat.runTurn({ convId: 'c1', provider: CLAUDE, messages: [{ role: 'user', content }] }, async (o) => { heard.push(o.hookContext); return []; });
+    await turn(ORDER); await turn('press Next twice'); assert.match(heard[0], NEVER); assert.doesNotMatch(heard[1], NEVER); chat.set('c1', false);
+    const runAgent = async (o) => { heard.push(o.hookContext); return [...o.messages, { role: 'assistant', content: 'It is running.' }]; };
+    await tool.execute({ task: 'Press Next on the page' }, { convId: 'c9', userWords: ORDER, runAgent, provider: CLAUDE, cwd: os.tmpdir() }); assert.match(heard[2], NEVER, 'also when only the user said it and not the agent');
+  } finally { chat.set('c1', false); await h.done(); }
+});
+
 test('a job: the user\'s own words, the sign for the whole of it, the mouse claimed and given back, and it ends with the turn', async () => {
   const h = app();
   try {

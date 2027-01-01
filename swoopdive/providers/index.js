@@ -48,13 +48,16 @@ function isProvider(p) { return !!(p && typeof p.complete === 'function'); }
  *   SWOOPDIVE_BASE_URL, SWOOPDIVE_MODEL
  * Returns null when nothing is configured. The key is read, used, and not kept anywhere else.
  */
-function providerFromEnv(env = process.env) {
+function providerFromEnv(env = process.env, { fetch } = {}) {
   const kind = String(env.SWOOPDIVE_PROVIDER || '').toLowerCase();
   const key = env.SWOOPDIVE_API_KEY || '';
   const model = env.SWOOPDIVE_MODEL || '';
   const baseUrl = env.SWOOPDIVE_BASE_URL || '';
-  if (kind) return createProvider({ kind, apiKey: key || env.ANTHROPIC_API_KEY || env.OPENAI_API_KEY || env.GEMINI_API_KEY || '', model: model || undefined, baseUrl: baseUrl || undefined });
-  if (baseUrl) return createProvider({ kind: 'openai-compatible', apiKey: key, baseUrl, model: model || 'default' });
+  if (kind) { // a model on this computer or at an address of one's own never gets a key that belongs to another maker
+    const own = baseUrl ? '' : kind === 'anthropic' ? env.ANTHROPIC_API_KEY : kind === 'openai' ? env.OPENAI_API_KEY : kind === 'gemini' || kind === 'google' ? env.GEMINI_API_KEY : '';
+    return createProvider({ kind, apiKey: key || own || '', model: model || undefined, baseUrl: baseUrl || undefined, ...(fetch ? { fetch } : {}) });
+  }
+  if (baseUrl) return createProvider({ kind: 'openai-compatible', apiKey: key, baseUrl, model: model || 'default', ...(fetch ? { fetch } : {}) });
   if (env.ANTHROPIC_API_KEY || (key && /^sk-ant-/.test(key))) return createProvider({ kind: 'anthropic', apiKey: env.ANTHROPIC_API_KEY || key, model: model || undefined });
   if (env.OPENAI_API_KEY) return createProvider({ kind: 'openai', apiKey: env.OPENAI_API_KEY, model: model || undefined });
   if (env.GEMINI_API_KEY) return createProvider({ kind: 'gemini', apiKey: env.GEMINI_API_KEY, model: model || undefined });

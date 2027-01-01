@@ -2,7 +2,9 @@
 
 All notable changes to **Akron Code** are documented here.
 
-## [1.9.0] - 2026-12-28
+## [1.9.1] - 2027-01-02
+
+1.9.0 was never published; what it held is in here.
 
 **Akron Code is a Rust app now**
 
@@ -17,19 +19,34 @@ All notable changes to **Akron Code** are documented here.
 - **Very long chats are light.** Messages far from what you read cost no time any more, so typing beside a chat of 2,000 messages is quick, and such a chat stays at its end while its beginning loads.
 - **On a small screen the window fits.** On a laptop at 150 %, for example, it opens no taller than the screen has room, so the message field is not below the edge.
 - **A file you changed is not lost by accident.** Akron asks before a window with unsaved files closes, loads again or the app quits.
+- **Two helpers of a Swarm that start at the same moment both start.** Git could trip over the folder that it was just making for the other one; then one helper did nothing, and the reason was not shown. In our test that was 2 of 240 times. The folders are made one after the other now: 240 of 240.
+- **A mouse that only lies there chooses nothing.** The list of commands could open under the pointer, and Enter then ran the row under it: `/diff` became `/review`. The same held for the @ list, the command palette, the search for files and the question whether a tool may run. Now the pointer counts when it moves. And a command typed whole comes first: `/mcp` and `/plugin` used to pick another one.
+- **Speech that comes out garbled is not sent.** When the listening part repeats one sound without an end, it hears the sentence once more; what stays garbled goes nowhere.
+- **The kit for reverse engineering (REA) can be put in again.** In the Rust app it ended with "npm ENOENT", because the Node that the app brings has no npm. Now the Node of your computer does it, or Akron fetches one. "Run REA Doctor" now answers in sentences and says which programs are only extras.
+- **The version before stays.** On Windows, after a Reinstall of an AI program that was still running, the version to go back to could be thrown away by mistake.
+- **The sign beside the clock always has its name and its menu.** On Windows they could be missing.
+- **Reading aloud says what is missing.** On Windows a computer without a loudspeaker or a voice got "powershell stopped with code 1"; now Akron says what to look at. On Linux a speech program that you install while Akron is open is found without a restart.
 
 **Beside the chat**
 
 - **Further folders.** A chat can work in more than one folder. Claude Code, Codex, Grok, OpenCode and the AIs with an API key all get them, also when you add one in the middle of a chat.
 - **Instructions and memory** of the project can be opened from the panel.
 - **Stop all** ends everything that runs in the background for this chat.
+- **"Continue in terminal" knows what was said in the chat** also after an ordinary coding turn with Claude Code (it opened a new, empty session then) and after quick questions, which every agent answers outside its session: they go along with your first message. Where nothing can go along, it says so.
+- **"Continue in terminal" works with the Codex that comes with OpenAI's extension for VS Code.** Codex 0.180 ended there with "this CLI has no complete local package". The terminal now also opens the same Codex as the chat: the newest one on your computer.
+- **A deleted chat takes both of its Claude Code sessions with it** from Akron's own list. One of them stayed there, with the beginning and the end of its messages.
+- **A message that goes into the terminal with you waits its turn.** When the program there first asks you something (whether you trust the folder, which hooks may run, which colours you like), your typed message no longer answers that, and goes in once you have; when the program ends at once, the message does not go to the shell. Akron shows it to you instead.
 
 **Voice**
 
 - **Live typing.** Press the microphone or Command+Shift+M (Ctrl+Shift+M on Windows) and your words appear in the message box while you speak. Esc or a second press stops it and keeps the text.
 - **Read aloud.** Every answer has a small speaker. A switch reads each new answer while it is still being written. It falls silent when you speak or press stop.
-- **Talk.** Say "Hey Akron", or start a voice conversation: it listens, sends, reads the answer and listens again. You can cut in. You can give it another name.
+- **Talk.** Say "Hey Akron", or start a voice conversation: it listens, sends, reads the answer and listens again. You can cut in. You can give it another name. "Akron, what is new in this project?" is enough, too.
+- **It lets you finish.** In a talk it waits two seconds after your last word, and three and a half when the sentence is clearly not finished. "Stop" counts at once.
+- **It hears its name while others talk.** In a train or beside a television the nearer voice counts: it is heard when it calls, and its message ends when it ends.
+- **English with an accent stays English.** The precise model could write an English sentence with a strong accent in the letters of another language. Such a sentence is read once more as English.
 - **Bengali and its neighbours.** Voice typing writes Bengali in its own letters: choose Bengali under Settings, Voice, and the precise model. Answers in Bengali, Assamese, Kannada, Malayalam, Marathi, Nepali, Punjabi, Tamil, Telugu and more can be read by a natural voice, one download of 117 MB. The voices were recorded in India by AI4Bharat, IIT Madras (CC BY 4.0).
+- **Older processors.** The precise model wrote nonsense on processors without a function called VNNI: most Intel ones from before 2020 or so, AMD's from before Zen 4, nearly every Intel Mac. Akron Code now writes the numbers of that model another way there, once, in a few seconds; it stays the same model. The name of a language no longer stands in front of a sentence either.
 - **On your computer.** The speech models run on your own computer: 328 MB for the quick one, 560 MB for the precise one, fetched once when you choose it. Everything about voice is off until you switch it on, and the microphone opens only then.
 - We tested voice with recorded and computer-made speech, not yet with many people in a noisy room.
 
@@ -41,11 +58,32 @@ All notable changes to **Akron Code** are documented here.
 
 - **"Publish it", "send it" or "wipe it, please" always reach the AI with its tools.** A small helper model could take such a short order for small talk, above all in other languages, and then the AI could only answer in words. Now only greetings, thanks and praise are answered without tools.
 
-**SwoopDive, with the engine of 0.14.1**
+**Questions with a picture or a file**
 
-- **Shorter waits.** It goes on as soon as a page is ready, instead of sitting out the time it meant to wait. In SwoopDive's own test a written plan with 15 things to check took 138 seconds instead of 289.
+- **A short question about a picture is answered by looking at it.** Short questions take a quick way, without tools. With a picture, a PDF or another file that was the wrong way: Claude Code said "I can't open the image with the tools available in this reply", and from Grok came an empty answer. Now such a question takes the ordinary way with every AI program, also when it is about a picture you sent earlier, or when you name a file with @.
+- **When the quick way is not enough, Akron goes on by itself.** Where an AI used its one quick step to look something up and said nothing, you read "sent back an empty reply". Now the same question goes the ordinary way at once. Nothing that may have changed something is done twice; then Akron says so.
+
+**More AIs**
+
+- **Perplexity.** With one Perplexity API key you can work with the models it offers: Claude, GPT, Gemini, Grok, DeepSeek, GLM and Kimi. It is built by Perplexity's own documentation; we had no key to try it with.
+
+**SwoopDive, with the engine of 0.15.6**
+
+- **It waits while you use the computer.** Click, type or scroll, in whatever window, and it steps back and says so. It goes on about half a second after you let go of the mouse, and about a second after the last key.
+- **Stop ends a job at once,** also while the AI is thinking or an app is being opened. Before, it could go on saying that it works for seconds.
+- **It no longer waits.** After typing, keys and scrolling the AI is asked in the same moment, and everything on the screen is looked at at the same time.
+- **"Again and again until I say stop" goes on until you say stop.** Some AIs did it once and then waited for that word, which goes to SwoopDive's hands and never to them.
+- **A long text goes in at once** on the Mac, instead of letter by letter, and your clipboard holds afterwards what it held before.
+- **Live eyes.** What moves is followed on your computer while the AI thinks, and the click lands on the thing that was meant. A mark that has leaped to another row is not run after.
+- **A text field called "Post text" is no "Send" button,** so nothing stops there any more when you said "don't send it".
+- **A draft stays a draft.** After "write a post, but let me see it first" you can have it changed as often as you like, and it is not posted. "Yes" or "post it" lets it go, also when SwoopDive had asked nothing.
+- **When it is not sure whether you want a text sent, it leaves it open and says so.** Your yes lets it go, in any language. A bare "OK" never sends a text that you wanted to see first or to send yourself.
+- **"It is posted" is not believed when nothing was pressed.** SwoopDive then does it, or tells you that it is not sent yet.
+- **"Ask first" also stops at a send button without a name,** such as a paper plane, when something is written beside it.
+- **Windows: "Open Notes" opens Notepad,** and a text in the Start menu is no longer taken for an app.
+- **Shorter waits before that, too.** It goes on as soon as a page is ready, instead of sitting out the time it meant to wait. In SwoopDive's own test a written plan with 15 things to check took 138 seconds instead of 289.
 - **Fewer lost clicks and letters:** in a list that has just opened, and in a field that the page draws anew while you change to it.
-- SwoopDive's phone calls, dictation and scrolling by itself are in SwoopDive's own app, not in Akron Code yet.
+- SwoopDive's phone calls, dictation, scrolling by itself and "listen only to my language" are in SwoopDive's own app, not in Akron Code yet.
 
 - **It draws on your screen:** "Explain this chart to me", "Show me where I have to press". Arrows, circles, boxes and short notes on top of what is there; "Clear the drawing" takes them away.
 - **A screenshot or a short film for a mail or a document:** only the part you mean, in the clipboard and in Pictures/SwoopDive.

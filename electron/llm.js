@@ -541,6 +541,7 @@ async function chatCompletion(provider, messages, tools, onDelta, signal, maxTok
       signal,
       singleTurn: cliOpts.singleTurn === true,
       fastTurn: cliOpts.fastTurn === true,
+      oneStep: cliOpts.oneStep === true,
       leanTurn: cliOpts.leanTurn === true,
       workerTurn: cliOpts.workerTurn === true || cliOpts.workerTurn === 'planner' || cliOpts.workerTurn === 'reasoner' || cliOpts.workerTurn === 'solo' || cliOpts.workerTurn === 'swoopdive' ? cliOpts.workerTurn : false,
       soloRead: cliOpts.soloRead === true,
@@ -1737,6 +1738,7 @@ async function chatWithFailover(opts) {
           permissions: opts.permissions,
           singleTurn: opts.cliSingleTurn === true || !tools || tools.length === 0,
           fastTurn: opts.fastTurn === true,
+          oneStep: opts.cliOneStep === true, // the chat asks again the ordinary way when the one step was not enough (one-step.js)
           // A one-shot helper with no tools (second-model review, commit/PR text, inline AI,
           // prompt enhance, turn summary) goes to a CLI the lean way: Akron's short prompt
           // REPLACES the CLI's own and its tools are off (~22K tokens less through Claude

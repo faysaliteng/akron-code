@@ -1,0 +1,10 @@
+'use strict';
+/** What the service says of the AIs, for the pages that are measured: made up. `long`: names as long as they come; `job`: a job runs with another one; `few`: two AIs, so no field to search in. */
+const row = (id, name, about, o = {}) => ({ id, name, about, on: false, off: '', model: '', short: name, more: true, ...o });
+const LONG = 'my-own-very-long-model-name-with-everything-in-it-70b-instruct-q4_K_M'; const HOST = 'the-computer-in-the-next-room-with-a-long-name.local:11434';
+function list({ long = false, job = false, few = false } = {}) {
+  const all = [row('claude', 'Claude Code', 'on your Claude plan', { on: !long, model: 'balanced', short: 'Sonnet' }), row('plan:codex', 'Codex', 'on your ChatGPT plan'), ...(few ? [] : [row('plan:grok', 'Grok', 'on your Grok plan', { off: 'Not signed in' }), row('openai', 'OpenAI', 'your API key, live video', { more: false }), row('service:s1', 'DeepSeek', 'your API key', { model: 'deepseek-chat', short: 'DeepSeek Chat' }), row('service:s2', 'Vercel AI Gateway', 'your API key', { off: 'No key' })]), row('service:s3', long ? HOST : 'Ollama', 'on this computer or in your network', { on: long, model: long ? LONG : 'qwen3:8b', short: long ? LONG : 'Qwen 3 8b' })];
+  const on = all.find((x) => x.on); const now = { id: on.id, name: on.name, model: on.model, short: on.short, full: `${on.short} (${on.name})` }; return { ok: true, now, job: job ? { short: 'DeepSeek Chat', full: 'DeepSeek Chat', same: false } : null, all };
+}
+const models = (id) => ({ ok: true, models: id === 'claude' ? [['fast', 'Haiku', 'the quickest'], ['balanced', 'Sonnet', 'quick and good'], ['deliberate', 'Opus', 'for hard jobs']].map(([i, name, about]) => ({ id: i, name, about, on: i === 'balanced', sees: true })) : ['anthropic/claude-sonnet-5.6', 'openai/gpt-5.6', 'some/unknown-model-1', LONG, 'deepseek/deepseek-v4', 'qwen/qwen3-max'].map((i) => ({ id: i, name: i, about: i === LONG ? 'sees no pictures' : '', on: i === LONG, sees: i !== LONG })) });
+module.exports = { list, answer: (p, o) => (p && p.action === 'models' ? models(p.id) : list(o)), LONG };

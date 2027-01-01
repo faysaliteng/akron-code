@@ -4,6 +4,7 @@ import { buildJumpItems, rankJump, prLookupTops, emptyNote, asksForKind, KIND_LA
 import '../../styles/agent-hub.css';
 import { fmtDate } from '../../utils/intl.js';
 import { isComposingEvent } from '../../utils/imeGuard.js';
+import { usePointerMoved } from '../../hooks/usePointerMoved.js';
 
 // Item 57f + 57g: Cmd+J. Jump to any chat, branch, open pull request or local port; below them,
 // a full-text search of every saved session (also ones no longer loaded) with "Resume in a new
@@ -78,12 +79,7 @@ export function JumpPalette({ convs = [], onClose, onOpenConv, onNewChat, onOpen
   // The pointer picks a row only when it really moves. Rows that load or shift under a resting
   // pointer (past sessions arrive a moment later) must not steal the selection, or Enter opens
   // the row under the mouse instead of the best match (hand test 5 Dec).
-  const lastPointer = useRef(null);
-  const pointerMoved = (e) => {
-    const p = lastPointer.current;
-    lastPointer.current = { x: e.clientX, y: e.clientY };
-    return Boolean(p) && (p.x !== e.clientX || p.y !== e.clientY);
-  };
+  const pointerMoved = usePointerMoved();
 
   const go = (it, { resume = false } = {}) => {
     if (!it) return;

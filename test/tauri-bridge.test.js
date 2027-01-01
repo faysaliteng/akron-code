@@ -168,6 +168,18 @@ test('the sidecar shim: invoke, send, windows, executeJavaScript, close, sender 
   shell.close();
 });
 
+test('the sign beside the clock gets its name and its menu after it is there, and every sign has a turn of its own', async (t) => {
+  // The shell does every request in a thread of its own: sent at once, a name that came first belonged to no sign and was lost (Windows, 1 Jan 2027).
+  const channel = require('../src-tauri/sidecar/channel'); const { Tray, Menu } = require('../src-tauri/sidecar/electron-shim/menu'); const began = []; const ended = [];
+  const before = channel.setFilter((op, a) => { if (!op.startsWith('tray.')) return Promise.resolve(null); /* windows of the tests before still send theirs, on Windows above all */ began.push(`${op} ${a.id || ''}`.trim()); return new Promise((r, no) => setTimeout(() => { ended.push(op); if (op === 'tray.setImage') no(new Error('no picture')); else r(null); }, op === 'tray.create' ? 60 : 5)); });
+  t.after(() => channel.setFilter(before)); t.mock.method(console, 'warn', () => {});
+  const one = new Tray(null); one.setImage(null); one.setToolTip('Six'); one.setContextMenu(Menu.buildFromTemplate([{ label: 'Quit' }])); const two = new Tray(null); two.setToolTip('Seven');
+  assert.deepEqual(began, [`tray.create ${one._id}`, `tray.create ${two._id}`], 'nothing is sent before its sign is there');
+  const until = Date.now() + 5000; while (ended.length < 6 && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(began.filter((x) => x.endsWith(one._id)).map((x) => x.split(' ')[0]), ['tray.create', 'tray.setImage', 'tray.setToolTip', 'tray.setMenu'], 'one that is refused does not hold up the rest');
+  assert.deepEqual(began.filter((x) => x.endsWith(two._id)).map((x) => x.split(' ')[0]), ['tray.create', 'tray.setToolTip']);
+});
+
 test('URLs: WebView forms map to the Electron forms the sender checks expect, and back', () => {
   const urls = require('../src-tauri/sidecar/electron-shim/urls');
   process.env.AKRON_APP_ROOT = ROOT;

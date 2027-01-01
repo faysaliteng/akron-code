@@ -6,7 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { Worker } = require('worker_threads');
+const { Worker } = require('worker_threads'); const { sizes } = require('../../../swoopdive/src/first-file');
 
 const CHANGED = 'The download is not the expected file: its maker may have changed it. Try the other speech model, or a newer Akron Code.';
 const HOST = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/';
@@ -50,8 +50,6 @@ const TALK = {
   files: under('sherpa-onnx-supertonic-3-tts-int8-2026-05-11', { 'duration_predictor.int8.onnx': 3700147, 'text_encoder.int8.onnx': 36416150, 'vector_estimator.int8.onnx': 78400833, 'vocoder.int8.onnx': 25991073, 'tts.json': 8253, 'unicode_indexer.bin': 262144, 'voice.bin': 517168 }),
   config: (d) => ({ supertonic: { durationPredictor: path.join(d, 'duration_predictor.int8.onnx'), textEncoder: path.join(d, 'text_encoder.int8.onnx'), vectorEstimator: path.join(d, 'vector_estimator.int8.onnx'), vocoder: path.join(d, 'vocoder.int8.onnx'), ttsJson: path.join(d, 'tts.json'), unicodeIndexer: path.join(d, 'unicode_indexer.bin'), voiceStyle: path.join(d, 'voice.bin') } }),
 };
-const size = (f) => { try { return fs.statSync(f).size; } catch (_) { return -1; } };
-
 /** Natural voices for more languages of India and its neighbours: letters in, sound out, no other program behind it. Put together from the makers' model, unchanged, with their name and licence beside it. */
 const INDIA = {
   name: 'Indian voices', credit: 'Indian voices: vits_rasa_13 by AI4Bharat, IIT Madras (Ashwin Sankar and others), CC BY 4.0, made ready for this engine by Matias Lin', host: OWN, alone: true, licence: 'https://creativecommons.org/licenses/by/4.0/',
@@ -59,11 +57,15 @@ const INDIA = {
   files: under('swoopdive-india-1', { 'model.onnx': 123338635, 'tokens.txt': 9556, LICENSE: 682 }),
   config: (d) => ({ vits: { model: path.join(d, 'model.onnx'), tokens: path.join(d, 'tokens.txt'), noiseScale: 0.4, noiseScaleW: 0.5, lengthScale: 1 } }),
 };
+const size = (f) => { try { return fs.statSync(f).size; } catch (_) { return -1; } };
+
 /** @param {object} o { dir, fetch, models?, vad?, who?, host? }: the last three only in a test */
 function createModels({ dir, fetch, models = MODELS, vad = VAD, who = WHO, spot = SPOT, talk = TALK, india = INDIA, host = HOST, waits = [1000, 3000, 8000, 20000], silent = 45000 }) {
   const all = { ...models, spot, talk, india };
-  const home = (id) => path.join(dir, id); const vadFile = path.join(dir, vad.file); const whoFile = path.join(dir, who.file); let job = null;
-  const has = (id) => !!all[id] && (all[id].alone || size(vadFile) === vad.bytes) && Object.entries(all[id].files).every(([f, n]) => size(path.join(home(id), ...f.split('/').slice(1))) === n);
+  const home = (id) => path.join(dir, id); const vadFile = path.join(dir, vad.file); const whoFile = path.join(dir, who.file); let job = null; let queue = []; // `queue`: who waits for the download that is running
+  // The window asks this of every model, several times for each thing that happens, and a model has up to 13 files. All of them are one question, and what was there a moment ago is there: only this file takes it away.
+  const seen = new Map(); const same = (files) => { const now = Date.now(); const ask = files.filter(([f, n]) => { const s = seen.get(f); return !(s && s.n === n && now >= s.at && now - s.at < 2000); }); if (!ask.length) return true; const is = sizes(ask.map(([f]) => f)); let all1 = true; ask.forEach(([f, n], i) => { if (is[i] === n) seen.set(f, { n, at: now }); else { seen.delete(f); all1 = false; } }); return all1; };
+  const filesOf = (id) => [...(all[id].alone ? [] : [[vadFile, vad.bytes]]), ...Object.entries(all[id].files).map(([f, n]) => [path.join(home(id), ...f.split('/').slice(1)), n])]; const heard = () => same([[vadFile, vad.bytes]]); const has = (id) => !!all[id] && same(filesOf(id));
 
   const BROKEN = 'The download broke off. Try again.';
   const soon = (ms, signal) => new Promise((res) => { const off = () => { clearTimeout(t); signal.removeEventListener('abort', off); res(); }; const t = setTimeout(off, ms); signal.addEventListener('abort', off, { once: true }); });
@@ -72,7 +74,7 @@ function createModels({ dir, fetch, models = MODELS, vad = VAD, who = WHO, spot 
     const part = `${to}.part`; let sum = crypto.createHash('sha256'); let n = 0; let out = null; let far = 0; // far: how far it had come at the last break
     const inTime = async (p) => { let late = null; const quiet = new Promise((_, rej) => { late = setTimeout(() => rej(new Error('silent')), silent); }); try { return await Promise.race([p, quiet]); } finally { clearTimeout(late); } };
     /** One connection. Whatever becomes of it, it is closed at the end: one left open would hold up the next to the same server. */
-    const once = async () => { const line = new AbortController(); const off = () => line.abort(); signal.addEventListener('abort', off, { once: true }); try { await take(line.signal); } finally { signal.removeEventListener('abort', off); line.abort(); } };
+    const once = async () => { signal.throwIfAborted(); const line = new AbortController(); const off = () => line.abort(); signal.addEventListener('abort', off, { once: true }); try { await take(line.signal); } finally { signal.removeEventListener('abort', off); line.abort(); } };
     const take = async (mine) => {
       let r; try { r = await inTime(fetch((item.host || host) + item.file, { signal: mine, redirect: 'follow', cache: 'no-store', ...(n ? { headers: { range: `bytes=${n}-` } } : {}) })); } catch (e) { if (signal.aborted) throw e; throw Object.assign(new Error(BROKEN), { again: true }); }
       const says = (k) => (r.headers && r.headers.get(k)) || ''; const whole = Number((/\/(\d+)\s*$/.exec(says('content-range')) || [])[1] || (r.status === 200 && !says('content-encoding') && says('content-length')) || 0); if (whole && whole !== item.bytes && (r.ok || r.status === 416)) throw new Error(CHANGED); // another file stands there now: no try more would help
@@ -97,19 +99,28 @@ function createModels({ dir, fetch, models = MODELS, vad = VAD, who = WHO, spot 
     } finally { if (out) await out.close().catch(() => {}); fs.rmSync(part, { force: true }); }
   }
   const unpack = (work, signal, step) => new Promise((res, rej) => {
+    if (signal.aborted) { rej(new Error('stopped')); return; } // stopped between two parts
     const w = new Worker(path.join(__dirname, 'unpack.js'), { workerData: { swoopdiveUnpack: work } }); const off = () => { w.terminate(); rej(new Error('stopped')); };
     signal.addEventListener('abort', off, { once: true });
     w.on('message', (m) => { if (m.ok) { signal.removeEventListener('abort', off); res(); } else step(m.done); }); w.on('error', rej); w.on('exit', (c) => { if (c) rej(new Error('The download could not be unpacked.')); });
   });
+  const STOPPED = () => Object.assign(new Error('The download was stopped.'), { stopped: true });
+  /** One download at a time; who comes later waits in line, and may leave it. Then the place is theirs, until `next`. */
+  const turn = async (id) => {
+    if ((job && job.id === id) || queue.some((w) => w.id === id)) throw new Error('This download is running already.');
+    if (job) await new Promise((res, rej) => { queue.push({ id, res, rej }); }); else job = { id, part: 0, stop: new AbortController() }; return job.stop; // `next` has made it theirs
+  };
+  const next = () => { const w = queue.shift(); if (w) { job = { id: w.id, part: 0, stop: new AbortController() }; w.res(); } else job = null; };
   return {
-    home, vadFile, whoFile, has,
-    hasWho: () => size(whoFile) === who.bytes,
-    list: () => Object.entries(models).map(([id, m]) => ({ id, name: m.name, about: m.about, languages: m.languages, credit: m.credit, bytes: m.bytes + (size(vadFile) === vad.bytes ? 0 : vad.bytes), disk: Object.values(m.files).reduce((a, b) => a + b, 0), has: has(id) })),
+    home, vadFile, whoFile, has: (id) => has(id),
+    hasWho: () => same([[whoFile, who.bytes]]),
+    list: () => { same(Object.keys(models).flatMap(filesOf)); const v = heard(); return Object.entries(models).map(([id, m]) => ({ id, name: m.name, about: m.about, languages: m.languages, credit: m.credit, bytes: m.bytes + (v ? 0 : vad.bytes), disk: Object.values(m.files).reduce((a, b) => a + b, 0), has: has(id) })); }, // one look at all of them
     busy: () => job && { id: job.id, part: job.part },
+    waits: () => queue.map((w) => w.id),
     /** Download, check, unpack. `step` gets a number from 0 to 1. */
     async get(id, step = () => {}) {
-      const m = all[id]; if (!m) throw new Error('There is no such model.'); if (job) throw new Error('A download is running already.'); if (has(id)) return;
-      const stop = new AbortController(); job = { id, part: 0, stop }; const at = (p) => { if (job) job.part = p; step(p); };
+      const m = all[id]; if (!m) throw new Error('There is no such model.'); if (has(id)) return;
+      const stop = await turn(id); const at = (p) => { if (job) job.part = p; step(p); };
       const archive = path.join(dir, `${id}.download`); const fresh = `${home(id)}.new`; const total = Object.values(m.files).reduce((a, b) => a + b, 0);
       try {
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -118,19 +129,19 @@ function createModels({ dir, fetch, models = MODELS, vad = VAD, who = WHO, spot 
         await get(m, archive, stop.signal, (n) => at((n / m.bytes) * 0.8));
         fs.rmSync(fresh, { recursive: true, force: true }); fs.mkdirSync(fresh, { recursive: true, mode: 0o700 });
         await unpack({ archive, dir: fresh, files: m.files }, stop.signal, (n) => at(0.8 + (n / total) * 0.2));
-        fs.rmSync(home(id), { recursive: true, force: true }); fs.renameSync(fresh, home(id)); if (!has(id)) throw new Error(CHANGED);
-      } catch (e) { throw stop.signal.aborted ? Object.assign(new Error('The download was stopped.'), { stopped: true }) : e; } finally { fs.rmSync(archive, { force: true }); fs.rmSync(fresh, { recursive: true, force: true }); job = null; }
+        seen.clear(); fs.rmSync(home(id), { recursive: true, force: true }); fs.renameSync(fresh, home(id)); if (!has(id)) throw new Error(CHANGED);
+      } catch (e) { throw stop.signal.aborted ? STOPPED() : e; } finally { seen.clear(); fs.rmSync(archive, { force: true }); fs.rmSync(fresh, { recursive: true, force: true }); next(); }
     },
     /** The small part that tells voices apart. */
     async getWho(step = () => {}) {
-      if (size(whoFile) === who.bytes) return; if (job) throw new Error('A download is running already.'); const stop = new AbortController(); job = { id: 'who', part: 0, stop };
-      try { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); await get(who, whoFile, stop.signal, (n) => { job.part = (n / who.bytes) * 0.8; step(job.part); }); } catch (e) { throw stop.signal.aborted ? Object.assign(new Error('The download was stopped.'), { stopped: true }) : e; } finally { job = null; }
+      if (size(whoFile) === who.bytes) return; const stop = await turn('who');
+      try { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); await get(who, whoFile, stop.signal, (n) => { job.part = (n / who.bytes) * 0.8; step(job.part); }); } catch (e) { throw stop.signal.aborted ? STOPPED() : e; } finally { next(); }
     },
-    dropWho: () => fs.rmSync(whoFile, { force: true }),
-    stop: () => { if (job) job.stop.abort(); },
-    drop(id) { if (!all[id]) return; fs.rmSync(home(id), { recursive: true, force: true }); if (!Object.keys(models).some((k) => fs.existsSync(home(k)))) { fs.rmSync(vadFile, { force: true }); fs.rmSync(home('spot'), { recursive: true, force: true }); } },
-    talk: () => ({ has: has('talk'), bytes: talk.bytes, credit: talk.credit, licence: talk.licence }),
-    india: () => ({ has: has('india'), bytes: india.bytes, credit: india.credit, licence: india.licence }),
+    dropWho: () => { seen.clear(); fs.rmSync(whoFile, { force: true }); },
+    /** Without a name: all of them, the waiting ones too. */
+    stop: (id) => { for (const w of queue.filter((x) => !id || x.id === id)) { queue = queue.filter((x) => x !== w); w.rej(STOPPED()); } if (job && (!id || job.id === id)) job.stop.abort(); },
+    drop(id) { if (!all[id]) return; seen.clear(); fs.rmSync(home(id), { recursive: true, force: true }); if (!Object.keys(models).some((k) => fs.existsSync(home(k)))) { fs.rmSync(vadFile, { force: true }); fs.rmSync(home('spot'), { recursive: true, force: true }); } },
+    talk: () => ({ has: has('talk'), bytes: talk.bytes, credit: talk.credit, licence: talk.licence }), india: () => ({ has: has('india'), bytes: india.bytes, credit: india.credit, licence: india.licence }),
     config: (id, hotwords) => all[id].config(home(id), hotwords),
   };
 }
