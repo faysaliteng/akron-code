@@ -127,7 +127,7 @@ async function main(bin) {
       });
       await check('swoopdive', 'the sign (computer-hud.js): over everything, not in pictures, never the keyboard', async () => {
         const v = await node(`const was = process.env.AKRON_NO_DIALOG; delete process.env.AKRON_NO_DIALOG; const hud = require('app/electron/computer-hud'); globalThis.__stops = []; hud.onStop((why) => globalThis.__stops.push(why));
-          try { await hud.showAction({ x: 200, y: 200, label: 'Proof' }); } finally { process.env.AKRON_NO_DIALOG = was; } await wait(800);
+          try { await hud.showAction({ x: 200, y: 200, label: 'Proof' }); } finally { process.env.AKRON_NO_DIALOG = was; } hud.setSession({ active: true }); /* as while a run is going on: otherwise the sign goes by itself after 4.5 s, and PowerShell can take longer to click */ await wait(800);
           const all = BrowserWindow.getAllWindows().filter((w) => w !== win); return Promise.all(all.map(async (w) => ({ ...(await ask(w)), url: w.webContents.getURL() })));`);
         assert.strictEqual(v.length, 2, JSON.stringify(v)); for (const w of v) assert.deepStrictEqual([w.shown, w.top, w.quiet, w.front, w.guard], [true, true, true, false, 0x11], JSON.stringify(w));
         assert.deepStrictEqual(v.map((w) => w.passes).sort(), [false, true], 'the mouse goes through the big one only');
@@ -139,7 +139,7 @@ async function main(bin) {
         if (process.env.GITHUB_WORKSPACE) { const { screen } = require('./drive'); try { screen(require('path').join(process.env.GITHUB_WORKSPACE, 'test-output', 'stop.png')); } catch (_) { /* a picture is only for us */ } }
         console.log(`     Stop at ${JSON.stringify(at)}; there lies ${lies}`);
         hands.click(at.x, at.y);
-        const v = await node("try { await until(() => globalThis.__stops.length, 'the stop'); } finally { await wait(200); globalThis.__shown = BrowserWindow.getAllWindows().filter((w) => w !== win).map((w) => w.isVisible()); for (const w of BrowserWindow.getAllWindows()) if (w !== win) w.destroy(); } return { why: globalThis.__stops, shown: globalThis.__shown };");
+        const v = await node("try { await until(() => globalThis.__stops.length, 'the stop'); } finally { await wait(200); require('app/electron/computer-hud').setSession({ active: false }); globalThis.__shown = BrowserWindow.getAllWindows().filter((w) => w !== win).map((w) => w.isVisible()); for (const w of BrowserWindow.getAllWindows()) if (w !== win) w.destroy(); } return { why: globalThis.__stops, shown: globalThis.__shown };");
         assert.deepStrictEqual(v, { why: ['HUD Stop button'], shown: [false, false] });
       });
       await check('swoopdive', ...MADE);
