@@ -657,7 +657,7 @@ function doctorWords(text) {
 }
 
 async function doctor(mcpClient, opts = {}) {
-  const cli = await runCli(['doctor', '--json'], { ...opts, timeoutMs: 120000 }); // the first time npx fetches REA
+  const cli = await runCli(['doctor', '--json'], { ...opts, timeoutMs: 240000 }); // the first time npx fetches REA: over a minute on a slow Windows machine
   const words = doctorWords(cli.stdout);
   return {
     ok: words ? words.ok : cli.ok,

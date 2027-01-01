@@ -104,7 +104,7 @@ module.exports = (x) => {
     ['the reverse-engineering kit is put in, connected, and looks at itself', async () => {
       const first = await fine('A.reaConnect()', { ms: 120000 }); ok(first.status.connected && first.status.toolCount > 20, 'fetched for the moment (npx), before it is put in', first.status);
       const i = await fine('A.reaInstall()', { ms: 240000 }); ok(i.status.available && i.status.version, 'put in', i.status); const c = await fine('A.reaConnect()', { ms: 120000 }); ok(c.status.connected && c.status.toolCount > 20, 'its tools', c.status); const s = await call('A.reaStatus()'); ok(s.ok && s.connected, 'its page says so', s);
-      const d = await call('A.reaDoctor()', { ms: 130000 }); ok(d.ok === true && /^REA works\./.test(d.output), 'what it finds', d); const id = (await call('A.mcpStatus()')); ok(J(id).includes('rea'), 'in the list of servers', ''); return `${s.version}, ${s.toolCount} tools, doctor ${d.exitCode}: ${d.output.replace(/\s+/g, ' ').slice(0, 90)}`;
+      const d = await call('A.reaDoctor()', { ms: 250000 }); ok(d.ok === true && /^REA works\./.test(d.output), 'what it finds', d); const id = (await call('A.mcpStatus()')); ok(J(id).includes('rea'), 'in the list of servers', ''); return `${s.version}, ${s.toolCount} tools, doctor ${d.exitCode}: ${d.output.replace(/\s+/g, ' ').slice(0, 90)}`;
     }, net],
     ...(process.platform === 'linux' ? [['an answer is read aloud, and it is heard', async () => {
       // A loudspeaker that only keeps what it is given: PulseAudio's empty output and its ear.
