@@ -639,11 +639,14 @@ const ENGINES = { hopper: 'Hopper', ghidra: 'Ghidra', 'ida-registration': 'IDA',
 function doctorWords(text) {
   let report = null;
   try { report = JSON.parse(text); } catch (_) { return null; }
-  const checks = report && Array.isArray(report.scope_checks) ? report.scope_checks.filter((c) => c && c.name) : [];
-  if (!checks.length) return null;
+  const all = report && Array.isArray(report.scope_checks) ? report.scope_checks.filter((c) => c && c.name) : [];
+  if (!all.length) return null;
+  // Whether REA is also entered in Claude Code, Codex, Cursor and so on is their matter: Akron starts it itself and brings its
+  // skill. And what only Hopper needs (Linux) says nothing as long as there is no Hopper.
+  const hopper = all.some((c) => c.name === 'hopper' && c.ok);
+  const checks = all.filter((c) => !/^registration(_\w+)?:/.test(c.name) && !(c.name === 'skill:identity' && skillIsBundled()) && (hopper || c.name !== 'hopper-demo-runtime'));
   const line = (c) => `- ${ENGINES[c.name] || c.name}: ${c.remediation || c.detail || c.classification || 'no details'}`;
-  // The skill comes with Akron, so REA need not have put it into the other programs.
-  const missed = checks.filter((c) => !c.ok && !(c.name === 'skill:identity' && skillIsBundled()));
+  const missed = checks.filter((c) => !c.ok);
   const engines = missed.filter((c) => c.classification === 'missing_analysis_engine');
   const wrong = missed.filter((c) => !engines.includes(c));
   const good = checks.filter((c) => c.ok).map((c) => (c.name === 'node' ? `Node ${c.detail}` : c.name === 'host' ? `this computer (${c.detail})` : ENGINES[c.name] || c.name));
