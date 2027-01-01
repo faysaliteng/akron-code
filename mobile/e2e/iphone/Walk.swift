@@ -19,7 +19,7 @@ final class Walk: XCTestCase {
     func shot(_ name: String) {
         count += 1
         let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        a.name = String(format: "%@-%02d-%@", self.name.contains("No") ? "no" : "yes", count, name)
+        a.name = String(format: "%@-%02d-%@", self.name.contains("No") ? "no" : self.name.contains("Pad") ? "ipad" : "yes", count, name)
         a.lifetime = .keepAlways
         add(a)
     }
@@ -104,6 +104,22 @@ final class Walk: XCTestCase {
             return self.sees("Paste the one-time link instead") ? nil : "it does not say what to use instead: \(self.all())"
         }
         step("the app opens all the same") { self.tap("Open the app") && self.sees("Connect to your computer") ? nil : self.all() }
+    }
+
+    /// An iPad: the first start and the demo.
+    func testPad() {
+        open()
+        step("first start") { self.sees("Before you start", 60) ? nil : self.all() }
+        step("a yes to everything in one go") {
+            guard self.tap("Continue") else { return "no Continue" }
+            let asked = self.answer(true) { self.sees("Connect to your computer", 0.2) || self.page.buttons["Open the app"].exists }
+            print("WALK      asked: \(asked)")
+            _ = self.tap("Open the app", 1)
+            return self.sees("Connect to your computer") ? nil : self.all()
+        }
+        step("demo chats") { self.tap("Try the demo") && self.sees("Plan the vegetable garden") ? nil : self.all() }
+        step("demo chat") { self.tap("Plan the vegetable garden") && self.sees("Tomatoes") ? nil : self.all() }
+        step("demo question") { self.type(self.message, "Count the pots") && self.tap("Send") && self.page.buttons["Allow"].waitForExistence(timeout: 60) ? nil : self.all() }
     }
 
     func testYes() {

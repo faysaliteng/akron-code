@@ -48,7 +48,11 @@ jobs:
         run: npm --prefix mobile test
       - name: The computer's side of the phone link
         if: ${{ !cancelled() }}
-        run: node scripts/run-tests.js $(grep -lE 'phone|remote-markdown|remote-signin|mobile/' test/*.test.js)
+        # One file after the other: side by side they would share one home, and with it the pairing and the kill switch.
+        run: |
+          bad=0
+          for f in $(grep -lE 'phone|remote-markdown|remote-signin|mobile/' test/*.test.js); do node scripts/run-tests.js "$f" > one.txt 2>&1 || { bad=1; echo "FAIL $f"; grep -A25 -E '^not ok|^✖' one.txt | head -60; }; done
+          [ "$bad" = 0 ]
       - name: The page's version marks are up to date
         if: ${{ !cancelled() }}
         run: node mobile/scripts/version-web.mjs && git diff --exit-code mobile/web
@@ -228,7 +232,7 @@ jobs:
       - name: The walk, built
         timeout-minutes: 15
         run: |
-          id=$(xcrun simctl list devices available -j | node -e 'const d = JSON.parse(require("fs").readFileSync(0)).devices; const all = Object.entries(d).filter(([k]) => /iOS/.test(k)).sort((a, b) => b[0].localeCompare(a[0], "en", { numeric: true })).flatMap(([k, v]) => v.filter((x) => /^iPhone/.test(x.name)).map((x) => ({ ...x, k }))); const x = all.find((y) => y.k === all[0].k && /Pro Max/.test(y.name)) || all[0]; console.error(x.name, x.k); console.log(x.udid)')
+          id=$(xcrun simctl list devices available -j | node -e 'const d = JSON.parse(require("fs").readFileSync(0)).devices; const all = Object.entries(d).filter(([k]) => /iOS/.test(k)).sort((a, b) => b[0].localeCompare(a[0], "en", { numeric: true })).flatMap(([k, v]) => v.filter((x) => /^iPhone/.test(x.name)).map((x) => ({ ...x, k }))); const x = all.find((y) => y.k === all[0].k && /^iPhone \d+ Pro$/.test(y.name)) || all[0]; console.error(x.name, x.k); console.log(x.udid)')
           echo "PHONE=$id" >> "$GITHUB_ENV"
           xcrun simctl boot "$id" && xcrun simctl bootstatus "$id" -b | tail -2
           xcodebuild build-for-testing -project mobile/e2e/iphone/Walk.xcodeproj -scheme Walk -destination "id=$id" -derivedDataPath walk-build CODE_SIGNING_ALLOWED=YES 2>&1 | grep -E 'error|warning: unre|BUILD|TEST' | tail -20
@@ -243,6 +247,7 @@ jobs:
           xcrun simctl spawn "$PHONE" notifyutil -p com.apple.BiometricKit.enrollmentChanged
           (while sleep 2; do xcrun simctl spawn "$PHONE" notifyutil -p com.apple.BiometricKit_Sim.pearl.match; done) > /dev/null 2>&1 & # the right face looks at the phone
           face=$!
+          names='const fs = require("fs"); const [d, to] = process.argv.slice(1); for (const t of JSON.parse(fs.readFileSync(d + "/manifest.json"))) for (const a of t.attachments || []) fs.copyFileSync(d + "/" + a.exportedFileName, to + "/" + String(a.suggestedHumanReadableName).replace(/_\d+_[0-9A-F-]{36}/, "").replace(/[^\w.-]+/g, "-"));'
           bad=0
           for t in testNo testYes; do
             xcrun simctl uninstall "$PHONE" dev.akroncode.remote || true
@@ -250,9 +255,18 @@ jobs:
             xcrun simctl install "$PHONE" "$app"
             TEST_RUNNER_ASK=http://127.0.0.1:8932 xcodebuild test-without-building -project mobile/e2e/iphone/Walk.xcodeproj -scheme Walk -destination "id=$PHONE" -derivedDataPath walk-build -only-testing:"Walk/Walk/$t" -resultBundlePath "$t.xcresult" 2>&1 | tee "test-output/iphone/$t-all.txt" | grep -E '^WALK|TEST (SUCC|EXEC)|crash' | tee -a test-output/iphone/walk.txt || true
             xcrun xcresulttool export attachments --path "$t.xcresult" --output-path "out-$t" > /dev/null || true
-            node -e 'const fs = require("fs"); const [d, to] = process.argv.slice(1); for (const t of JSON.parse(fs.readFileSync(d + "/manifest.json"))) for (const a of t.attachments || []) fs.copyFileSync(d + "/" + a.exportedFileName, to + "/" + String(a.suggestedHumanReadableName).replace(/_\d+_[0-9A-F-]{36}/, "").replace(/[^\w.-]+/g, "-"));' "out-$t" test-output/iphone || true
+            node -e "$names" "out-$t" test-output/iphone || true
             grep -q '^WALK ok$' "test-output/iphone/$t-all.txt" || bad=1
           done
+          # An iPad of 13 inches: the first start and the demo.
+          pad=$(xcrun simctl list devices available -j | node -e 'const d = JSON.parse(require("fs").readFileSync(0)).devices; const x = Object.entries(d).filter(([k]) => /iOS/.test(k)).sort((a, b) => b[0].localeCompare(a[0], "en", { numeric: true })).flatMap(([, v]) => v).find((y) => /^iPad Pro 13/.test(y.name)); if (x) console.log(x.udid)')
+          if [ -n "$pad" ]; then
+            xcrun simctl shutdown "$PHONE"; xcrun simctl boot "$pad" && xcrun simctl bootstatus "$pad" -b | tail -1; xcrun simctl install "$pad" "$app"
+            xcodebuild test-without-building -project mobile/e2e/iphone/Walk.xcodeproj -scheme Walk -destination "id=$pad" -derivedDataPath walk-build -only-testing:Walk/Walk/testPad -resultBundlePath testPad.xcresult 2>&1 | tee test-output/iphone/testPad-all.txt | grep -E '^WALK|TEST (SUCC|EXEC)|crash' | tee -a test-output/iphone/walk.txt || true
+            xcrun xcresulttool export attachments --path testPad.xcresult --output-path out-testPad > /dev/null || true
+            node -e "$names" out-testPad test-output/iphone || true
+            grep -q '^WALK ok$' test-output/iphone/testPad-all.txt || bad=1
+          fi
           kill $face $computer || true
           grep '^WALK' test-output/iphone/walk.txt | grep -E 'FAIL' | sed 's/^WALK //' || true
           [ "$bad" = 0 ]
