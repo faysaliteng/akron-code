@@ -39,6 +39,8 @@ function defaultWhich(cmd, { platform = process.platform, env = process.env, hom
 // A fixed script: the answer is read from stdin, so nothing the model wrote is ever parsed by PowerShell.
 const WIN_SPEAK_SCRIPT = '[Console]::InputEncoding=[System.Text.Encoding]::UTF8;Add-Type -AssemblyName System.Speech;$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;$s.Speak([Console]::In.ReadToEnd())';
 
+const WIN_SILENT = 'Windows could not read the answer aloud. Check that a loudspeaker or headphones are connected and that a voice is installed (Windows Settings, Time & language, Speech).';
+
 /** Pick the read-aloud command for this platform. Returns { engine, cmd, mode, stopArgs? } or { engine: null, message }. */
 function pickSpeaker({ platform = process.platform, which = (c) => defaultWhich(c, { platform }) } = {}) {
   if (platform === 'darwin') {
@@ -79,7 +81,8 @@ function buildSpeakJob(text, speaker) {
 function createSpeaker({ platform = process.platform, which, spawn = realSpawn } = {}) {
   let picked = null;
   let current = null;
-  const speaker = () => picked || (picked = pickSpeaker({ platform, ...(which ? { which } : {}) }));
+  // Only a program that was found is kept: the words for "none" tell the person to install one and try again.
+  const speaker = () => (picked && picked.engine ? picked : (picked = pickSpeaker({ platform, ...(which ? { which } : {}) })));
   function stop() {
     const cur = current;
     current = null;
@@ -112,7 +115,7 @@ function createSpeaker({ platform = process.platform, which, spawn = realSpawn }
       child.once('close', (code) => {
         if (entry.stopped) done({ ok: true, engine: sp.engine, stopped: true });
         else if (code === 0 || code == null) done({ ok: true, engine: sp.engine });
-        else done({ ok: false, engine: sp.engine, error: `${sp.engine} stopped with code ${code}.` });
+        else done({ ok: false, engine: sp.engine, error: sp.engine === 'powershell' ? WIN_SILENT : `${sp.engine} stopped with code ${code}.` });
       });
       if (job.stdin != null && child.stdin) {
         child.stdin.on('error', () => {});

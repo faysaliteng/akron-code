@@ -224,3 +224,18 @@ test('anthropic: the newer Claude models get no temperature, low effort and room
     assert.deepStrictEqual([b.temperature, b.max_tokens, b.output_config], [0, 120, undefined], m);
   }
 });
+
+test('a local or custom adapter receives only credentials explicitly assigned to it',async()=>{
+  const cloud={OPENAI_API_KEY:'oa',GEMINI_API_KEY:'gm',ANTHROPIC_API_KEY:'an',SWOOPDIVE_MODEL:'fixture'};
+  for(const kind of ['local','ollama','custom','compatible','openai-compatible','openai']){
+    const address=kind==='openai'||kind==='ollama'||kind==='local'?'':'https://example.test/v1';
+    for(const key of ['','chosen']){
+      const fetch=fakeFetch(()=>({json:{choices:[{message:{content:'fixture'}}]}}));
+      const adapter=P.providerFromEnv({...cloud,SWOOPDIVE_BASE_URL:address,SWOOPDIVE_PROVIDER:kind,SWOOPDIVE_API_KEY:key},{fetch});
+      await adapter.complete({messages:[{role:'user',content:'test'}],stream:false});
+      const intended=key||(kind==='openai'?'oa':'');
+      assert.strictEqual(fetch.calls.length,1);
+      assert.strictEqual(fetch.calls[0].headers.authorization,intended?'Bearer '+intended:undefined);
+    }
+  }
+});

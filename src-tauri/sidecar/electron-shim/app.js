@@ -42,7 +42,7 @@ class App extends EventEmitter {
     if (process.platform === 'darwin') {
       const self = this;
       this.dock = {
-        setBadge(t) { self._dockBadge = String(t || ''); const n = parseInt(self._dockBadge, 10); channel.hostQuiet('app.badge', { count: Number.isFinite(n) ? n : (self._dockBadge ? 1 : 0) }); },
+        setBadge(t) { self._dockBadge = String(t || ''); const n = parseInt(self._dockBadge, 10); channel.hostInTurn('badge', 'app.badge', { count: Number.isFinite(n) ? n : (self._dockBadge ? 1 : 0) }); },
         getBadge() { return self._dockBadge || ''; },
         bounce() { return 0; }, cancelBounce() {}, downloadFinished() {},
         show() { return Promise.resolve(); }, hide() {}, isVisible() { return true; },
@@ -106,7 +106,7 @@ class App extends EventEmitter {
   isDefaultProtocolClient() { return false; }
   getApplicationNameForProtocol() { return ''; }
   setAppUserModelId() {} setUserTasks() { return true; } setJumpList() {} setActivationPolicy() {}
-  setBadgeCount(n) { this._badge = Number(n) || 0; channel.hostQuiet('app.badge', { count: this._badge }); return true; }
+  setBadgeCount(n) { this._badge = Number(n) || 0; channel.hostInTurn('badge', 'app.badge', { count: this._badge }); return true; }
   getBadgeCount() { return this._badge; }
   setLoginItemSettings() {}
   getLoginItemSettings() { return { openAtLogin: false, openAsHidden: false, wasOpenedAtLogin: false, wasOpenedAsHidden: false, restoreState: false, executableWillLaunchAtLogin: false, launchItems: [] }; }
@@ -134,8 +134,8 @@ class App extends EventEmitter {
     const w = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
     if (w) w.focus();
   }
-  hide() { channel.hostQuiet('app.hide'); }
-  show() { channel.hostQuiet('app.show'); }
+  hide() { channel.hostInTurn('app.seen', 'app.hide'); }
+  show() { channel.hostInTurn('app.seen', 'app.show'); }
   isHidden() { return false; }
   relaunch() { this._relaunch = true; }
   exit(code = 0) {

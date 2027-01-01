@@ -32,7 +32,8 @@ import { buildMentionItems, mentionMode } from './mentionList.mjs'; // @folders,
 import { rememberMentionLabel, MENTION_ICONS } from '../../utils/mentionTokens.mjs';
 import { AddDocsDialog } from './AddDocsDialog.jsx';
 import { applyWorkspaceResult } from '../../utils/workspaceResult.js';
-import { loadSlashActions, slashNames } from './slashList.js'; // read when a message begins with "/", shared by both composers
+import { usePointerMoved } from '../../hooks/usePointerMoved.js';
+import { filterSlash, loadSlashActions, slashNames } from './slashList.js'; // read when a message begins with "/", shared by both composers
 
 // Start the likely CLI while the user is still typing, so it is loaded by the
 // time they press Enter. At most once a minute per folder.
@@ -224,24 +225,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   // regardless of whether attachments are present in the composer (Antigravity Screenshot 2 parity).
   const slashMatch = /^\/([^\s\n]*)$/.exec(inputText);
   const slashQuery = slashMatch ? slashMatch[1].toLowerCase() : null;
-  const filteredSlashActions = useMemo(() => {
-    if (slashQuery === null) return [];
-    const list = slashActions || [];
-    if (!slashQuery) return list.slice(0, 60);
-    const hits = [];
-    for (const item of list) {
-      const n = String(item.name || '').toLowerCase();
-      const d = String(item.description || '').toLowerCase();
-      const al = (item.aliases || []).some((x) => String(x).toLowerCase().includes(slashQuery));
-      let rank = 99;
-      if (n.startsWith(slashQuery)) rank = 0;
-      else if (n.includes(slashQuery) || al) rank = 1;
-      else if (d.includes(slashQuery)) rank = 2;
-      if (rank < 99) hits.push({ item, rank });
-    }
-    hits.sort((a, b) => a.rank - b.rank);
-    return hits.slice(0, 40).map((h) => h.item);
-  }, [slashQuery, slashActions]);
+  const filteredSlashActions = useMemo(() => (slashQuery === null ? [] : filterSlash(slashActions, slashQuery)), [slashQuery, slashActions]);
   const slashOpen = slashQuery !== null && !slashDismissed && filteredSlashActions.length > 0;
   useEffect(() => { setSlashIdx(0); }, [slashQuery]);
 
@@ -296,6 +280,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
     return buildMentionItems(mentionQuery, { agents: [...byName.values()], files: mentionFiles, git: mentionGit, chats: mentionChats, docs: mentionDocs, rules: mentionRules, notepads: mentionNotepads });
   }, [mentionQuery, mentionFiles, customAgents, fetchedAgents, mentionGit, mentionChats, mentionDocs, mentionRules, mentionNotepads]);
   const mentionOpen = mentionQuery !== null && !mentionDismissed && mentionItems.length > 0;
+  const pointerMoved = usePointerMoved(slashOpen ? 'slash' : mentionOpen ? 'mention' : ''); // a resting mouse does not choose
   useEffect(() => { setMentionIdx(0); }, [mentionQuery]);
 
   const sizedRef = useRef({ el: null, n: 0, lines: 0, w: 0 });
@@ -1891,7 +1876,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
                 role="option"
                 aria-selected={idx === slashIdx}
                 className={'slash-row' + (idx === slashIdx ? ' sel' : '')}
-                onMouseEnter={() => setSlashIdx(idx)}
+                onMouseMove={(e) => pointerMoved(e) && setSlashIdx(idx)}
                 onMouseDown={(e) => { e.preventDefault(); applySlashItem(item, 'enter'); }}
                 ref={idx === slashIdx ? (el) => { if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); } : undefined}
               >
@@ -1921,7 +1906,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
                 data-mention-kind={item.kind}
                 data-no-i18n={item.noI18n ? '' : undefined}
                 className={'slash-row' + (idx === mentionIdx ? ' sel' : '') + (item.disabled ? ' is-disabled' : '')}
-                onMouseEnter={() => setMentionIdx(idx)}
+                onMouseMove={(e) => pointerMoved(e) && setMentionIdx(idx)}
                 onMouseDown={(e) => { e.preventDefault(); applyMentionItem(item); }}
                 ref={idx === mentionIdx ? (el) => { if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); } : undefined}
               >

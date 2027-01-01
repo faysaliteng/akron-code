@@ -56,6 +56,10 @@ function sameMessage(stored, incoming) {
  * @returns {{ok:true,text:string}|{ok:false,reason:string}}
  */
 const RECAP_MAX = 24000;
+const RECAP_FROM = '(Turns from this chat that ran outside this session, for context:)';
+const RECAP_TO = '(Now the user says:)';
+const recapOf = (turns) => turns.map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`).join('\n\n');
+const inFront = (recap) => `${RECAP_FROM}\n${recap}\n\n${RECAP_TO}\n`;
 function planSessionTurn(stored, incoming) {
   const s = Array.isArray(stored) ? stored : [];
   const inc = Array.isArray(incoming) ? incoming : [];
@@ -79,10 +83,30 @@ function planSessionTurn(stored, incoming) {
   while (k > 0 && extra[k - 1].role === 'user') k -= 1;
   const missed = extra.slice(0, k);
   const now = extra.slice(k).map((m) => m.content).join('\n\n');
-  const recap = missed.map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`).join('\n\n');
+  const recap = recapOf(missed);
   if (recap.length > RECAP_MAX) return { ok: false, reason: 'too_much_missed' };
   if (!now.trim()) return { ok: false, reason: 'no_new_user_text' };
-  return { ok: true, text: `(Turns from this chat that ran outside this session, for context:)\n${recap}\n\n(Now the user says:)\n${now}`, recapped: missed.length };
+  return { ok: true, text: `${inFront(recap)}${now}`, recapped: missed.length };
 }
 
-module.exports = { flattenConvo, planSessionTurn, sameMessage };
+/**
+ * What a kept session does not know of its chat (quick turns run on a small process of their own), for a person who goes on
+ * with it in the terminal. said: the chat's messages. behind: how many it missed; before: what goes in front of the next
+ * message so that it knows them ('' when it missed none, or too much to pass on). stored null: no session is kept, a new one
+ * knows nothing of the chat.
+ */
+function missedBy(stored, said) {
+  const END = '\u0001'; const chat = flattenConvo(said);
+  if (stored === null) { const recap = recapOf(chat); return { behind: chat.length, before: chat.length && recap.length <= RECAP_MAX ? inFront(recap) : '' }; }
+  const plan = planSessionTurn(stored, [...chat, { role: 'user', content: END }]);
+  if (plan.ok) return plan.recapped ? { behind: plan.recapped, before: plan.text.slice(0, -END.length) } : { behind: 0, before: '' };
+  return { behind: plan.reason === 'too_much_missed' ? chat.length - stored.length : 0, before: '' };
+}
+
+/** A message as the person wrote it: without the turns that went along in front of it. */
+function withoutRecap(text) {
+  const t = String(text || ''); if (!t.startsWith(RECAP_FROM)) return t;
+  const at = t.indexOf(`\n${RECAP_TO}\n`); return at < 0 ? t : t.slice(at + RECAP_TO.length + 2);
+}
+
+module.exports = { flattenConvo, planSessionTurn, sameMessage, missedBy, withoutRecap };

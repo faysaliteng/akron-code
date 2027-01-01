@@ -29,7 +29,7 @@ import Foundation
 import ScreenCaptureKit
 import Vision
 
-let HELPER_VERSION = "1.32.0" // 1.32.0: SwoopDive's voice as the microphone of a call (`line`, Line.swift); 1.31.0: a picture or a short film for the user (`shoot`, Shoot.swift); 1.30.0: the badge draws on top of the screen (`draw`), and its sign can go while a drawing stays (`sign`); 1.29.0: `--record` tells what the user does by hand, by the names of the controls, so that it can be repeated as steps (Record.swift); 1.28.0: before every stroke of a text it is looked whether the window and the field are still those of the first one, and `type` says how much went out (`sent`, `left`, `into`), goes back there (`back`) and puts a password only into a field for one (`secret`). 1.27.0: one window only, which screen; a question of the system for a permission or a password is worked in like any other window, unless a request says `leave`; 1.24.2: a window is not woken while the button is held in it; 1.24.1: a click made ready also arrives after the person has changed to another app; 1.24.0: a thing is followed and places are watched beside the person too, with a pointer of its own: moves, clicks and keys go to the window that is worked in, never to the mouse or the keyboard of the person. 1.23.0: `react_start` with `to: "follow"`: the pointer stays on a thing that moves. 1.22.0: two keystrokes that no key has never follow each other (" a" and " b" of "a bad" were overtaken by the letters after them); while something is pulled on a web page with a pointer of its own, the page is told that the button is down. 1.21.0: a stream that ends by itself (locked screen, sleeping display, the user, the permission) says so and gives no picture of before; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture and whose words are left out. 1.20.1: a window that only floats where menus do (SwoopDive's own box) is no open menu, so no click waits for it to close. 1.20.0: a tree asks for the actions of an element only where they say something new, and the page of an Electron program is asked for every five seconds and not with every question. 1.19.0: the keys of the number pad; `real`, modifiers pressed for a program that draws itself while the person works beside it. 1.18.0: `paste`, a long text at once; modifiers pressed as keys of their own. 1.17.0: `prose`, words that macOS does not correct. 1.16.1: `host`, the program whose floating window no click is meant for. 1.16.0: an identity of its own (Info.plist) together with `hush`. 1.15.3: a line may take its time; `hush`. 1.15.2: one process at a time prepares the word reader, and reading what came and went has a limit. 1.15.1: the arrow is lent to programs that ask macOS for it; dialogs of an app that another program started. 1.15.0: `shapes` with `marks` (small drawings that stand alone) and with `cuts` (small parts of the picture for the recogniser of icons); 1.14.1: long keys, lines and turns end with the stop, files dragged beside the person; 1.14.0: `click` with `pressMs`, `drag` with `restMs`; 1.13.2: `shapes` with `page` and `stays` says when that page is gone; 1.13.1: also while it waits; 1.13.0: a reflex ends before its next click when the page it began on is gone (`react_start` with `page`); 1.12.0: `type` with `holdMs`; 1.11.0: the words are read along while the screen changes (`ocr` with `live`), a quick reader until the accurate one is ready; 1.10.0: `ocr` reads again only what changed, `react_start`/`react_status`/`react_stop`, `shapes`, `turn`; 1.9.0: `hold`, `through`, `ax_node` with `show`; 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
+let HELPER_VERSION = "1.33.1" // 1.33.1: a long text goes in at once beside the person too (`paste`). 1.33.0: what moves is told in every job, not only while it listens (`moving`). 1.32.0: SwoopDive's voice as the microphone of a call (`line`, Line.swift); 1.31.0: a picture or a short film for the user (`shoot`, Shoot.swift); 1.30.0: the badge draws on top of the screen (`draw`), and its sign can go while a drawing stays (`sign`); 1.29.0: `--record` tells what the user does by hand, by the names of the controls, so that it can be repeated as steps (Record.swift); 1.28.0: before every stroke of a text it is looked whether the window and the field are still those of the first one, and `type` says how much went out (`sent`, `left`, `into`), goes back there (`back`) and puts a password only into a field for one (`secret`). 1.27.0: one window only, which screen; a question of the system for a permission or a password is worked in like any other window, unless a request says `leave`; 1.24.2: a window is not woken while the button is held in it; 1.24.1: a click made ready also arrives after the person has changed to another app; 1.24.0: a thing is followed and places are watched beside the person too, with a pointer of its own: moves, clicks and keys go to the window that is worked in, never to the mouse or the keyboard of the person. 1.23.0: `react_start` with `to: "follow"`: the pointer stays on a thing that moves. 1.22.0: two keystrokes that no key has never follow each other (" a" and " b" of "a bad" were overtaken by the letters after them); while something is pulled on a web page with a pointer of its own, the page is told that the button is down. 1.21.0: a stream that ends by itself (locked screen, sleeping display, the user, the permission) says so and gives no picture of before; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture and whose words are left out. 1.20.1: a window that only floats where menus do (SwoopDive's own box) is no open menu, so no click waits for it to close. 1.20.0: a tree asks for the actions of an element only where they say something new, and the page of an Electron program is asked for every five seconds and not with every question. 1.19.0: the keys of the number pad; `real`, modifiers pressed for a program that draws itself while the person works beside it. 1.18.0: `paste`, a long text at once; modifiers pressed as keys of their own. 1.17.0: `prose`, words that macOS does not correct. 1.16.1: `host`, the program whose floating window no click is meant for. 1.16.0: an identity of its own (Info.plist) together with `hush`. 1.15.3: a line may take its time; `hush`. 1.15.2: one process at a time prepares the word reader, and reading what came and went has a limit. 1.15.1: the arrow is lent to programs that ask macOS for it; dialogs of an app that another program started. 1.15.0: `shapes` with `marks` (small drawings that stand alone) and with `cuts` (small parts of the picture for the recogniser of icons); 1.14.1: long keys, lines and turns end with the stop, files dragged beside the person; 1.14.0: `click` with `pressMs`, `drag` with `restMs`; 1.13.2: `shapes` with `page` and `stays` says when that page is gone; 1.13.1: also while it waits; 1.13.0: a reflex ends before its next click when the page it began on is gone (`react_start` with `page`); 1.12.0: `type` with `holdMs`; 1.11.0: the words are read along while the screen changes (`ocr` with `live`), a quick reader until the accurate one is ready; 1.10.0: `ocr` reads again only what changed, `react_start`/`react_status`/`react_stop`, `shapes`, `turn`; 1.9.0: `hold`, `through`, `ax_node` with `show`; 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
 
 // MARK: - Output
 
@@ -1336,7 +1336,7 @@ func readNode(_ el: AXUIElement) -> AXNode {
         frame = sane(CGRect(origin: p, size: s))
     }
     return AXNode(el: el, role: axString(vals[0]), subrole: axString(vals[1]), title: axString(vals[2]), desc: axString(vals[3]),
-                  value: String(axString(vals[4]).prefix(600)), ident: axString(vals[5]), help: axString(vals[6]),
+                  value: written(axString(vals[4]), axString(vals[0]), axString(vals[1]), 600), ident: axString(vals[5]), help: axString(vals[6]),
                   placeholder: axString(vals[7]), frame: frame, enabled: (vals[11] as? Bool) ?? true,
                   children: (vals[10] as? [AXUIElement]) ?? [])
 }
@@ -1560,6 +1560,12 @@ func sane(_ r: CGRect) -> CGRect? {
     return r
 }
 
+/// A text that is being written is told whole; of a very long one its beginning and its end, for what is added to it comes at the end.
+func written(_ s: String, _ role: String, _ subrole: String, _ most: Int) -> String {
+    guard ["AXTextArea", "AXTextField", "AXComboBox"].contains(role), subrole != "AXSecureTextField" else { return String(s.prefix(most)) }
+    return s.utf16.count <= 920 ? s : String(s.prefix(300)) + " […] " + String(s.suffix(600))
+}
+
 func snapNodeDict(_ n: AXNode, index: Int, parent: Int, depth: Int, focused: Bool, actions: [String]) -> [String: Any] {
     var d: [String: Any] = ["i": index, "p": parent, "d": depth, "role": n.role]
     if let fr = n.frame {
@@ -1569,7 +1575,7 @@ func snapNodeDict(_ n: AXNode, index: Int, parent: Int, depth: Int, focused: Boo
     if !n.subrole.isEmpty { d["subrole"] = n.subrole }
     if !n.title.isEmpty { d["title"] = String(n.title.prefix(n.role == "AXHeading" ? 600 : 120)) }
     if !n.desc.isEmpty { d["desc"] = String(n.desc.prefix(120)) }
-    if !n.value.isEmpty { d["value"] = String(n.value.prefix(n.role == "AXStaticText" ? 600 : 120)) } // what a page says is told whole: often it is the very instruction
+    if !n.value.isEmpty { d["value"] = written(n.value, n.role, n.subrole, n.role == "AXStaticText" ? 600 : 120) } // what a page says is told whole: often it is the very instruction
     // How far a slider goes: without it nobody knows where on it a value lies.
     if n.role == "AXSlider" || n.role == "AXIncrementor" {
         for (k, a) in [("min", kAXMinValueAttribute), ("max", kAXMaxValueAttribute)] { if let v = axAttr(n.el, a) as? NSNumber, v.doubleValue.isFinite { d[k] = v.doubleValue } }
@@ -1890,7 +1896,7 @@ final class WatchOutput: NSObject, SCStreamOutput, SCStreamDelegate {
         watch.lock.lock(); defer { watch.lock.unlock() }
         if !over.isEmpty { return } // a late one, of before the end
         watch.veil = hidden
-        if past.on { past.see(p, w, h, stride, g, (hidden.now + hidden.near).map { $0.box }, at: Past.when(shown)) }; if past.on || player.looks { movers.see(p, w, h, stride, at: Past.when(shown)) }
+        if past.on { past.see(p, w, h, stride, g, (hidden.now + hidden.near).map { $0.box }, at: Past.when(shown)) }; if past.on || player.looks || movers.wanted { movers.see(p, w, h, stride, at: Past.when(shown)) }
         if diary.on { diary.see(p, w, h, stride, before: watch.width == w && watch.height == h ? watch.bgra : []) }
         var changed = 0
         if watch.grid.count == g.count { for i in 0..<g.count where abs(Int(watch.grid[i]) - Int(g[i])) > 10 { changed += 1 } } else { changed = g.count }
@@ -2946,6 +2952,8 @@ let past = Past()
 final class Movers {
     struct Blob { let x: Double, y: Double, w: Int, h: Int, n: Int, c: (Int, Int, Int), edge: Bool }
     var kept: [(at: Date, bgra: [UInt8], w: Int, h: Int)] = []
+    /// Whoever asks what moves gets it from the next pictures on: they are kept for as long as somebody goes on asking.
+    var askedAt = Date.distantPast; var wanted: Bool { Date().timeIntervalSince(askedAt) < 3 }
     func see(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int, at now: Date) {
         if let l = kept.last, l.w != w / 2 || l.h != h / 2 { kept = [] }; if let l = kept.last, now.timeIntervalSince(l.at) < 0.19 { return }
         kept.append((now, Past.half(p, w, h, stride), w / 2, h / 2)); while kept.count > 7 || (kept.count > 1 && now.timeIntervalSince(kept[0].at) > 1.4) { kept.removeFirst() }
@@ -2967,10 +2975,11 @@ final class Movers {
     static func same(_ a: Blob, _ b: Blob) -> Bool { abs(a.c.0 - b.c.0) + abs(a.c.1 - b.c.1) + abs(a.c.2 - b.c.2) <= 70 && abs(a.w - b.w) <= Swift.max(2, b.w / 4) && abs(a.h - b.h) <= Swift.max(2, b.h / 4) && a.n * 10 <= b.n * 14 && b.n * 10 <= a.n * 14 }
     /// What was a little further back in each of the last pictures, in points of the screen and points a second; the largest first.
     func tell(_ req: [String: Any]) -> [String: Any] {
-        watch.lock.lock(); let all = kept, pw = watch.pointsW, ph = watch.pointsH, ox = watch.originX, oy = watch.originY, now = watch.bgra, w = watch.width, h = watch.height, hidden = masked(req); watch.lock.unlock()
+        watch.lock.lock(); askedAt = Date(); let all = kept, pw = watch.pointsW, ph = watch.pointsH, ox = watch.originX, oy = watch.originY, now = watch.bgra, w = watch.width, h = watch.height, hidden = masked(req); watch.lock.unlock()
         guard pw > 0, w > 0, now.count == w * h * 4, all.count > 1 else { return ["ok": true, "moves": [] as [Any]] }; let t = Date()
-        let last = now.withUnsafeBufferPointer { Past.half($0.baseAddress!, w, h, w * 4) }, sw = w / 2, sh = h / 2
+        let sw = w / 2, sh = h / 2
         guard let first = all.first(where: { t.timeIntervalSince($0.at) >= 0.35 && t.timeIntervalSince($0.at) <= 1.4 && $0.w == sw && $0.h == sh }) else { return ["ok": true, "moves": [] as [Any]] }
+        let last = now.withUnsafeBufferPointer { Past.half($0.baseAddress!, w, h, w * 4) } // on a screen that rests it does not come to this
         let span = t.timeIntervalSince(first.at), mid = all.filter { $0.at > first.at && $0.w == sw && t.timeIntervalSince($0.at) >= span * 0.25 }.min { abs(t.timeIntervalSince($0.at) - span / 2) < abs(t.timeIntervalSince($1.at) - span / 2) }
         let a = Movers.blobs(first.bgra, sw, sh), b = Movers.blobs(last, sw, sh), c = mid.map { Movers.blobs($0.bgra, sw, sh) }; let kx = pw / Double(sw), ky = ph / Double(sh); var out: [(Int, [String: Any])] = []
         for q in b where !q.edge {
@@ -4075,7 +4084,14 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         if (req["chunks"] as? Bool) == true { return stay.end(typeChunks(text(req["text"]), stay)) }
         return stay.end(typeText(text(req["text"]), keyDelay: min(200, Swift.max(0, num(req["keyDelayMs"], 30))), hold: min(200, Swift.max(0, num(req["holdMs"], 12))), prose: (req["prose"] as? Bool) == true, stay))
     case "paste":
-        if beside || targetPid != nil { return ["ok": true, "pasted": false, "why": "not in front"] }
+        if targetPid != nil { return ["ok": true, "pasted": false, "why": "not in front"] }
+        // Beside the person as well: letter by letter a program of 15,000 letters took two minutes there. The keys go to that app alone; when the person
+        // has another one in front and is typing, their own paste could get the text in that moment, so then it is typed.
+        if beside {
+            comeForward(); let busy = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < 1.5
+            if Asker.stillOpen() || (!isRealFront(ownApp) && busy) { return ["ok": true, "pasted": false, "why": "not in front"] }
+            let w = keyWindow(); targetPid = keyPid(w); wake(ownApp, w)
+        }
         return try pasteText(text(req["text"]), wait: min(8000, Swift.max(100, num(req["waitMs"], 2500))), rest: min(2000, Swift.max(20, num(req["restMs"], 120))))
     case "key":
         let tab = beside && targetPid == ownApp && !isRealFront(ownApp) && text(req["combo"]).lowercased().range(of: "^(cmd|command|meta)\\+[tn]$", options: .regularExpression) != nil && NSRunningApplication(processIdentifier: ownApp).map(isChromium) == true
@@ -4525,7 +4541,7 @@ func runPlay() -> Never {
         case "front": let p = pid_t(num(q["pid"])); res["pid"] = Int(Asker.asks(p) ? Asker.beneath() : p)
         case "asker": res["is"] = Asker.isOne(text(q["file"]))
         case "look": // the next picture of the stream, with boxes in it; then what the reflexes have sent for it. `give`: the AI got this one as number so and so, `age` seconds ago; `late`: it comes so many ms after it was shown
-            let w = Int(num(q["w"], 800)), h = Int(num(q["h"], 400)); var px = [UInt8](repeating: 255, count: w * h * 4); for d in (q["boxes"] as? [[String: Any]]) ?? [] { let c = (d["c"] as? [Any]) ?? [0, 0, 0], r = box(d); for y in Swift.max(0, Int(r.minY))..<Swift.max(0, Swift.min(h, Int(r.maxY))) { for x in Swift.max(0, Int(r.minX))..<Swift.max(0, Swift.min(w, Int(r.maxX))) { let i = (y * w + x) * 4; px[i + 2] = UInt8(num(c[0])); px[i + 1] = UInt8(num(c[1])); px[i] = UInt8(num(c[2])) } } }
+            let w = Int(num(q["w"], 800)), h = Int(num(q["h"], 400)); var px = [UInt8](repeating: 255, count: w * h * 4); for d in (q["boxes"] as? [[String: Any]]) ?? [] { let c = ((d["c"] as? [Any]) ?? [0, 0, 0]).map { UInt8(num($0)) }, r = box(d); for y in Swift.max(0, Int(r.minY))..<Swift.max(0, Swift.min(h, Int(r.maxY))) { for x in Swift.max(0, Int(r.minX))..<Swift.max(0, Swift.min(w, Int(r.maxX))) { let i = (y * w + x) * 4; px[i + 2] = c[0]; px[i + 1] = c[1]; px[i] = c[2] } } }
             watch.lock.lock(); watch.pointsW = Double(w); watch.pointsH = Double(h); watch.originX = 0; watch.originY = 0; watch.fps = 10; watch.bgra = px; watch.width = w; watch.height = h; watch.frames += 1; watch.keptFrame = watch.frames; watch.keptAt = Date(); watch.shownAt = watch.keptAt; if q["give"] != nil { watch.given.append((id: Int(num(q["give"])), bgra: px, w: w, h: h, at: Date().addingTimeInterval(-num(q["age"])))) }; watch.lock.unlock()
             if past.on { watch.lock.lock(); px.withUnsafeBufferPointer { movers.see($0.baseAddress!, w, h, w * 4, at: Date()) }; watch.lock.unlock() }
             let shown = mach_absolute_time() - UInt64(num(q["late"]) / Reflex.tick); px.withUnsafeBufferPointer { b in lookouts.see(b.baseAddress!, w, h, w * 4, shown: shown); follow.see(b.baseAddress!, w, h, w * 4, shown: shown) }; lookouts.hand.sync {}; follow.hand.sync {}

@@ -42,6 +42,27 @@ test('chat 2: text typed in one chat stays in that chat', () => {
   assert.equal(el.value, 'new chat text', 'the new chat has a draft of its own');
 });
 
+test('a message that the terminal gives back goes to its own chat, also when another one is open by now', () => {
+  const react = miniReact();
+  const { useComposerDrafts } = loadWith(react, 'src/hooks/useComposerDrafts.js');
+  const h = react.renderHook(useComposerDrafts, { activeId: 'a', workbenchMode: 'agent' });
+  const typedIn = (v = '') => Object.assign(box(v), { focused: 0, focus() { this.focused += 1; }, select() {} });
+  const el = typedIn(); h.result.agentInputRef.current = el;
+  h.rerender({ activeId: 'b', workbenchMode: 'agent' }); // the click on B closes A's terminal; its message comes back after that
+  h.result.giveBackText('a', 'task for A');
+  assert.deepEqual([el.value, el.focused], ['', 0], "nothing of it stands in B's box, where Return would send it to B's agent");
+  el.value = 'for B';
+  h.rerender({ activeId: 'a', workbenchMode: 'agent' });
+  assert.equal(el.value, 'task for A');
+  h.rerender({ activeId: 'b', workbenchMode: 'agent' }); assert.equal(el.value, 'for B');
+  // The same chat is still open: into its box, and in front of what was written there since.
+  h.result.giveBackText('b', 'task for B'); assert.equal(el.value, 'task for B\n\nfor B');
+  h.result.giveBackText('b', 'task for B\n\nfor B'); assert.equal(el.value, 'task for B\n\nfor B', 'not twice');
+  // The box comes back later than the message (the terminal stood in its place), and a new chat has a place of its own.
+  h.result.agentInputRef.current = null; h.rerender({ activeId: null, workbenchMode: 'agent' }); h.result.giveBackText('', 'task for a new chat');
+  const again = typedIn(); h.result.agentInputRef.current = again; assert.equal(again.value, 'task for a new chat');
+});
+
 test('chat 2: the two views share one draft, a box that goes keeps its text, a deleted chat loses it', () => {
   const react = miniReact();
   const { useComposerDrafts } = loadWith(react, 'src/hooks/useComposerDrafts.js');
