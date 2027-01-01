@@ -532,6 +532,7 @@ function renderMsg(m) {
   d.innerHTML = md(m.text);
   for (const f of m.files || []) { const p = document.createElement('div'); p.className = 'muted'; p.textContent = `${/\.(?:png|jpe?g|gif|webp|heic|svg|bmp)$/i.test(f) ? 'Picture' : 'File'}: ${f} (on your computer)`; d.appendChild(p); }
   if (m.cut) { const p = document.createElement('div'); p.className = 'muted'; p.textContent = '… The whole message is on your computer.'; d.appendChild(p); }
+  if (m.role !== 'user' && m.stopped && !m.model) { const p = document.createElement('div'); p.className = 'muted'; p.textContent = 'stopped by you'; d.appendChild(p); }
   if (m.role !== 'user' && m.model) { // who answered, with its logo (as under a reply on the desktop)
     const f = document.createElement('div'); f.className = 'msg-foot';
     f.appendChild(brandMark(m.brand));
@@ -579,7 +580,7 @@ async function openChat(convId, { afterTurn = 0 } = {}) {
     else if (c.older) { const n = document.createElement('div'); n.className = 'muted cut-note'; n.textContent = `${c.older} older message${c.older === 1 ? ' is' : 's are'} on your computer.`; box.appendChild(n); }
     for (const m of c.messages) {
       for (const tl of (m.tools || []).filter((x) => !OWN_LIST.test(x.name || ''))) box.appendChild(toolRow(tl.name, tl.arg, '', tl.failed, tl.declined));
-      if (m.text || (m.files || []).length) box.appendChild(renderMsg(m));
+      if (m.text || (m.files || []).length || m.stopped) box.appendChild(renderMsg(m));
     }
     state.live = null;
     setRunning(Boolean(c.running));
@@ -1269,7 +1270,8 @@ $('forget').onclick = () => {
   const unpush = NATIVE && NATIVE.pushToken && state.ws && state.ws.readyState === 1
     ? NATIVE.pushToken().then((p) => { if (p && p.token && state.ws) state.ws.send(JSON.stringify({ t: 'push-unregister', token: p.token })); }).catch(() => {})
     : Promise.resolve();
-  unpush.then(() => forgetAll()).then(() => location.reload());
+  // An iPhone that Apple gives no push address waits 20 s for one: nothing was ever put on the list then.
+  Promise.race([unpush, new Promise((r) => setTimeout(r, 1500))]).then(() => forgetAll()).then(() => location.reload());
 };
 /** Hunt 53 (5): forgetting the computer removes all that belongs to it: the pairing, the replay guard's memory and the synced
  *  chats' key and cache (the app's sync screen, native.js), which "Forget" left in storage before. */

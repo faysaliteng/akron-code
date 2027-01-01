@@ -167,7 +167,7 @@ final class Walk: XCTestCase {
         step("the answer comes") { self.tap("Allow and send") && self.sees("six hours of sun", 40) ? nil : self.all() }
         step("a question: no") { self.type(self.message, "Run it") && self.tap("Send") && self.tap("Deny", 30) && self.sees("did not run", 20) && self.ask("/ran") == "0" ? nil : self.all() }
         step("a question: yes") { _ = self.until(20) { !self.page.buttons["Stop"].exists }; return self.type(self.message, "Run it again") && self.tap("Send") && self.tap("Allow", 30) && self.sees("The command ran", 20) && self.ask("/ran") == "1" ? nil : self.all() }
-        step("stop") { _ = self.until(20) { !self.page.buttons["Stop"].exists }; return self.type(self.message, "Say it slow") && self.tap("Send") && self.tap("Stop", 30) && self.sees("stopped by you", 20) ? nil : self.all() }
+        step("stop") { _ = self.until(20) { !self.page.buttons["Stop"].exists }; return self.type(self.message, "Say it slow") && self.tap("Send") && self.button("Stop").waitForExistence(timeout: 30) && sleep(5) == 0 && self.tap("Stop") && self.sees("stopped by you", 20) ? nil : self.all() }
         step("the line is gone") { _ = self.ask("/shut"); return self.until(20) { !self.text("Connected to").exists } ? nil : self.all() }
         step("the line is back") { _ = self.ask("/open"); return self.sees("Connected to", 60) && self.ask("/count") == "1" ? nil : self.all() }
         step("in the background and back") {
@@ -177,15 +177,15 @@ final class Walk: XCTestCase {
             return self.sees("Connected to", 20) ? nil : self.all()
         }
         step("the microphone") {
-            let mic = self.page.buttons["Speak instead of typing"]
+            let mic = self.page.descendants(matching: .any)["Speak instead of typing"].firstMatch // a button that stays pressed is a switch here
             guard mic.waitForExistence(timeout: 10) else { return self.page.buttons["Send"].exists ? nil : "neither a microphone nor Send" }
             mic.tap()
             sleep(2); self.shot("listening")
-            return self.until(30) { self.page.buttons["Speak instead of typing"].exists } && self.type(self.message, "typed") ? nil : self.all()
+            return self.until(30) { mic.exists } && self.type(self.message, "typed") ? nil : self.all()
         }
         step("permissions and app lock") { self.tap("Menu") && self.tap("Permissions and app lock") && self.sees("App lock") && self.page.switches.firstMatch.exists ? nil : self.all() }
         step("privacy and support") { self.tap("Done") && self.tap("Menu") && self.tap("Privacy and support") && self.sees("Privacy policy") ? nil : self.all() }
-        step("the report form opens; nothing is sent from here") { self.tap("Report a harmful answer") && self.sees("Send report") && self.tap("Close") ? nil : self.all() }
+        step("the report form opens; nothing is sent from here") { self.tap("Report a harmful answer") && self.sees("Send report") && { self.shot("report-form"); return true }() && self.tap("Close") ? nil : self.all() }
         step("closed and opened again") { self.app.terminate(); self.open(); return self.sees("Connected to", 60) ? nil : self.all() }
         step("the computer saw sealed messages only") { let s = self.ask("/sealed"); return s.hasPrefix("sealed") ? nil : s }
         step("forget the computer") { self.tap("Menu") && self.tap("Forget this computer") && self.tap("Tap again") && self.sees("Connect to your computer", 40) && self.until(10) { self.ask("/count") == "0" } ? nil : self.all() }

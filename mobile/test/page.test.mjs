@@ -177,3 +177,23 @@ test('no box a person types in has text under 16 px: an iPhone zooms the page in
   }
   assert.ok(boxes >= 7, `boxes found: ${boxes}`); assert.deepEqual(small, []);
 });
+
+// ---------- forgetting, and a stop before the first word ----------
+test('forgetting the computer does not wait for a push address that never comes: the iPhone stood still for 20 s, as if nothing had happened', async () => {
+  const p = await openPage({ native: { pushToken: () => new Promise(() => {}) } }); await connected(p);
+  p.$('forget').onclick(); p.$('forget').onclick();
+  await until(() => p.reloaded === 1, 'the first screen', 3000); assert.equal(p.kept.get('akron-remote-pairing'), undefined, 'the pairing is gone');
+});
+test('a push address that is there is taken off the list before the computer is forgotten, also when it comes a moment later', async () => {
+  for (const ms of [0, 300]) {
+    const p = await openPage({ native: { pushToken: () => new Promise((r) => { setTimeout(() => r({ token: 'made-up-token', platform: 'ios' }), ms); }) } }); await connected(p);
+    const ws = p.sockets.at(-1); p.$('forget').onclick(); p.$('forget').onclick(); await until(() => p.reloaded === 1, 'the first screen', 3000);
+    assert.ok(ws.sent.some((m) => m.startsWith('{"t":"push-unregister"') && m.includes('made-up-token')), `after ${ms} ms`);
+  }
+});
+test('an answer stopped when only a tool had run, so without a word, says that it was stopped', async () => {
+  const p = await openPage({ open: () => ({ id: 'c1', title: 'First', running: false, messages: [{ role: 'user', text: 'Go', ts: 1 }, { role: 'assistant', text: '', tools: [{ name: 'Bash', arg: 'ls' }], model: 'made-up-1', stopped: true, ts: 2 }] }) });
+  await connected(p); await p.openChat(); assert.match(p.$('msgs').textContent, /Go[\s\S]*stopped by you/);
+  const q = await openPage({ open: () => ({ id: 'c1', title: 'First', running: false, messages: [{ role: 'user', text: 'Go', ts: 1 }, { role: 'assistant', text: '', stopped: true, ts: 2 }] }) });
+  await connected(q); await q.openChat(); assert.match(q.$('msgs').textContent, /Go[\s\S]*stopped by you/, 'also without the name of a model');
+});
