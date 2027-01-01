@@ -41,6 +41,18 @@ module.exports = (list) => (x) => {
     checks.push(['writes a file', async () => {
       const f = at(`${c.name}.txt`); await send(`Create the file ${f}. Its whole content is this one word: marmalade`); await until(async () => { await app.page("(() => { const b = [...document.querySelectorAll('button')].find((e) => /Yes, allow this time/.test(e.textContent)); if (b) __t.click(b); return true; })()"); return fs.existsSync(f) && /^marmalade\s*$/.test(fs.readFileSync(f, 'utf8')); }, 'the file', 150000).catch(async (e) => { const l = (await call('A.debugLogGet(60)')).entries || []; throw new Error(`${e.message}; it said: ${String(await app.page(last)).replace(/\s+/g, ' ').slice(-600)}; asked: ${await app.page("(document.querySelector('.perm-dock') || { innerText: '' }).innerText.slice(0, 400)")}; the record: ${J(l.slice(-25).map((r) => [String(r.ts).slice(11, 19), r.category, r.event, J(r.detail || '').slice(0, 160)]))}`); }); await app.until(`!${busy}`, { ms: 60000 }); return 'marmalade';
     }]);
+    checks.push(['changes one number in a file and nothing else', async () => {
+      const f = at(`${c.name}-six.js`); const was = 'const a = 1;\nfunction six() { return 5; }\nmodule.exports = { six, a };\n'; fs.writeFileSync(f, was); const t = Date.now();
+      await send(`In the file ${f} the function six returns the wrong number. Change it so that it returns 6, and change nothing else.`);
+      await until(async () => { await app.page("(() => { const b = [...document.querySelectorAll('button')].find((e) => /Yes, allow this time/.test(e.textContent)); if (b) __t.click(b); return true; })()"); return fs.readFileSync(f, 'utf8') !== was; }, 'the change', 150000).catch(async (e) => { throw new Error(`${e.message}; it said: ${String(await app.page(last)).replace(/\s+/g, ' ').slice(-600)}`); }); const took = Date.now() - t;
+      await app.until(`!${busy}`, { ms: 90000 }); assert.strictEqual(fs.readFileSync(f, 'utf8'), was.replace('return 5', 'return 6')); return `after ${took} ms`;
+    }]);
+    // "Continue in terminal" needs the number that the program gave its own chat. Only these three keep one.
+    const kept = { claude: 'claude-sessions.json', chatgpt: 'codex-threads.json', opencode: 'opencode-sessions.json' }[c.oauthProvider];
+    if (kept) checks.push(['the chat can go on in the terminal', async () => {
+      const j = JSON.parse(fs.readFileSync(path.join(await app.node('return process.env.AUTOBOT_HOME;'), kept), 'utf8')); const all = j.entries || j; const conv = Object.keys(all).sort((a, b) => (all[b].at || 0) - (all[a].at || 0))[0];
+      const r = await call(`A.cliResumeId(${J(conv)}, ${J(c.oauthProvider)})`); assert.ok(r && r.ok && /^[\w.:-]{8,}$/.test(r.sessionId) && r.cwd, J(r)); return `its own number is known (${r.sessionId.length} signs)`;
+    }]);
     // AKRON_FURTHER: a folder outside the temporary one, where some of these programs may write anyhow.
     if (process.env.AKRON_FURTHER) checks.push(['works in a further folder, added while the chat goes on', async () => {
       const dir = fs.mkdtempSync(path.join(process.env.AKRON_FURTHER, 'further-')); const f = path.join(dir, 'jar.txt'); fs.writeFileSync(path.join(dir, 'note.txt'), 'The jar holds quinces.\n');

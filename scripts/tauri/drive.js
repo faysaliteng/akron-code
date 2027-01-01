@@ -54,6 +54,14 @@ function endHosts(root) {
 let crashes = 0;
 process.on('exit', () => { if (crashes) { console.log(`FAILED: the app crashed ${crashes === 1 ? 'once' : `${crashes} times`}`); process.exitCode = 1; } });
 
+const AI_PROGRAMS = ['claude', 'codex', 'grok', 'agent', 'cursor-agent', 'copilot', 'kimi', 'opencode', 'gemini', 'agy', 'antigravity', 'zcode'];
+/** A folder with a program for each of these names that says what it is and ends; whoever started one stands in stand-ins.log beside it. */
+function standIns(root) {
+  const dir = path.join(root, 'stand-ins'); fs.mkdirSync(dir, { recursive: true });
+  for (const n of AI_PROGRAMS) fs.writeFileSync(path.join(dir, n), `#!/bin/sh\necho "${n} $*" >> "${path.join(root, 'stand-ins.log')}"\necho "a stand-in for ${n}: no AI program is started with a made-up home" >&2\nexit 1\n`, { mode: 0o755 });
+  return dir;
+}
+
 async function launch({ bin, unseen = true, packaged = false, asPerson = false, home = null, env = {}, args = [], timeout = 45000, onLog = null, standalone = false } = {}) {
   const root = home || fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-drive-')));
   const token = crypto.randomBytes(24).toString('hex');
@@ -97,6 +105,10 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
     ...(asPerson ? { AKRON_NO_DIALOG: '', AKRON_ISOLATE_RUNTIMES: '1' } : {}),
     ...env,
   };
+  // The app looks into Homebrew's folders by itself, after PATH. A program of this person that is started with a made-up home
+  // finds no sign-in there, and some open their maker's login page in the person's browser (1 Jan 2027, Cursor): each of them
+  // has a stand-in at the end of PATH that only ends. What a walk puts first in PATH still comes first.
+  if (process.platform !== 'win32' && !process.env.GITHUB_ACTIONS) e.PATH = `${e.PATH}${path.delimiter}${standIns(root)}`;
   const t0 = Date.now();
   // standalone: macOS holds the app itself responsible for what it does, as if a person had opened it (measure.js needs that)
   const child = spawn(...(standalone ? require('./measure').standalone(bin, args, e) : [bin, args]), { cwd: root, env: e, stdio: ['ignore', 'pipe', 'pipe'] });

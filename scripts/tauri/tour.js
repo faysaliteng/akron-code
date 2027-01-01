@@ -101,7 +101,7 @@ async function tour(bin, { only = '', show = false, atoms = false, clis = null }
   try {
     await app.until("document.querySelector('#root') && document.querySelector('#root').children.length > 0", { ms: 30000 });
     await app.choose({ baseURL: ai.url, apiKey: 'none', model: 'made-up-1', routingMode: 'direct' }); await loaded();
-    for (const [feature, checks] of clis ? require('./tour-clis')(clis)(x) : atoms ? [...require('./tour-atoms')(x), ...require('./tour-hosts')(x), ...require('./tour-yes')(x)] : require('./tour-stops')(x)) {
+    for (const [feature, checks] of clis ? require('./tour-clis')(clis)(x) : atoms ? [...require('./tour-atoms')(x), ...require('./tour-hosts')(x), ...require('./tour-yes')(x), ...require('./tour-late')(x)] : require('./tour-stops')(x)) {
       if (only && !only.toLowerCase().split(',').some((o) => feature.toLowerCase().includes(o))) continue;
       for (const [name, fn] of checks) {
         const t = Date.now();

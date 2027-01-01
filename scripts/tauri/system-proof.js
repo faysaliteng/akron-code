@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 'use strict';
 // The system around the app on a running test build (docs/RUST-PORT.md): a real notification and its click, a link
-// akron:// that another program opens, start at login. All of it enters the app in the system, so it runs on GitHub's
+// akron:// that another program opens, start at login, the sign beside the clock. All of it enters the app in the system, so it runs on GitHub's
 // machines alone. Where the system asks a person and nobody can answer, the result says so and counts as failed.
-//   node scripts/tauri/system-proof.js <program> --show [--keep <folder>] [--only notification,link,login]
+//   node scripts/tauri/system-proof.js <program> --show [--keep <folder>] [--only notification,link,login,tray]
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
@@ -53,7 +53,7 @@ async function main(bin) {
           const mouse = turns % 3 < 2; turns += 1; last = hands.banner(title, ['AXPress', 'press'], mouse); if (last.did && mouse) hands.click(last.at.x, last.at.y); how.push(last.did ? (mouse ? `mouse ${JSON.stringify(last.at)}` : 'pressed') : 'not there');
           for (let i = 0; last.did && i < 6; i += 1) { if ((await heard()).some(([e]) => e === 'click')) { allowed = `${allowed}${allowed ? ', ' : ''}${how.pop()}`; return true; } await sleep(500); }
           if (turns === 2) picture('notification-again'); await app.node('globalThis.__n.show(); return true;'); await sleep(1100); return false;
-        }, 60000, () => `the click did not come (${how.join(', ')}): ${JSON.stringify(last)}`);
+        }, 90000, () => `the click did not come (${how.join(', ')}): ${JSON.stringify(last)}`);
       } else {
         await until(async () => { const h = await heard(); if (h.some(([e]) => e === 'failed')) throw new Error(`the app heard ${JSON.stringify(h)}`); return h.length; }, 15000, 'Windows does not say that it was shown');
         const look = () => hands.find(title) || hands.atEdge(title); let at = await until(look, 12000, 'no').catch(() => null);
@@ -89,6 +89,19 @@ async function main(bin) {
       if (!on) throw new Error(`the app does not see itself entered; the system says: ${then.slice(0, 600)}; the app: ${app.log().split('\n').filter((l) => /start at login/.test(l)).join(' ')}`);
       if (mac) assert.ok(/enabled/.test(then), `macOS says: ${then.slice(0, 600)}`); else assert.ok(/akron-code\.exe/i.test(then), `the registry says: ${then}`);
       assert.strictEqual(await set(false), true, 'it is taken out'); const after = says(); assert.ok(mac ? !/\[enabled/.test(after) : !/akron-code\.exe/i.test(after), `afterwards the system says: ${after.slice(0, 600)}`);
+    });
+
+    await check('tray', 'a click on the sign beside the clock brings the hidden window back', async () => {
+      const main = 'electron.BrowserWindow.getAllWindows()[0]'; const visible = () => app.node(`return ${main}.isVisible();`); await app.node(`${main}.hide(); return true;`); await until(async () => !(await visible()), 10000, 'the window does not hide'); await sleep(800);
+      let at = null; let where = 'in the bar';
+      if (mac) at = await until(() => hands.sign(app.pid), 15000, 'the app has no sign in the menu bar');
+      else {
+        at = hands.find('Akron Code');
+        // Windows keeps the signs of new programs in a small window behind an arrow.
+        for (const arrow of ['Show Hidden Icons', 'hidden icons', 'Chevron']) { if (at) break; const a = hands.find(arrow); if (!a) continue; hands.click(a.x, a.y); await sleep(1500); picture('tray-arrow'); at = hands.find('Akron Code'); where = 'behind the arrow'; }
+        if (!at) { picture('tray'); throw new Error(`its sign is nowhere; the screen says ${hands.shownNames()}`); }
+      }
+      picture('tray'); assert.strictEqual(await visible(), false, 'it came back before the click'); hands.click(at.x, at.y); await until(visible, 10000, `the window did not come back after a click at ${JSON.stringify(at)}`); return where;
     });
   } finally {
     const clean = await app.quit(); if (!clean) { bad += 1; console.log('FAIL it did not quit by itself'); }

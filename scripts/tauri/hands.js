@@ -45,7 +45,15 @@ function banner(words, press = [], mouse = false) {
       if (names.length) seen.push({ says: all.slice(0, 300), can: names });
       for (const x of safe(() => e.uiElements(), [])) { walk(x); if (did) return; }
       if (!did && all.includes(${JSON.stringify(words)})) for (const w of ${JSON.stringify(press)}) { const i = names.findIndex((n) => n.includes(w) && !/Don|Nicht/.test(n)); if (i >= 0) { const p0 = safe(() => e.position(), null); const s0 = safe(() => e.size(), null); if (p0 && s0) at = { x: p0[0] + s0[0] / 2, y: p0[1] + s0[1] / 2 }; if (${mouse}) { if (!at) continue; } else { try { acts[i].perform(); } catch (e) { continue; } } did = names[i]; return; } } };
-    for (const w of p ? safe(() => p.windows(), []) : []) walk(w); JSON.stringify({ seen, did, at, there: Boolean(p) });`));
+    // The widgets of the desktop are windows of the same program, and to read them takes longer than a banner stands (1 Jan: six of seven looks came too late). They are read only when there is no banner.
+    const all = p ? safe(() => p.windows(), []) : []; const banners = all.filter((w) => /^(Notification Cent|Mitteilungszentrale)/.test(safe(() => w.title(), '')));
+    for (const w of banners.length ? banners : all) walk(w); JSON.stringify({ seen, did, at, there: Boolean(p) });`));
+}
+
+/** macOS: the middle of a program's own sign at the right of the menu bar, or null. */
+function sign(pid) {
+  alone(); if (process.platform !== 'darwin') throw new Error('macOS only');
+  return JSON.parse(jxa(`const p = Application('System Events').processes.whose({ unixId: ${Number(pid)} })[0]; let r = null; for (const b of p.menuBars()) for (const i of b.menuBarItems()) { let d = ''; try { d = String(i.subrole()); } catch (e) { d = ''; } if (d === 'AXMenuExtra') { const [q, s] = [i.position(), i.size()]; r = { x: q[0] + s[0] / 2, y: q[1] + s[1] / 2 }; } } JSON.stringify(r);`));
 }
 
 /** macOS: a key for the program in front, as from the keyboard (36 is Return, 53 is Esc). */
@@ -64,4 +72,4 @@ function listed(id) {
   return powershell(`[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null; $n = @(); try { $n = @([Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory('${id}') | ForEach-Object { $_.Content.InnerText }) } catch { $n = @('error: ' + $_.Exception.Message) }; $s = ''; try { $s = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('${id}').Setting } catch { $s = 'error: ' + $_.Exception.Message }; 'setting ' + $s + '; ' + $n.Count + ' in the list: ' + ($n -join ' | ')`);
 }
 
-module.exports = { listed, notifications, click, find, atEdge, shownNames, banner, key, powershell };
+module.exports = { sign, listed, notifications, click, find, atEdge, shownNames, banner, key, powershell };
