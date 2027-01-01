@@ -245,16 +245,21 @@ jobs:
           app=mobile/ios/DerivedData/Build/Products/Debug-iphonesimulator/App.app
           HOME=$(mktemp -d) node mobile/e2e/standin.cjs "$RELAY_PORT" 8932 > test-output/iphone/computer.txt 2>&1 &
           computer=$!
-          xcrun simctl spawn "$PHONE" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
-          xcrun simctl spawn "$PHONE" notifyutil -p com.apple.BiometricKit.enrollmentChanged
-          (while sleep 2; do xcrun simctl spawn "$PHONE" notifyutil -p com.apple.BiometricKit_Sim.pearl.match; done) > /dev/null 2>&1 & # the right face looks at the phone
-          face=$!
+          faces() { # a face is known to the device, and the right one looks at it all the time; the keyboard's hint at its first use is off
+            xcrun simctl spawn "$1" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
+            xcrun simctl spawn "$1" notifyutil -p com.apple.BiometricKit.enrollmentChanged
+            xcrun simctl spawn "$1" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
+            (while sleep 2; do xcrun simctl spawn "$1" notifyutil -p com.apple.BiometricKit_Sim.pearl.match; done) > /dev/null 2>&1 &
+            face=$!
+          }
+          faces "$PHONE"
           names='const fs = require("fs"); const [d, to] = process.argv.slice(1); for (const t of JSON.parse(fs.readFileSync(d + "/manifest.json"))) for (const a of t.attachments || []) fs.copyFileSync(d + "/" + a.exportedFileName, to + "/" + String(a.suggestedHumanReadableName).replace(/_\d+_[0-9A-F-]{36}/, "").replace(/[^\w.-]+/g, "-"));'
           bad=0
           for t in testNo testYes; do
             xcrun simctl uninstall "$PHONE" dev.akroncode.remote || true
             xcrun simctl keychain "$PHONE" reset || true # an iPhone keeps the pairing when the app is deleted
             xcrun simctl install "$PHONE" "$app"
+            xcrun simctl privacy "$PHONE" reset all dev.akroncode.remote || true # a no outlives the app
             TEST_RUNNER_ASK=http://127.0.0.1:8932 xcodebuild test-without-building -project mobile/e2e/iphone/Walk.xcodeproj -scheme Walk -destination "id=$PHONE" -derivedDataPath walk-build -only-testing:"Walk/Walk/$t" -resultBundlePath "$t.xcresult" 2>&1 | tee "test-output/iphone/$t-all.txt" | grep -E '^WALK|TEST (SUCC|EXEC)|crash' | tee -a test-output/iphone/walk.txt || true
             xcrun xcresulttool export attachments --path "$t.xcresult" --output-path "out-$t" > /dev/null || true
             node -e "$names" "out-$t" test-output/iphone || true
@@ -263,7 +268,7 @@ jobs:
           # An iPad of 13 inches: the first start and the demo.
           pad=$(xcrun simctl list devices available -j | node -e 'const d = JSON.parse(require("fs").readFileSync(0)).devices; const x = Object.entries(d).filter(([k]) => /iOS/.test(k)).sort((a, b) => b[0].localeCompare(a[0], "en", { numeric: true })).flatMap(([, v]) => v).find((y) => /^iPad Pro 13/.test(y.name)); if (x) console.log(x.udid)')
           if [ -n "$pad" ]; then
-            xcrun simctl shutdown "$PHONE"; xcrun simctl boot "$pad" && xcrun simctl bootstatus "$pad" -b | tail -1; xcrun simctl install "$pad" "$app"
+            xcrun simctl shutdown "$PHONE"; xcrun simctl boot "$pad" && xcrun simctl bootstatus "$pad" -b | tail -1; xcrun simctl install "$pad" "$app"; kill $face || true; faces "$pad"
             xcodebuild test-without-building -project mobile/e2e/iphone/Walk.xcodeproj -scheme Walk -destination "id=$pad" -derivedDataPath walk-build -only-testing:Walk/Walk/testPad -resultBundlePath testPad.xcresult 2>&1 | tee test-output/iphone/testPad-all.txt | grep -E '^WALK|TEST (SUCC|EXEC)|crash' | tee -a test-output/iphone/walk.txt || true
             xcrun xcresulttool export attachments --path testPad.xcresult --output-path out-testPad > /dev/null || true
             node -e "$names" out-testPad test-output/iphone || true

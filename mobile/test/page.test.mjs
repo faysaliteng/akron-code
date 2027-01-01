@@ -2,6 +2,7 @@
 // fails, reading while an answer grows, long chats and pictures.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { closePage, openPage, until, wait } from './helpers/page-rig.mjs';
 
 after(closePage);
@@ -163,4 +164,16 @@ test('another chat opened while the message waits: it still goes to the chat it 
   const second = await until(() => [...p.doc.querySelectorAll('#chatList button')].find((x) => /Second/.test(x.textContent)), 'the second chat'); second.click();
   await until(() => p.heard.some((m) => m.op === 'open' && m.convId === 'c2'), 'the second chat opened'); await wait(50); free(); await sent;
   assert.deepEqual(p.heard.filter((m) => m.op === 'send').map((m) => m.convId), ['c1']); assert.doesNotMatch(p.$('msgs').textContent, /Go/, 'and is not drawn in the other one');
+});
+
+// ---------- typing on an iPhone ----------
+test('no box a person types in has text under 16 px: an iPhone zooms the page into such a box and leaves it zoomed, with the title under the clock', () => {
+  const css = fs.readFileSync(new URL('../web/remote.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const small = []; let boxes = 0;
+  for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) for (const s of selectors.split(',').map((x) => x.trim())) {
+    if (!/(?:^|[\s>])(?:(?:input|textarea|select)(?![\w-])[^\s>]*|\.model-search)$/.test(s) || /checkbox|radio/.test(s)) continue;
+    boxes += 1; const px = [...body.matchAll(/font(?:-size)?:\s*[^;]*?(\d+(?:\.\d+)?)px/g)].map((m) => Number(m[1])).pop();
+    if (px !== undefined && px < 16) small.push(`${s}: ${px}px`);
+  }
+  assert.ok(boxes >= 7, `boxes found: ${boxes}`); assert.deepEqual(small, []);
 });

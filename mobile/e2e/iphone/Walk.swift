@@ -47,12 +47,14 @@ final class Walk: XCTestCase {
         return ready()
     }
 
-    func text(_ part: String) -> XCUIElement { page.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch }
+    func text(_ part: String) -> XCUIElement { page.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch } // also the words on a button
     func sees(_ part: String, _ seconds: TimeInterval = 20) -> Bool { text(part).waitForExistence(timeout: seconds) }
     func all() -> String { page.staticTexts.allElementsBoundByIndex.map { $0.label }.joined(separator: " ") }
 
+    func button(_ name: String) -> XCUIElement { page.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", name)).firstMatch }
+
     func tap(_ name: String, _ seconds: TimeInterval = 20) -> Bool {
-        let b = page.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", name)).firstMatch
+        let b = button(name)
         guard b.waitForExistence(timeout: seconds) else { return false }
         b.tap()
         return true
@@ -61,7 +63,8 @@ final class Walk: XCTestCase {
     func type(_ field: XCUIElement, _ words: String) -> Bool {
         guard field.waitForExistence(timeout: 20) else { return false }
         field.tap()
-        usleep(600_000)
+        usleep(900_000)
+        if app.buttons["Continue"].exists { app.buttons["Continue"].tap(); usleep(600_000) } // the keyboard's own hint at its first use covers the keys
         field.typeText(words)
         return true
     }
@@ -119,7 +122,7 @@ final class Walk: XCTestCase {
         }
         step("demo chats") { self.tap("Try the demo") && self.sees("Plan the vegetable garden") ? nil : self.all() }
         step("demo chat") { self.tap("Plan the vegetable garden") && self.sees("Tomatoes") ? nil : self.all() }
-        step("demo question") { self.type(self.message, "Count the pots") && self.tap("Send") && self.page.buttons["Allow"].waitForExistence(timeout: 60) ? nil : self.all() }
+        step("demo question") { self.type(self.message, "Count the pots") && self.tap("Send") && self.button("Allow").waitForExistence(timeout: 60) ? nil : self.all() }
     }
 
     func testYes() {
@@ -137,22 +140,23 @@ final class Walk: XCTestCase {
         step("demo chat") { _ = self.tap("Plan the vegetable garden"); return self.sees("Tomatoes") ? nil : self.all() }
         step("demo question") {
             guard self.type(self.message, "Count the pots"), self.tap("Send") else { return "no message box" }
-            return self.sees("This is the demo", 30) && self.page.buttons["Allow"].waitForExistence(timeout: 40) ? nil : self.all()
+            return self.sees("This is the demo", 30) && self.button("Allow").waitForExistence(timeout: 40) ? nil : self.all()
         }
         step("demo answer after a yes") { self.tap("Allow") && self.sees("You allowed it", 30) ? nil : self.all() }
         step("the demo is left") { self.tap("Leave the demo") && self.sees("Connect to your computer", 40) && !self.text("Demo: no computer").exists ? nil : self.all() }
 
-        step("a text that is no code is refused") { self.type(self.page.textFields.firstMatch, "hello there") && self.tap("Connect") && self.sees("not an Akron pairing code") ? nil : self.all() }
+        var paired = false
+        step("a text that is no code is refused") { self.type(self.page.textFields.firstMatch, "hello there") && self.tap("Connect") && self.sees("not an Akron pairing link") ? nil : self.all() }
+        step("typing does not zoom the page") { let b = self.button("Connect").frame; return b.maxX <= self.app.frame.maxX + 1 ? nil : "Connect ends at \(b.maxX) of \(self.app.frame.maxX)" }
         step("paired with a one-time link") {
             let link = self.ask("/invite")
             guard link.contains("#i=") else { return "no link" }
-            let field = self.page.textFields.firstMatch
-            field.tap()
-            field.press(forDuration: 1.2)
-            if self.app.menuItems["Select All"].waitForExistence(timeout: 3) { self.app.menuItems["Select All"].tap() } else { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20)) }
-            field.typeText(link)
-            return self.tap("Connect") && self.sees("Connected to", 30) ? nil : self.all()
+            self.app.terminate(); self.open() // an empty box
+            guard self.type(self.page.textFields.firstMatch, link), self.tap("Connect"), self.sees("Connected to", 30) else { return self.all() }
+            paired = true
+            return nil
         }
+        guard paired else { return } // without a computer every step below would only wait
         step("the chats of the computer") { self.sees("Water the garden") ? nil : self.all() }
         step("an old chat with a table") { _ = self.tap("Water the garden"); return self.sees("Litres") ? nil : self.all() }
         step("asked once before the first message") {
