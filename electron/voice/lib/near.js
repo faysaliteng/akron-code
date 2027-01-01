@@ -37,9 +37,9 @@ const apart = (a, b) => { let n = 0; for (let k = 0; k < BANDS; k++) n += (a[k] 
 
 function createNear() {
   const spectrum = createSpectrum(FRAME);
-  let loud; let voiced; let colour; let level; let near; let tops; // for each frame: its loudness, a voice or not, its colour, the speaker's loudness as known then, was it them, and the loudest until then
+  let loud; let voiced; let colour; let level; let near; let tops; let app; // for each frame: its loudness, a voice or not, its colour, the speaker's loudness as known then, was it them, the loudest until then, and did the app itself speak
   let speaker; let peak; let before; let first; let jumped; let clear; let risen; let still = null; // the speaker's loudness, now and at its highest; the room's before them; the first voice of this turn; did they speak up out of a stiller room; and is it certain that they were not there before; and was that noticed by nobody yet
-  let start; let last; let born; let talk; let rest; let since; let lean; // their first and last frame; where the turn began; frames of a voice before them; the three loudest frames since their last, and how many of those were a voice; what the colour says
+  let start; let last; let born; let sole = false; let talk; let rest; let since; let lean; // their first and last frame; where the turn began; frames of a voice before them; the three loudest frames since their last, and how many of those were a voice; what the colour says
   const third = (a, b) => { let x = -Infinity; let y = x; let z = x; for (let i = Math.max(0, a); i < b; i++) { const v = loud[i]; if (v > x) { z = y; y = x; x = v; } else if (v > y) { z = y; y = v; } else if (v > z) z = v; } return z; };
   const gap = () => (before === null ? UNKNOWN : Math.max(LEAST, Math.min(MOST, (speaker - before) / 2)));
   const young = () => last - start < YOUNG;
@@ -72,14 +72,14 @@ function createNear() {
     if (rooms) lean = mine ? apart(now, mine) - apart(now, rooms) : UNLIKE - apart(now, rooms); return lean;
   }
   const me = {
-    /** The next 32 ms. `on`: the detector hears a voice in them. */
-    hear(samples, on) { let e = 0; for (let i = 0; i < samples.length; i++) e += samples[i] * samples[i]; me.level(10 * Math.log10(e / (samples.length || 1) + 1e-10), !!on, samples.length === FRAME ? colourOf(spectrum(samples)) : null); },
-    level(db, on, tone = null) {
-      if (loud.length >= KEEP) { const n = KEEP / 2; start -= n; last -= n; born -= n; loud = loud.slice(n); voiced = voiced.slice(n); colour = colour.slice(n); level = level.slice(n); near = near.slice(n); tops = tops.slice(n); }
-      const i = loud.push(db) - 1; voiced.push(on); colour.push(tone); near.push(false); lean = null; if (i > last + TAIL) { rest.push(db); rest.sort((a, b) => b - a); rest.pop(); if (on) since++; }
+    /** The next 32 ms. `on`: the detector hears a voice in them. `own`: the app itself speaks, and it may be its voice. */
+    hear(samples, on, own = false) { let e = 0; for (let i = 0; i < samples.length; i++) e += samples[i] * samples[i]; me.level(10 * Math.log10(e / (samples.length || 1) + 1e-10), !!on, samples.length === FRAME ? colourOf(spectrum(samples)) : null, own); },
+    level(db, on, tone = null, own = false) {
+      if (loud.length >= KEEP) { const n = KEEP / 2; start -= n; last -= n; born -= n; loud = loud.slice(n); voiced = voiced.slice(n); colour = colour.slice(n); level = level.slice(n); near = near.slice(n); tops = tops.slice(n); app = app.slice(n); }
+      const i = loud.push(db) - 1; voiced.push(on); colour.push(tone); near.push(false); app.push(own); lean = null; if (i > last + TAIL) { rest.push(db); rest.sort((a, b) => b - a); rest.pop(); if (on) since++; }
       if (on && i > 1) {
         const w = third(i + 1 - WORD, i + 1); const was = level[i - WORD - 2]; const old = was === null || was === undefined ? first : was;
-        if (speaker === null || (w > old + STEP && w > (jumped && i - WORD - 2 >= start ? tops[i - WORD - 2] : peak) + (jumped ? (i - start > TALKED ? SETTLED : MUCH) : LOUDER) && (before !== null || i - start >= AT_ONCE))) begins(w, i); else if (w > speaker) speaker = w;
+        if (speaker === null || (!sole && w > old + STEP && w > (jumped && i - WORD - 2 >= start ? tops[i - WORD - 2] : peak) + (jumped ? (i - start > TALKED ? SETTLED : MUCH) : LOUDER) && (before !== null || i - start >= AT_ONCE))) begins(w, i); else if (w > speaker) speaker = w;
         else if (w <= theirs()) { /* the others, still */ } else if (before !== null && i - last > SURE && leans() < -2 * THEM && !(w <= before + GREY && steady())) { speaker = w; them(i); } else if (before !== null && i - last > SOFTER && w > room() && w > speaker - FAR && !(w <= before + GREY && (leans() > 0 || steady()))) { speaker = w; them(i); }
         if (db >= Math.max(speaker - gap(), theirs())) { them(i); near[i] = true; speaker = Math.max(w, speaker - (i - start < FIRST ? SINKS_FIRST : SINKS)); } peak = Math.max(peak, speaker);
       }
@@ -98,10 +98,17 @@ function createNear() {
     now: () => third(loud.length - WORD, loud.length),
     /**
      * How loud are others who have been talking in the last minute, when somebody speaks as loud as `loud`? Others are a voice that stays far below for half a second, or clearly below for a second and a half: nobody
-     * speaks a whole sentence that much softer than the one before. null: nobody was there.
+     * speaks a whole sentence that much softer than the one before. What the app said itself is nobody: its voice comes back softer, too. null: nobody was there.
      */
-    others(loud1, ago = AGO) {
-      let top = null; for (const [less, long] of [[10, 16], [5, 48]]) { let run = 0; for (let i = Math.max(0, loud.length - ago); i < loud.length; i++) { const w = voiced[i] ? third(i + 1 - WORD, i + 1) : 0; if (!voiced[i] || w > loud1 - less) { run = 0; continue; } if (++run >= long && (top === null || w > top)) top = w; } } return top;
+    others(loud1, ago = AGO, until = 0) { // `until`: so many samples ago
+      const end = loud.length - Math.round(until / FRAME); let top = null; for (const [less, long] of [[10, 16], [5, 48]]) { let run = 0; for (let i = Math.max(0, loud.length - ago); i < end; i++) { const w = voiced[i] ? third(i + 1 - WORD, i + 1) : 0; if (!voiced[i] || app[i] || w > loud1 - less) { run = 0; continue; } if (++run >= long && (top === null || w > top)) top = w; } } return top;
+    },
+    /** Nobody else has been talking here: who gets louder in the middle of a sentence, towards the microphone or in a word they stress, is the same person, until the next turn begins. */
+    sole() { if (loud.length > ENOUGH * 3) sole = true; }, // not when the microphone has only just opened
+    /** What began so many samples ago was them already, only softer: nothing of it is the room. */
+    join(n) {
+      start = Math.max(0, loud.length - Math.round(n / FRAME)); const from = Math.max(0, start - BEFORE); const to = Math.max(0, start - 1); talk = 0; for (let q = from; q < to; q++) if (voiced[q]) talk++; for (let q = start; q <= last; q++) if (voiced[q]) near[q] = true;
+      const most = to - from < KNOWN ? null : loud.slice(from, to).sort((a, b) => b - a)[Math.floor((to - from) / 10)]; before = most === null ? null : Math.min(most, third(to - JUST, to) + 6); known = null; still = null; lean = null; sole = true;
     },
     /** The others are as loud as `others()` said, until the next turn begins. */
     know(db) { known = db === undefined ? null : db; },
@@ -119,9 +126,9 @@ function createNear() {
       return { from: back(start), to: Math.max(0, n - 1 - last - TAIL) * FRAME, pauses };
     },
     /** A turn begins: the speaker is learned anew, the room stays known. */
-    begin() { known = null; speaker = before = first = null; peak = -Infinity; jumped = clear = risen = false; start = last = born = loud.length; talk = 0; level.fill(null); near.fill(false); them(last); },
+    begin() { known = null; sole = false; speaker = before = first = null; peak = -Infinity; jumped = clear = risen = false; start = last = born = loud.length; talk = 0; level.fill(null); near.fill(false); them(last); },
     /** The microphone was closed: nothing is known. */
-    reset() { loud = []; voiced = []; colour = []; level = []; near = []; tops = []; me.begin(); },
+    reset() { loud = []; voiced = []; colour = []; level = []; near = []; tops = []; app = []; me.begin(); },
     get state() { return { speaker, before, start, last, talk, near, n: loud.length }; },
   };
   me.reset(); return me;

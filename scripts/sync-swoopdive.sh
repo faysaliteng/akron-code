@@ -36,5 +36,7 @@ swap models.js "or a newer SwoopDive." "or a newer Akron Code."
 swap models.js "your own name for SwoopDive:" "the name you call:"
 if grep -nE "require\\('\\.\\./\\.\\./(src|app)/" "$VOICE"/*.js; then echo "the lines above reach for a file that lies elsewhere here: add a swap for them" >&2; exit 1; fi
 fi
-cp "$FROM/native/computer-helper-mac/AkronComputerHelper.swift" "$TO/../native/computer-helper/AkronComputerHelper.swift"
+# The whole macOS helper: each of its source files. Its Info.plist is Akron's own, with a name of its own for macOS.
+for f in "$TO"/../native/computer-helper/*.swift; do [ -f "$FROM/native/computer-helper-mac/$(basename "$f")" ] || rm -f "$f"; done
+cp "$FROM"/native/computer-helper-mac/*.swift "$TO/../native/computer-helper/"
 echo "SwoopDive $(node -p "require('$FROM/package.json').version") ($(git -C "$FROM" rev-parse --short HEAD)) is in $TO"

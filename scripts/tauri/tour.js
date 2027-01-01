@@ -71,7 +71,7 @@ rl.on('line', (l) => { let m; try { m = JSON.parse(l); } catch (_) { return; } i
 
 async function tour(bin, { only = '', show = false, atoms = false, clis = null } = {}) {
   const ai = await madeUpAi(); const relay = await require('./made-up-relay').madeUpRelay(); const host = atoms ? await require('./made-up-git').madeUpGit() : null; let bad = 0; let good = 0;
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-drive-'))); const tools = path.join(home, 'made-up-tools'); fs.mkdirSync(tools); if (clis) for (const c of clis.filter((e) => e.bin)) require('./tour-clis').wrapped(tools, c); else madeUpAgent(tools);
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-drive-'))); const tools = path.join(home, 'made-up-tools'); fs.mkdirSync(tools); if (clis) { for (const c of clis.filter((e) => e.bin)) require('./tour-clis').wrapped(tools, c); if (clis.some((e) => e.madeUp)) require('./made-up-claude').put(tools); } else madeUpAgent(tools);
   const PATH = `${tools}${path.delimiter}${win ? process.env.PATH || process.env.Path : '/usr/bin:/bin:/usr/sbin:/sbin'}`;
   // What the Electron version left in the store of its browser pane: somebody was signed in to the page that this walk serves.
   const old = require('../../test/helpers/old-cookies'); try { old.store(path.join(home, 'userdata'), 'autobot', [{ host: '127.0.0.1', name: 'login', ...(win ? { plain: 'alice' } : { sealed: old.sealed('127.0.0.1', 'alice') }), secure: false }]); } catch (e) { console.log(`     no made-up cookies: ${e.message}`); }
@@ -88,12 +88,14 @@ async function tour(bin, { only = '', show = false, atoms = false, clis = null }
   const yes = async (fn, response = 1) => { await app.answer('dialog.message', { response, checkboxChecked: false }); try { return await fn(); } finally { await app.answer('dialog.message', { response: 0, checkboxChecked: false }); } };
   const box = "document.querySelector('textarea[aria-label=Message]')";
   const loaded = () => app.until(box, { ms: 30000 });
-  const send = async (text) => { await loaded(); for (let i = 0; ; i++) { try { await app.page(`(() => { const b = ${box}; b.focus(); return __t.type(b, ${J(text)}); })()`); break; } catch (e) { if (i > 9 || !/typing refused/.test(String(e && e.message))) throw e; await new Promise((go) => setTimeout(go, 300)); } } /* the box is there and still being filled by the app: nothing was written, so it is tried again for three seconds, as a person would click once more */ await app.page(`__t.key(${box}, 'Enter'); true`); };
+  const refused = []; // each time the box of the chat did not take what was typed, and why
+  const write = async (text) => { await loaded(); for (let i = 0; ; i++) { try { await app.page(`(() => { const b = ${box}; b.focus(); return __t.type(b, ${J(text)}); })()`); break; } catch (e) { if (!/typing refused/.test(String(e && e.message))) throw e; refused.push(`${text}, try ${i + 1}: ${String(e.message).slice(0, 900)}`); if (i > 9) throw e; await new Promise((go) => setTimeout(go, 300)); } } /* the box is there and still being filled by the app: nothing was written, so it is tried again for three seconds, as a person would click once more */ };
+  const send = async (text) => { await write(text); await app.page(`__t.key(${box}, 'Enter'); true`); };
   const reads = (text, ms = 40000) => app.until(`document.body.innerText.includes(${J(text)})`, { ms, what: `"${text}" on the page` });
   /** Sends a message and waits for a new answer that holds these words. */
   const answers = async (text, words, ms = 40000) => { const n = `document.body.innerText.split(${J(words)}).length`; await loaded(); const was = await app.page(n); await send(text); await app.until(`${n} > ${was}`, { ms, what: `a new "${words}" on the page` }); };
   const op = (name, a) => app.node(`return require('./channel').host(${J(name)}, { w: electron.BrowserWindow.getAllWindows()[0]._label, label: electron.BrowserWindow.getAllWindows()[0]._label, ...${J(a)} })`);
-  const x = { answers, op, app, ai, P, at, put, git, call, fine, until, asked, yes, box, loaded, send, reads, show, relay, home, host };
+  const x = { answers, op, refused, app, ai, P, at, put, git, call, fine, until, asked, yes, box, loaded, write, send, reads, show, relay, home, host };
 
   fs.mkdirSync(P, { recursive: true }); fs.writeFileSync(path.join(app.home, '.gitconfig'), '[user]\n\tname = Alice\n\temail = alice@example.test\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n[core]\n\tautocrlf = false\n');
   put('hello.js', 'const a = 1;\nfunction six() { return 6; }\nmodule.exports = { six };\n'); put('src/other.js', 'module.exports = 2; // marmalade\n'); put('README.md', '# My project\n'); put('package.json', '{ "name": "my-project", "scripts": { "test": "node --test" } }\n');
@@ -109,6 +111,7 @@ async function tour(bin, { only = '', show = false, atoms = false, clis = null }
       }
     }
   } finally { if (bad && process.env.AKRON_TAIL) console.log(app.log().slice(-4000)); await app.quit(); ai.close(); relay.close(); if (host) host.close(); }
+  console.log(`     the box of the chat refused typing ${refused.length} times${refused.length ? `: ${refused.join(' || ').slice(0, 4000)}` : ''}`);
   console.log(`${good} of ${good + bad}`); return bad === 0;
 }
 module.exports = { tour, madeUpAi, MCP, J, win, mac };

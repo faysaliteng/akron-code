@@ -32,6 +32,7 @@ All notable changes to **Akron Code** are documented here.
 - **Further folders.** A chat can work in more than one folder. Claude Code, Codex, Grok, OpenCode and the AIs with an API key all get them, also when you add one in the middle of a chat.
 - **Instructions and memory** of the project can be opened from the panel.
 - **Stop all** ends everything that runs in the background for this chat.
+- **A message that goes into the terminal with you waits its turn.** When the program there first asks whether you trust the folder, your typed message no longer says yes to that, and when the program ends at once, the message does not go to the shell. Akron shows it to you instead.
 
 **Voice**
 
@@ -67,6 +68,7 @@ All notable changes to **Akron Code** are documented here.
 - **Live eyes.** What moves is followed on your computer while the AI thinks, and the click lands on the thing that was meant. A mark that has leaped to another row is not run after.
 - **A text field called "Post text" is no "Send" button,** so nothing stops there any more when you said "don't send it".
 - **A draft stays a draft.** After "write a post, but let me see it first" you can have it changed as often as you like, and it is not posted. "Yes" or "post it" lets it go, also when SwoopDive had asked nothing.
+- **When it is not sure whether you want a text sent, it leaves it open and says so.** Your yes lets it go, in any language. A bare "OK" never sends a text that you wanted to see first or to send yourself.
 - **"It is posted" is not believed when nothing was pressed.** SwoopDive then does it, or tells you that it is not sent yet.
 - **"Ask first" also stops at a send button without a name,** such as a paper plane, when something is written beside it.
 - **Windows: "Open Notes" opens Notepad,** and a text in the Start menu is no longer taken for an app.

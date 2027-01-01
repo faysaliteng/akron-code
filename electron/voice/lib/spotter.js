@@ -92,7 +92,7 @@ function createSpotter({ engine, dir, name, tmp }) {
   const reset = () => { stream = null; given = 0; past = []; kept = 0; };
   /** What the model tells of the time is right only for a stream that has just begun: after seconds of talk it counts from somewhere in the middle. So the last moments are heard once more from their beginning. */
   const when = (r) => { const t = r.timestamps || []; return t.length ? [t[0], t[t.length - 1]] : null; };
-  function again(list) { const s = spotter.createStream(); let n = 0; for (const x of list) { s.acceptWaveform({ sampleRate: RATE, samples: x }); n += x.length; while (spotter.isReady(s)) { spotter.decode(s); const r = spotter.getResult(s); if (r.keyword) return { at: when(r), n }; } } return null; }
+  function again(list) { const s = spotter.createStream(true); /* beside the one that runs on: in the app there is one of each, and a new one takes the place of the old */ let n = 0; for (const x of list) { s.acceptWaveform({ sampleRate: RATE, samples: x }); n += x.length; while (spotter.isReady(s)) { spotter.decode(s); const r = spotter.getResult(s); if (r.keyword) return { at: when(r), n }; } } return null; }
   return {
     reset,
     /** They have just fallen silent: was that the name? The model looks a third of a second ahead, so the silence that is still to come is put behind what was said, and nobody has to wait for it. */

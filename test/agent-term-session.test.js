@@ -80,6 +80,22 @@ test('paste: bracketed, escape characters removed; waits for the screen to be dr
   assert.strictEqual(readyToPaste({ startedAt: 0, lastOutputAt: 0, sawOutput: false, now: 20000 }), true, 'gives up waiting after 20 s');
 });
 
+test('a typed message never answers the question whether the folder is trusted, and never goes to the shell after the program ended', async () => {
+  const { createTermStatus, readyToPaste, heldMessageNote } = await esm(); const late = { startedAt: 0, lastOutputAt: 1000, sawOutput: true, now: 60000 };
+  for (const q of ['Quick safety check: Is this a project you created or one you trust?\n❯ 1. Yes, I trust this folder\n  2. No, exit', 'Do\x1b[1Cyou\x1b[1Ctrust\x1b[1Cthe\x1b[1Cfiles\x1b[1Cin\x1b[1Cthis\x1b[1Cfolder?', 'Do you trust the contents of this directory?\n› 1. Yes, continue\n  2. No, quit']) {
+    const st = createTermStatus(); assert.strictEqual(st.feed(q, 500), 'needs-you', q); assert.strictEqual(st.hold, 'asks');
+    assert.strictEqual(readyToPaste({ ...late, hold: st.hold }), false, 'Return would say yes');
+    st.feed('❯ 2. No, exit', 900); assert.strictEqual(st.hold, 'asks', 'an arrow key drew a part of it again'); assert.strictEqual(st.tick(9000), 'needs-you');
+    st.feed(`Welcome back. ${'What was said so far stands here. '.repeat(10)}`, 10000); assert.strictEqual(st.hold, '', 'answered: its own screen is there'); assert.strictEqual(readyToPaste({ ...late, hold: st.hold }), true);
+  }
+  const two = createTermStatus(); two.feed('Quick safety check: Is this a project you crea', 1); two.feed('ted or one you trust?', 2); assert.strictEqual(two.hold, 'asks', 'a question in two pieces');
+  const nonce = 'n-1'; const end = createTermStatus({ nonce }); const mark = (p) => `\x1b]633;${p};${nonce}\x07`;
+  end.feed(mark('C'), 1); end.feed('No conversation found with session ID: x\r\n', 2); assert.strictEqual(end.hold, ''); end.feed(mark('D;1'), 3);
+  assert.deepStrictEqual([end.state, end.hold], ['failed', 'ended']); assert.strictEqual(readyToPaste({ ...late, hold: end.hold }), false, 'the shell would run it as a command');
+  assert.match(heldMessageNote('asks', 'six oranges', 'Codex'), /^Codex asks you something first\..*“six oranges”$/); assert.match(heldMessageNote('ended', 'six oranges', 'Codex'), /was not sent: “six oranges”$/); assert.strictEqual(heldMessageNote('', 'six oranges'), ''); assert.strictEqual(heldMessageNote('asks', ''), '');
+  const ui = fs.readFileSync(path.join(__dirname, '..', 'src/components/chat/AgentTerminal.jsx'), 'utf8'); assert.match(ui, /readyToPaste\(\{[^}]*hold: L\.tracker\.hold \}\)/); assert.match(ui, /hold === 'ended'\) L\.paste = ''/, 'what was held back is not typed in later');
+});
+
 test('status: working while the CLI shows its interrupt line, needs you on an approval question, done when quiet', async () => {
   const { createTermStatus, stripAnsi } = await esm();
   // The shell hook ends each command mark with the terminal's nonce (round 21: marks without it are not trusted).

@@ -79,8 +79,9 @@ test('a question that gets stuck goes to another process, with all that the firs
 });
 test('when the first one does begin after all, sooner than the second, it goes on with the job and the second is closed', async () => {
   const answer = (say, words) => { say({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: words } } }); say({ type: 'result', subtype: 'success', result: words }); };
-  const f = fake(['click Next\n', (c, say) => setTimeout(() => answer(say, 'done Finished | It is finished.\n'), 160), () => {}]); const t = desk(['"Next" button 5,5', '"Finished" text 9,9']); const r = await make(f, t, { slowMs: 60 }).run({ task: 'Go on to the end' });
-  assert.equal(r.status, 'done', r.message); assert.ok(f.made.length >= 2, 'a second one was asked'); assert.ok(f.made.every((c) => c.ended), 'and none is left over'); assert.equal(t.calls.filter(([n]) => n === 'swoopdive_steps').length, 1, 'nothing is done twice');
+  const f = fake(['click Next\n', (c, say) => setTimeout(() => answer(say, 'done Finished | It is finished.\n'), 160), () => {}]); const t = desk(['"Next" button 5,5', '"Finished" text 9,9']); const d = make(f, t, { slowMs: 60 }); const r = await d.run({ task: 'Go on to the end' });
+  assert.equal(r.status, 'done', r.message); const asked = (c) => c.heard.some((m) => m.type === 'user'); assert.ok(f.made.filter(asked).length >= 2, 'a second one was asked'); assert.ok(f.made.filter(asked).every((c) => c.ended), 'and none that was asked is left over');
+  assert.ok(f.made.filter((c) => !c.ended).length <= 1, 'one that nobody asked may stand ready for the next job'); d.close(); assert.ok(f.made.every((c) => c.ended), 'and goes with the driver'); assert.equal(t.calls.filter(([n]) => n === 'swoopdive_steps').length, 1, 'nothing is done twice');
 });
 test('an answer that came too late is not carried out, and it is told so, since it remembers what it wrote', async () => {
   const f = fake([(c, say) => setTimeout(() => { say({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'type hello\n' } } }); say({ type: 'result', subtype: 'success', result: 'type hello' }); }, 60), 'done Finished | It is finished.\n']); const t = desk(['"Name" field 5,5']); let n = 0;

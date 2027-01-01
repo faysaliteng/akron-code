@@ -319,7 +319,10 @@ function createLineReader({ held = null, skill = null, done = null, played = nul
     const text = String(all || ''); if (over && block && from >= text.length) { whole(); return r; }
     while (!r.wild) {
       let i = text.indexOf('\n', from); if (i < 0) { if (!over && text.length - from > EMPTY && !text.slice(-EMPTY).trim()) { r.wild = true; r.upTo = solid; } if (!over || from >= text.length) break; i = text.length; }
-      const line = text.slice(from, i); from = i + 1;
+      const start = from; let line = text.slice(from, i); from = i + 1;
+      if (!block && !r.awaits && !r.theirs && !r.end && /^\s*type\s*:?\s*$/i.test(line)) { // some write what is to be typed into the line below; a line for the hands there is none of that
+        const j = text.indexOf('\n', from); if (j < 0 && !over) { from = start; break; } const k = j < 0 ? text.length : j; const next = text.slice(from, k); if (next.trim() && !readLine(next)) { line = `type ${next.trim()}`; i = k; from = k + 1; }
+      }
       if (block) { solid = i; blank = 0; if (/^\s*(?:`{3}\s*)?end(?:\s+(?:of\s+)?(?:the\s+)?program)?[.;]?\s*$/i.test(line)) whole(); else if (!/^\s*```/.test(line)) { block.lines.push(line); if (block.lines.length > 500 || (block.long += line.length) > 24000) { r.wild = true; r.upTo = i; break; } } if (block && over && i >= text.length) whole(); continue; }
       const b0 = r.awaits || r.theirs ? null : /^\s*(?:keep\s+program|program\s+(?:to\s+)?keep)\b\s*[|:,\u2013-]?\s*(.*)$/i.exec(line); if (b0 && !/^\s*(?:stop|end)\b/i.test(b0[1]) && (/^\s*program/i.test(line) || blockFollows(text, from))) { block = { lines: [], long: 0, ms: 0, keep: true, note: b0[1].trim() }; lines++; blank = 0; solid = i; continue; }
       if (!r.awaits && !r.theirs && /^\s*how\s+program\s*[.:]?\s*$/i.test(line)) { r.asksPlays = true; lines++; blank = 0; solid = i; continue; }

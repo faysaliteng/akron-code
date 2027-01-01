@@ -9,7 +9,8 @@
  *            pays, the answer says what is ready, and the user's yes, in any language, lets it go on in the next message;
  *   quiet    the user is in a call that SwoopDive started: nothing is read aloud until they speak to it again;
  *   unsent   what a job wrote and left open (swoopdive/src/unsent.js): a clear yes in the next message means that text, a draft
- *            stays one while it is changed, and nobody is told "it is posted" when nothing was pressed;
+ *            stays one while it is changed, and nobody is told "it is posted" when nothing was pressed; where a word of the order
+ *            could hold a text back, the AI is asked once, and its "yes send" in the user's own words lets it go;
  *   secrets  passwords, codes and card numbers the user gave are covered in everything a chat shows or keeps of the job.
  * One job is on the screen at a time, and `onScreen` says whose. Only the user's own words are ever taken for a yes or for
  * something to remember: never the task that a chat's agent wrote, never what stands on the screen.
@@ -77,7 +78,7 @@ function createAbilities({ settings = () => ({}), file = '', cipher = null, onSc
   const hush = (conv, on) => { const c = chat(conv); if (!!c.silent === !!on) return; c.silent = on ? now() : 0; tell({ kind: 'quiet', convId: String(conv || ''), on: !!on }); };
 
   /** Did the job of that turn end with something that the user's next words answer: a question, or a text that is written and not sent? */
-  const open = (x, turn) => !!x && x.turn === turn && (!!waitsFor(x) || !!(x.left && x.left.waits));
+  const open = (x, turn) => !!x && x.turn === turn && (!!waitsFor(x) || !!(x.left && (x.left.waits || (x.left.open && x.left.by))));
   /** The user has written in this chat: what waited for an answer has one now, whatever does the turn. `key` tells one message from the next: a turn that another model takes over is still the same one.
    * `typed`: the message as the user typed it, '' when nobody did (a command's text, the report of a background agent); only that, and what they type while a job runs, counts as a correction. */
   function turn(conv, key = '', typed = '') { const c = chat(conv); if (key && key === c.key) return c.turn; c.key = key; c.turn += 1; c.typed = String(typed || ''); c.answers = !!c.offer || open(c.talk[c.talk.length - 1], c.turn - 1); c.wasSilent = c.silent; offer(conv); hush(conv, false); return c.turn; }
@@ -92,18 +93,21 @@ function createAbilities({ settings = () => ({}), file = '', cipher = null, onSc
     // An answer comes one message after the question. In the same turn there is none yet, and later ones were about something else.
     const was = last && last.turn >= c.turn - 1 ? (last.turn === c.turn - 1 ? last : null) : before ? { status: 'done', said: before, held: '', asks: '' } : null;
     const asked = waitsFor(was); const left = last && last.left && now() - last.at < 12 * HOUR ? last.left : null; const answer = brief(words);
-    // A text was left open and the answer asked nothing: a clear yes means that text all the same, in both settings. Mere praise does not.
-    const leftOpen = (!asked || asked === 'ask') && !!was && was === last && !!left && !!left.waits && (was.status === 'done' || !!left.owed) && !sending.asks(sending.unquoted(was.said)) && !sending.lauds(words) && !!sending.lets(words, { waits: 'send' }) && !sending.lets(words, { waits: '' });
-    const waits = leftOpen ? 'send' : asking() ? asked : '';
+    // A text that still stands there open, from whichever job of this chat: an order to send it and nothing else means it, however many messages lie between.
+    const open1 = left && left.open && (left.texts || []).length ? left : null; const bids = !!open1 && !['pay', 'send'].includes(asked) && sending.bids(words);
+    // A text was left open and the answer asked nothing: a clear yes means that text all the same, in both settings. Mere praise does not, and where the user wanted to see it first or to send it themselves, a bare "ok" does not either.
+    const leftOpen = bids || ((!asked || asked === 'ask') && !!was && was === last && !!left && !!left.waits && (was.status === 'done' || !!left.owed) && !sending.asks(sending.unquoted(was.said)) && !sending.lauds(words) && (!left.by || !!left.owed) && !!sending.lets(words, { waits: 'send' }) && !sending.lets(words, { waits: '' }));
+    const told = (leftOpen && left.told) || (was ? was.said : ''); const waits = leftOpen ? 'send' : asking() ? asked : '';
     const buys = sending.buys(words, { waits: waits === 'pay' && answer, open: !!was }); const behind = was ? was.held : ''; // the button that the hands left unpressed: a yes to the purchase is one to it as well
     const sends = waits === 'pay' ? buys && behind === 'send' : sending.lets(words, { waits: leftOpen ? 'send' : !!waits && answer });
     const job = {
-      id: String(id || ''), conv: String(conv || ''), at: now(), turn: c.turn, task: String(task || words), agent, off, leftOpen, unsent: createUnsent(), waits, asked: waits ? was.said : '', sends, buys, yes: (sends && waits === 'send') || (buys && waits === 'pay'),
+      id: String(id || ''), conv: String(conv || ''), at: now(), turn: c.turn, task: String(task || words), agent, off, leftOpen, unsent: createUnsent(), waits, asked: waits ? told : '', sends, buys,
+      draft: open1 && (open1.draft || asking()) ? open1.told || last.said : '', keptBy: (open1 && open1.by) || '', keptFor: open1 && open1.by ? open1.order || '' : '', doubt: false, yes: (sends && waits === 'send') || (buys && waits === 'pay'),
       held: '', asks: '', behind, bought: false, quiet: false, since: c.wasSilent || 0, words: [String(words || '')], said: was ? was.said : '', kept: 0, resting: false,
       open: !!asked || leftOpen, app: String(app || ''), place: '', rows, typed: c.typed, notes: [], noted: false, begun: false,
       wants: false, secrets: [...new Set([...(now() - c.secretsAt < 900000 ? c.secrets : []), ...secrets.given(words), ...secrets.given(task), ...(was ? secrets.answered(was.said, words) : [])])],
     };
-    job.unsent.begin({ order: String(words || task), said: () => job.words.slice(1), before: left, yes: leftOpen || (asked === 'send' && answer && !!sending.lets(words, { waits: 'send' })) });
+    job.unsent.begin({ order: String(words || task), said: () => job.words.slice(1), before: left, yes: leftOpen || (asked === 'send' && answer && !!sending.lets(words, { waits: 'send' })), asked: asked === 'send' });
     c.wasSilent = 0; jobs.set(job.id, job); offer(conv); return job;
   }
   /** What the user wrote while the job runs; `typed`: the parts of it they typed themselves. */
@@ -133,16 +137,19 @@ function createAbilities({ settings = () => ({}), file = '', cipher = null, onSc
   for (const k of Object.keys(alone)) if (!(k in unsent)) unsent[k] = (...a) => mine()[k](...a);
   /** What the user said before this job, the newest last, up to the last thing that was bought. */
   function saidBefore() { const j = current(); if (!j) return []; const all = recent(chat(j.conv)); return [...all.slice(all.map((x) => !!x.bought).lastIndexOf(true) + 1).flatMap((x) => x.words), ...(j.wants ? ['buy it'] : [])]; }
-  function held(goes) { const j = current(); if (j) j.held = goes || 'send'; }
+  /** The hands stopped before a button. 'doubt': a word of the order could hold the text back, so the AI is asked first; nothing waits for the user yet. */
+  function held(goes) { const j = current(); if (!j) return; if (goes === 'doubt') j.doubt = true; else j.held = goes || 'send'; }
   /** What the AI understood, and no step of the hands: true when this event was one of those. */
   function understood(job, e) {
     if (job && e && e.kind === 'action' && e.ok !== false) { const at = /^open (.+)$/.exec(String(e.command || '')); if (at) job.place = at[1]; }
     if (!e || !['quiet', 'asks', 'yes'].includes(e.kind)) return false; if (!job) return true;
     if (e.kind === 'quiet') job.quiet = true; else if (e.kind === 'asks') job.asks = e.what;
     else { // it counts only when it was asked for, and in words the user really wrote
-      const open = job.held || job.waits; const said = job.waits ? job.words : job.words.slice(1);
+      const send = e.what === 'send'; const doubt = job.doubt && send; const draft = !doubt && !job.held && !job.waits && !!job.draft && send; // in both settings: the text is open, and the AI says that these words let it go
+      const bare = draft && job.keptBy === 'stays' && job.words.length === 1 && !sending.asksChange(e.words) && sending.lets(e.words, { waits: true }) && !sending.lets(e.words, { waits: '' }); // they wanted to keep it back: "ok" is no yes to that, in the AI's line neither
+      const open = doubt || (draft && !bare) ? 'send' : job.held || job.waits; const said = doubt || draft || job.waits ? job.words : job.words.slice(1);
       const all = [...recent(chat(job.conv)).slice(-4).flatMap((x) => x.words), ...job.words];
-      if (asking() && (open === e.what || open === 'ask') && sending.agrees(e.words, said)) { if (e.what === 'pay') { job.buys = true; if (job.behind === 'send') job.sends = true; } else job.sends = true; }
+      if ((asking() || doubt || draft) && (open === e.what || open === 'ask') && sending.agrees(e.words, said, doubt ? 'doubt' : draft ? 'open' : '')) { job.doubt = false; if (e.what === 'pay') { job.buys = true; if (job.behind === 'send') job.sends = true; } else job.sends = true; }
       else if (e.what === 'pay' && sending.agrees(e.words, all)) job.wants = true; // no yes to a question, but they do want to buy something, said in a language the lists of words do not know
     }
     return true;
@@ -151,8 +158,8 @@ function createAbilities({ settings = () => ({}), file = '', cipher = null, onSc
   function context(job, { lines = true } = {}) {
     const a = asking(); const known = !lines && learns() && !job.off ? memory.told(job.task) : '';
     return [sending.TOLD[mode()], a && lines ? sending.LINES.ask : '',
-      (a || job.leftOpen) && job.yes ? sending.GO(short(job.asked, 400), !job.leftOpen) : a && job.waits && lines ? sending.LINES.yes(job.waits === 'pay' ? 'buy' : job.waits === 'send' ? 'send' : 'send or buy', short(job.asked, 400)) : '',
-      (a || job.leftOpen) && job.waits && job.agent ? `The words of the user now, as they wrote them: “${short(job.words[0], 1000)}”.` : '',
+      (a || job.leftOpen) && job.yes ? sending.GO(short(job.asked, 400), !job.leftOpen) : a && job.waits && lines ? sending.LINES.yes(job.waits === 'pay' ? 'buy' : job.waits === 'send' ? 'send' : 'send or buy', short(job.asked, 400)) : lines && job.draft && !job.sends ? sending.LINES.open(short(job.draft, 400), short(job.keptFor, 300), job.keptBy) : '',
+      (((a || job.leftOpen) && job.waits) || (lines && job.draft && !job.sends)) && job.agent ? `The words of the user now, as they wrote them: “${short(job.words[0], 1000)}”.` : '',
       job.since ? 'You have been quiet, because the user talks with somebody or listens to something that you opened. They have spoken to you now. When that goes on after this job, write quiet again before done, and say as little as you can.' : '',
       known ? `(${known})` : ''].filter(Boolean).join(' ');
   }
@@ -160,7 +167,8 @@ function createAbilities({ settings = () => ({}), file = '', cipher = null, onSc
   function remembers(job) {
     if (!learns() || !job || job.off) return {}; const like = memory.like(job.task); job.like = like;
     const said = () => [...recent(chat(job.conv)).slice(-3).flatMap((x) => x.words), ...job.words].join('\n');
-    return { memory: { told: memory.told(job.task, { lines: true }), known: memory.told(job.task), keep: (k) => { if (job.kept >= memory.PER_JOB) return { ok: false, why: 'enough for one job' }; const r = memory.keep({ ...k, text: hide(k && k.text, job) }, said(), job.words.join('\n')); if (r.ok) { job.kept++; if (!k.app) job.noted = true; } return r; } }, before: () => (like ? [like] : []) };
+    const order = job.words[0] || job.task; // what the user wrote themselves: its language is the one of the answers, not that of a task a chat's agent wrote
+    return { memory: { told: memory.told(job.task, { lines: true, order }), known: memory.told(job.task, { order }), keep: (k) => { if (job.kept >= memory.PER_JOB) return { ok: false, why: 'enough for one job' }; const r = memory.keep({ ...k, text: hide(k && k.text, job) }, said(), job.words.join('\n')); if (r.ok) { job.kept++; if (!k.app) job.noted = true; } return r; } }, before: () => (like ? [like] : []) };
   }
   /**
    * What may be begun before the AI has answered: a job that went well twice and began in exactly the same way both times. Only what opens an app or leads somewhere is among it, never what sends, pays, deletes or
@@ -178,7 +186,7 @@ function createAbilities({ settings = () => ({}), file = '', cipher = null, onSc
   function finish(job, { status = 'done', message = '', way = null, ms = 0, actions = 0 } = {}) {
     if (!job || !jobs.delete(job.id)) return { waits: '', yes: '' }; const c = chat(job.conv); const said = hide(message, job); if (job.secrets.length) { c.secrets = job.secrets.slice(-20); c.secretsAt = now(); } // covered in the next answers too, and never written down
     if (learns() && !job.off) { try { if (status === 'done' && way) memory.learn({ task: hide(job.task, job), way, ms }); else if (job.like && ['done', 'failed'].includes(status) && actions) memory.missed(job.like.id); } catch (_) {} }
-    const now1 = { at: now(), turn: job.turn, words: job.words.map((w) => hide(w, job)), status, said, held: still(job), asks: job.asks, bought: job.bought, typed: hide(job.typed, job), notes: job.notes.map((w) => hide(w, job)), left: null }; job.unsent.left().then((l) => { now1.left = l; }, () => {}); c.talk = [...c.talk, now1].slice(-KEPT);
+    const now1 = { at: now(), turn: job.turn, words: job.words.map((w) => hide(w, job)), status, said, held: still(job), asks: job.asks, bought: job.bought, typed: hide(job.typed, job), notes: job.notes.map((w) => hide(w, job)), left: null }; job.unsent.left(said).then((l) => { now1.left = { ...l, told: short(hide(l.told, job), 600), ...(l.order ? { order: short(hide(l.order, job), 400) } : {}) }; }, () => {}); c.talk = [...c.talk, now1].slice(-KEPT);
     if (job.place || c.place) c.place = { app: job.place || c.place.app, at: now() };
     if (noted && status === 'done' && !job.off && !waitsFor(now1)) noted.after(c.talk, { kept: job.noted, rows: job.rows, convId: job.conv }).catch(() => {}); // beside everything else: the answer does not wait for it
     if (job.resting) tell({ kind: 'rests', convId: job.conv, on: false }); if (status === 'done' && job.quiet) hush(job.conv, true);

@@ -11,7 +11,7 @@ const os = require('os');
 const path = require('path');
 const firstFile = require('./first-file');
 
-const { LEFT, checksFor } = require('./human-check'); const { createUnsent, noteIn } = require('./unsent'); const { MANY, BY_HAND } = require('./marks'); const { partSaid } = require('./wallet-rules');
+const { LEFT, checksFor } = require('./human-check'); const { createUnsent, noteIn, corrected } = require('./unsent'); const { MANY, BY_HAND } = require('./marks'); const { partSaid } = require('./wallet-rules');
 const RULES = `You are SwoopDive. You use the user's own computer for them: you see its screen and work with the real mouse and keyboard, in any app and any browser, through the swoopdive tools. Those are your only tools.
 - The user's message is the job and the permission for it. Never ask back; when something is open, take the most likely meaning and go on. An order may be mistyped or misheard: when other words in it have letters doubled, left out or swapped, take the same slip back in every word, numbers and names above all, before you read it as another word. Two things are never guessed: which one of several is to be deleted, sent or paid for when neither the job nor the screen says it, and facts about the user (name, address, email, dates) that are nowhere to be found. Then do everything up to there, leave it open, and end the job with one short question for the first thing that is missing ("Which name does your son have in WhatsApp, or what is his number?"). One question at a time; the answer comes as the next job, and you go on where you are.
 - Be fast. Start with swoopdive_start and give it the first steps you already know (open an app, type, keys, clicks by name). Then use swoopdive_steps with as many steps as are clear, up to 20, and look only when you must see something new. Click by name.
@@ -185,7 +185,7 @@ function createClaudeDriver({ entry, tools = null, extra = '', hands = 'calls', 
             const failedAt = p.is_error || goesOn(said) ? Number((/^Step (\d+) of/.exec(said) || [0, 1])[1]) - 1 : Infinity;
             for (const [i, s] of ((q && q.list) || []).entries()) { if (i > failedAt) break; const ok = i < failedAt; if (ok && s.action !== 'look') actions++; if (ok) noteIn(un, s); onEvent({ kind: 'action', command: describe(s), ms: i === q.list.length - 1 ? now() - q.at : null, ok, ...(ok ? {} : { why: said.replace(/\s+/g, ' ').trim().slice(0, 300) }) }); }
             const o = outcome(said);
-            if (o && o.over) { open = false; proven = { status: o.over, message: o.message }; if (o.over === 'stopped') return finish('stopped', 'You stopped it.'); if (o.over === 'done' && q && q.say) return finish('done', q.say); } else if (o) { open = true; proven = null; }
+            if (o && o.over) { open = false; proven = { status: o.over, message: o.message }; if (o.over === 'stopped') return finish('stopped', 'You stopped it.'); if (o.over === 'done' && q && q.say) { const right = corrected(o.message); return finish(right || 'done', right ? o.message : q.say); } } else if (o) { open = true; proven = null; }
           }
           if (m.type === 'result') {
             const t = String(m.result || (Array.isArray(m.errors) ? m.errors.join(' ') : '') || '').trim();

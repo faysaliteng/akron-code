@@ -237,7 +237,7 @@ function createHelperClient(o = {}) {
     const r = await request(cmd, args, opts);
     if (r && r.ok) return r;
     const e = new Error((r && r.error) || `helper ${cmd} failed`);
-    e.code = (r && r.code) || 'error';
+    e.code = (r && r.code) || 'error'; e.answer = r;
     throw e;
   }
 

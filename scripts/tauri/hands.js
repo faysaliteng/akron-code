@@ -15,6 +15,12 @@ function click(x, y) {
   powershell(`Add-Type -Namespace A -Name M -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, System.UIntPtr e);'; [A.M]::SetCursorPos(${Math.round(x)}, ${Math.round(y)}) | Out-Null; Start-Sleep -Milliseconds 150; [A.M]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [A.M]::mouse_event(4,0,0,0,[UIntPtr]::Zero)`);
 }
 
+/** Windows: the window that lies at a point of the screen (its number, its class, the one it belongs to) and where the mouse stands, for the message of a click that did not count. */
+function under(x, y) {
+  alone();
+  return powershell(`Add-Type -Namespace A -Name W -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct P { public int X; public int Y; } [DllImport("user32.dll")] public static extern System.IntPtr WindowFromPoint(P p); [DllImport("user32.dll")] public static extern int GetClassName(System.IntPtr h, System.Text.StringBuilder s, int n); [DllImport("user32.dll")] public static extern System.IntPtr GetAncestor(System.IntPtr h, uint f); [DllImport("user32.dll")] public static extern bool GetCursorPos(out P p);'; $p = New-Object A.W+P; $p.X = ${Math.round(x)}; $p.Y = ${Math.round(y)}; $h = [A.W]::WindowFromPoint($p); $s = New-Object System.Text.StringBuilder 200; [void][A.W]::GetClassName($h, $s, 200); $c = New-Object A.W+P; [void][A.W]::GetCursorPos([ref]$c); "$h $s of $([A.W]::GetAncestor($h, 2)), the mouse at $($c.X),$($c.Y)"`);
+}
+
 /** Windows: the middle of the smallest thing on the screen whose name holds these words, or null. The windows of browsers are left out: their pages are long to search. */
 function find(words) {
   alone();
@@ -72,4 +78,4 @@ function listed(id) {
   return powershell(`[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null; $n = @(); try { $n = @([Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory('${id}') | ForEach-Object { $_.Content.InnerText }) } catch { $n = @('error: ' + $_.Exception.Message) }; $s = ''; try { $s = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('${id}').Setting } catch { $s = 'error: ' + $_.Exception.Message }; 'setting ' + $s + '; ' + $n.Count + ' in the list: ' + ($n -join ' | ')`);
 }
 
-module.exports = { sign, listed, notifications, click, find, atEdge, shownNames, banner, key, powershell };
+module.exports = { sign, listed, notifications, click, under, find, atEdge, shownNames, banner, key, powershell };

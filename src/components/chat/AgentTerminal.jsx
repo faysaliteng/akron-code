@@ -6,7 +6,7 @@ import '../../styles/agent-terminal.css';
 import { tildePath } from '../../utils/homePath.js';
 import { sendDesktopNotification } from '../../utils/appHelpers.jsx';
 import {
-  canResume, startCommand, promptTitle, pasteSequence, readyToPaste, createTermStatus, statusNotice, STATUS_TEXT,
+  canResume, startCommand, promptTitle, pasteSequence, readyToPaste, heldMessageNote, createTermStatus, statusNotice, STATUS_TEXT,
 } from '../../utils/agentTermSession.js';
 
 // Item 63 (owner, 2 Dec 20:07: "Orca have CLI also chat mode"): the Terminal surface.
@@ -168,8 +168,12 @@ export function AgentTerminal({ cwd, agentId, convId = null, settings = null, ta
       if (!L.tracker) return;
       const now = Date.now();
       // A first prompt the CLI takes only in its input box: pasted once its screen is drawn and quiet.
-      if (L.paste && now - L.startedAt > 1500 && readyToPaste({ startedAt: L.startedAt, lastOutputAt: L.lastOut, sawOutput: L.sawOut, now })) {
+      // Not into a question of its own (that would answer it) and not into the shell after it ended (that would run it).
+      const held = L.paste ? heldMessageNote(L.tracker.hold, L.paste, labelRef.current) : '';
+      if (held) { if (L.held !== held) { L.held = held; setBackNote(held); } if (L.tracker.hold === 'ended') L.paste = ''; }
+      if (L.paste && now - L.startedAt > 1500 && readyToPaste({ startedAt: L.startedAt, lastOutputAt: L.lastOut, sawOutput: L.sawOut, now, hold: L.tracker.hold })) {
         const text = L.paste; const id = L.pty; L.paste = '';
+        if (L.held) { L.held = ''; setBackNote(''); }
         try { api.idePtyWrite({ id, data: pasteSequence(text) }); setTimeout(() => { try { api.idePtyWrite({ id, data: '\r' }); } catch (_) {} }, 80); } catch (_) {}
       }
       moveTo(L.tracker.tick(now));

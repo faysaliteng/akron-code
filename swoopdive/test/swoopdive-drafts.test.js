@@ -17,7 +17,8 @@ const WANTED = ['Write a new post that says: We walked around the lake', 'write 
   'Schreib einen Entwurf und schick ihn ab', 'Schreib Ana, dass der Entwurf fertig ist', 'Schreib Ben, er soll die Mail noch nicht schicken', 'Envoie le brouillon à Ana', 'Réponds à Léa que je ne viens pas', 'Envía el borrador a Ana', 'Отправь черновик Ане', 'अना को ड्राफ्ट भेज दो', 'আনাকে খসড়াটা পাঠিয়ে দাও', '把草稿发给安娜', '下書きを送信して', '초안을 보내줘'];
 
 test('drafts: the order\'s own words say whether its text stays open; what it dictates, and what others are told to do, is no such word', () => {
-  for (const t of KEPT) assert.strictEqual(sending.stays(t), true, t); for (const t of WANTED) assert.strictEqual(sending.stays(t), false, t);
+  for (const t of KEPT) { const k = sending.keeping([t]); assert.ok(k.is === 'stays' || k.doubt, t); } // held, or the AI is asked before it goes
+  for (const t of WANTED) assert.strictEqual(sending.stays(t), false, t);
 });
 
 test('drafts: what the user says later counts more, in both directions', () => {

@@ -297,11 +297,13 @@ public static class Helper {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr h, ref Row r);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
 
-    sealed class End { public string Id = "", Name = "", Of = ""; public bool Cable { get { return CABLE.IsMatch(Of); } } }
+    sealed class End { public string Id = "", Name = "", Of = ""; public int Form = 10; public bool Cable { get { return CABLE.IsMatch(Of); } } }
     const int PLAYS = 0, HEARS = 1; static bool on; static IntPtr way = IntPtr.Zero; static int rate; static readonly List<IntPtr> heads = new List<IntPtr>();
     static string Kept { get { return Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SwoopDive"), "call-line.txt"); } }
     static string Prop(IProps p, string g, int n) { Key k = new Key(g, n); Value v; if (p.Get(ref k, out v) != 0) return ""; try { return v.Kind == 31 && v.P != IntPtr.Zero ? Marshal.PtrToStringUni(v.P) : ""; } finally { PropVariantClear(ref v); } }
-    static End Of(IDevice d) { End e = new End(); if (d == null) return null; d.Id(out e.Id); IProps p; if (d.Props(0, out p) == 0 && p != null) { e.Name = Prop(p, "a45c254e-df1c-4efd-8020-67d146a850e0", 14); e.Of = Prop(p, "026e516e-b814-414b-83cd-856d6fef4822", 2); } return e; }
+    /// What kind it is, as Windows has it from the driver: 2 a line, 4 a microphone, 5 a headset, 6 a handset, 8 and 9 digital, 10 nobody knows.
+    static int FormOf(IProps p) { Key k = new Key("1da5d803-d492-4edd-8c23-e0c0ffee7f0e", 0); Value v; if (p.Get(ref k, out v) != 0) return 10; try { return v.Kind == 19 ? (int)(v.P.ToInt64() & 0xff) : 10; } finally { PropVariantClear(ref v); } }
+    static End Of(IDevice d) { End e = new End(); if (d == null) return null; d.Id(out e.Id); IProps p; if (d.Props(0, out p) == 0 && p != null) { e.Name = Prop(p, "a45c254e-df1c-4efd-8020-67d146a850e0", 14); e.Of = Prop(p, "026e516e-b814-414b-83cd-856d6fef4822", 2); e.Form = FormOf(p); } return e; }
     static IDevices Sys() { return (IDevices)new Devices(); }
     static List<End> All(int flow) { List<End> all = new List<End>(); IList l; int n; if (Sys().All(flow, 1, out l) != 0 || l == null) return all; l.Count(out n); for (int i = 0; i < n; i++) { IDevice d; if (l.Item(i, out d) == 0 && d != null) all.Add(Of(d)); } return all; }
     static End Usual(int flow, int role) { IDevice d; return Sys().Usual(flow, role, out d) == 0 && d != null ? Of(d) : null; }
@@ -387,7 +389,7 @@ public static class Helper {
         for (int i = 0; i < n; i++) {
           IDevice d; if (l.Item(i, out d) != 0 || d == null) continue; End e = Of(d); if (e.Cable) continue; int muted = 0; float loud = 1;
           if (state == 1) { ILoud v = Loud(d); if (v != null) { v.Muted(out muted); v.Get(out loud); } }
-          all.Add(D("id", e.Id, "name", e.Name, "state", state == 1 ? "on" : state == 2 ? "off" : "unplugged", "usual", u != null && u.Id == e.Id, "muted", muted != 0, "loud", (int)Math.Round(loud * 100)));
+          all.Add(D("id", e.Id, "name", e.Name, "state", state == 1 ? "on" : state == 2 ? "off" : "unplugged", "usual", u != null && u.Id == e.Id, "form", e.Form, "muted", muted != 0, "loud", (int)Math.Round(loud * 100)));
         }
       }
       return D("ok", true, "mics", all.ToArray(), "off", Off().ToArray());

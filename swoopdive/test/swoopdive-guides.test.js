@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/no-ai');
 const test = require('node:test'); const assert = require('node:assert'); const fs = require('fs'); const path = require('path');
 const { createGuides, withGuides, parse } = require('../src/guides'); const { placeOf } = require('../src/line-driver');
 const dir = path.join(__dirname, '..', 'guides'); const files = fs.readdirSync(dir).filter((f) => f.endsWith('.md'));

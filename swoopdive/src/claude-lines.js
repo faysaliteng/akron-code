@@ -21,11 +21,12 @@ const kept1 = (talk) => (talk.notes && talk.notes.length ? ` Your notes:\n${talk
  * @param {string} [o.deeper]   how hard it thinks while the hands are busy with a program that it wrote
  * @param {string} [o.harder]   how hard it thinks once it wanted to give up, until another page is there
  * @param {number} [o.wordlessMs]  signs of life, but not one written word for so long: it is stuck
+ * @param {boolean} [o.again]   it takes seconds to start: after a job the next one is made ready at once
  * @param {number} [o.slowMs]   nothing at all for so long: another process is asked as well (sooner, once it is known how fast this model begins)
  * @param {Function} [o.open]   ({ dir, rules }) → another agent in the shape of a Claude Code process (cli-lines.js), with `name` and `plain`, its errors in words
  */
-function createClaudeLines({ command, tools, extra = '', humanChecks = false, model = 'sonnet', effort = 'low', deeper = effort === 'low' ? 'medium' : effort, harder = 'high', warmMs = 300000, maxMs = 12 * 3600000, afterMs = 300000, silentMs = 90000, wordlessMs = 240000, slowMs = 15000, maxRounds = 10000, long = LONG, freeMs = 3000, spawnFn = spawn, env = process.env, tmp = os.tmpdir(), now = Date.now, open = null, name = 'Claude Code', plain = claudeSays }) {
-  let ready = null; let live = null; let kept = [];
+function createClaudeLines({ command, tools, extra = '', humanChecks = false, model = 'sonnet', effort = 'low', deeper = effort === 'low' ? 'medium' : effort, harder = 'high', warmMs = 300000, maxMs = 12 * 3600000, afterMs = 300000, silentMs = 90000, wordlessMs = 240000, slowMs = 15000, maxRounds = 10000, long = LONG, freeMs = 3000, spawnFn = spawn, env = process.env, tmp = os.tmpdir(), now = Date.now, open = null, again = false, name = 'Claude Code', plain = claudeSays }) {
+  let ready = null; let live = null; let kept = []; let shut = false;
 
   function start(own = null) {
     const told = own || checksFor(LINES, humanChecks) + SEES + extra;
@@ -52,6 +53,8 @@ function createClaudeLines({ command, tools, extra = '', humanChecks = false, mo
     } };
     return { rest: () => free, close: () => { me.turn = null; if (done) lost(new Error('closed')); end(me); }, ask: (jpeg, words = '') => new Promise((yes, no) => { if (me.gone) { no(new Error(plain(me.err) || me.why || 'it has ended')); return; } text = ''; done = { yes, no }; free = new Promise((r) => { let1 = r; }); say(me, { type: 'user', message: { role: 'user', content: [...(words ? [{ type: 'text', text: words }] : []), { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpeg } }] } }); }) };
   }
+  /** Ready for the next job, for a few minutes. One that was started in case it was needed and was never asked is as good as new. */
+  const stays = (me) => { if (!me || me.gone) return; if (shut || ready || me.size || me.turn) { end(me); return; } ready = me; me.timer = setTimeout(() => { if (ready === me) { ready = null; end(me); } }, warmMs); if (me.timer.unref) me.timer.unref(); };
   const taken = () => { const me = ready && !ready.gone ? ready : start(); if (me === ready) ready = null; clearTimeout(me.timer); return me; };
 
   /** One question and its answer. An answer that nobody wants any more is broken off; the next question waits until that has happened. The program writes that down as
@@ -97,16 +100,16 @@ function createClaudeLines({ command, tools, extra = '', humanChecks = false, mo
   const thinking = new Set(); const thinksOn = (then, off) => { const c = new AbortController(); thinking.add(c); const timer = setTimeout(() => c.abort(), afterMs); if (timer.unref) timer.unref(); Promise.resolve(then(c.signal)).catch(() => {}).then(() => { clearTimeout(timer); thinking.delete(c); off(); }); };
   return {
     glance,
-    warm() { if (ready || live) return; try { const me = start(); ready = me; me.timer = setTimeout(() => { if (ready === me) { ready = null; end(me); } }, warmMs); if (me.timer.unref) me.timer.unref(); } catch (_) {} },
+    warm() { if (ready || live) return; shut = false; try { stays(start()); } catch (_) {} },
     busy: () => !!live,
     async run({ task, context = '', memory = null, skills = null, plans = null, files = null, onEvent = () => {}, before = null, known = null, ears = null }) {
-      const t0 = now(); const text = String(task || '').trim(); const mine = { stop: new AbortController(), words: [], told: [], shown: [], stopped: false, touched: false }; live = mine; mine.blind = () => onEvent({ kind: 'blind' }); let t = null; let me = null;
+      shut = false; const t0 = now(); const text = String(task || '').trim(); const mine = { stop: new AbortController(), words: [], told: [], shown: [], stopped: false, touched: false }; live = mine; mine.blind = () => onEvent({ kind: 'blind' }); let t = null; let me = null;
       try { t = tools(); me = taken(); } catch (e) { live = null; const out = { status: 'failed', message: plain(String((e && e.message) || e)).slice(0, 300) || `${name} could not be started.`, actions: 0, touched: false, ms: 0, code: 'live_error' }; onEvent({ kind: 'ended', ...out }); return out; } // nothing was begun, so nothing stays open
       let spare = null; let falls = 0; const begins = []; let actions = 0; const used = createUsed(); let over = false; const count = (x) => { used.add(x); if (!over) onEvent({ kind: 'usage', used: used.sum() }); }; const went = []; let smooth = true; let where = '';
       const limit = setTimeout(() => { mine.late = true; mine.stop.abort(); }, maxMs); if (limit.unref) limit.unref(); const clean = (x) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, 300);
       const finish = async (status, message, code, then = null) => {
         const truth = status === 'done' && t && t.truth ? t.truth(message) : null; if (truth) ({ status, message } = truth); // it says that it has gone out, and it has not (unsent.js)
-        clearTimeout(limit); try { await t.call('swoopdive_stop', status === 'done' ? { done: true } : {}); } catch (_) {} const off = () => { end(me); end(spare); }; if (!then) off(); live = null; const out = { status, message: String(message || '').trim().slice(0, 20000), actions, touched: !!mine.touched || actions > 0, ...((status === 'failed' ? mine.told : []).length + mine.words.length ? { unheard: [...(status === 'failed' ? mine.told : []), ...mine.words.splice(0)] } : {}), ms: now() - t0, used: used.sum(), ...(code ? { code } : {}) };
+        clearTimeout(limit); try { await t.call('swoopdive_stop', status === 'done' ? { done: true } : {}); } catch (_) {} const off = () => { end(me); stays(spare); }; if (!then) off(); live = null; if (again && code !== 'live_error' && !ready && !shut) { /* not after a job that could not begin: signed out, no network; a program that was refused would be kept for the next order, which then failed again although the user had signed in */ try { stays(start()); } catch (_) {} } const out = { status, message: String(message || '').trim().slice(0, 20000), actions, touched: !!mine.touched || actions > 0, ...((status === 'failed' ? mine.told : []).length + mine.words.length ? { unheard: [...(status === 'failed' ? mine.told : []), ...mine.words.splice(0)] } : {}), ms: now() - t0, used: used.sum(), ...(code ? { code } : {}) };
         const way = status === 'done' && smooth && settled(out.message) ? wayOf(went, text) : null; onEvent({ kind: 'ended', ...out }); if (way) { out.way = way; if (!before) kept = [{ task: text, app: where, way }, ...kept].slice(0, 20); } over = true; if (then) thinksOn(then, off); return out;
       };
       const ask = async (talk, signal, _, grow) => {
@@ -143,7 +146,7 @@ function createClaudeLines({ command, tools, extra = '', humanChecks = false, mo
     },
     steer(x, pictures = [], { aside = false } = {}) { const s = String(x || '').trim(); if (!live || !s) return { ok: false }; live.words.push(s); live.shown.push(...pictures); if (live.heard) live.heard(aside); return { ok: true }; },
     stop() { if (!live) return false; live.stopped = true; live.stop.abort(); Promise.resolve(tools().call('swoopdive_stop', {})).catch(() => {}); return true; },
-    close() { for (const c of [...thinking]) c.abort(); if (live) this.stop(); const r = ready; ready = null; end(r); },
+    close() { shut = true; for (const c of [...thinking]) c.abort(); if (live) this.stop(); const r = ready; ready = null; end(r); },
   };
 }
 module.exports = { createClaudeLines };

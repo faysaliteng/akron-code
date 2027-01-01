@@ -114,6 +114,9 @@ async function main(bin) {
       });
     }
     if (process.platform === 'win32') {
+      // Where the middle of Stop is, in the pixels of the screen.
+      const STOP = `for (const w of BrowserWindow.getAllWindows()) if (w !== win && await w.webContents.executeJavaScript("Boolean(document.getElementById('stop'))")) {
+          const r = await w.webContents.executeJavaScript("(() => { const r = document.getElementById('stop').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()"); const b = w.getBounds(); const k = electron.screen.getDisplayMatching(b).scaleFactor; return { x: (b.x + r.x) * k, y: (b.y + r.y) * k }; } return null;`;
       await node("electron.app.focus?.(); win.show(); await wait(800); return true;");
       await check('swoopdive', 'the window fades and is solid again', async () => {
         const v = await node('win.setOpacity(0.3); await wait(200); const a = (await ask(win)).alpha; win.setOpacity(1); await wait(200); return [a, (await ask(win)).alpha];');
@@ -133,14 +136,26 @@ async function main(bin) {
         assert.deepStrictEqual(v.map((w) => w.passes).sort(), [false, true], 'the mouse goes through the big one only');
       });
       await check('swoopdive', 'the first click on Stop counts, with the real mouse', async () => {
-        const at = await node(`for (const w of BrowserWindow.getAllWindows()) if (w !== win && await w.webContents.executeJavaScript("Boolean(document.getElementById('stop'))")) {
-          const r = await w.webContents.executeJavaScript("(() => { const r = document.getElementById('stop').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()"); const b = w.getBounds(); const k = electron.screen.getDisplayMatching(b).scaleFactor; return { x: (b.x + r.x) * k, y: (b.y + r.y) * k }; } return null;`);
-        const hands = require('./hands'); const lies = hands.powershell(`Add-Type -Namespace A -Name W -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct P { public int X; public int Y; } [DllImport("user32.dll")] public static extern System.IntPtr WindowFromPoint(P p); [DllImport("user32.dll")] public static extern int GetClassName(System.IntPtr h, System.Text.StringBuilder s, int n); [DllImport("user32.dll")] public static extern System.IntPtr GetAncestor(System.IntPtr h, uint f);'; $p = New-Object A.W+P; $p.X = ${Math.round(at.x)}; $p.Y = ${Math.round(at.y)}; $h = [A.W]::WindowFromPoint($p); $s = New-Object System.Text.StringBuilder 200; [void][A.W]::GetClassName($h, $s, 200); "$h $s of $([A.W]::GetAncestor($h, 2))"`);
+        const at = await node(STOP); const hands = require('./hands'); const lies = hands.under(at.x, at.y);
         if (process.env.GITHUB_WORKSPACE) { const { screen } = require('./drive'); try { screen(require('path').join(process.env.GITHUB_WORKSPACE, 'test-output', 'stop.png')); } catch (_) { /* a picture is only for us */ } }
         console.log(`     Stop at ${JSON.stringify(at)}; there lies ${lies}`);
         hands.click(at.x, at.y);
         const v = await node("try { await until(() => globalThis.__stops.length, 'the stop'); } finally { await wait(200); require('app/electron/computer-hud').setSession({ active: false }); globalThis.__shown = BrowserWindow.getAllWindows().filter((w) => w !== win).map((w) => w.isVisible()); for (const w of BrowserWindow.getAllWindows()) if (w !== win) w.destroy(); } return { why: globalThis.__stops, shown: globalThis.__shown };");
         assert.deepStrictEqual(v, { why: ['HUD Stop button'], shown: [false, false] });
+      });
+      // Once, on 1 January, a click on Stop did not count in a run, and nobody could say whether the sign or the click was at fault. So it is pressed ten times, on a sign that has just been made and on one that comes again, and a click that does not count says what lay there.
+      await check('swoopdive', 'a click on Stop counts ten times out of ten, with the real mouse', async () => {
+        const hands = require('./hands'); const missed = []; const took = [];
+        for (let i = 1; i <= 10; i += 1) {
+          await node(`const hud = require('app/electron/computer-hud'); if (${i === 1 || i === 6}) for (const w of BrowserWindow.getAllWindows()) if (w !== win) w.destroy(); globalThis.__stops = []; hud.clearStop(); const was = process.env.AKRON_NO_DIALOG; delete process.env.AKRON_NO_DIALOG;
+            hud.setSession({ active: true }); try { await hud.showAction({ x: 200, y: 200, label: 'Round ${i}' }); } finally { process.env.AKRON_NO_DIALOG = was; } await wait(${i % 2 ? 900 : 100}); return true;`);
+          const at = await node(STOP); assert.ok(at, `round ${i}: there is no Stop`); hands.click(at.x, at.y); const t = Date.now();
+          const seen = () => node("const t = Date.now(); while (!globalThis.__stops.length && Date.now() - t < 5000) await wait(25); return { stops: globalThis.__stops, sign: BrowserWindow.getAllWindows().filter((w) => w !== win).map((w) => ({ shown: w.isVisible(), at: w.getBounds() })) };");
+          let v = await seen(); took.push(Date.now() - t);
+          if (v.stops.length !== 1) { const lay = hands.under(at.x, at.y); const first = v; hands.click(at.x, at.y); v = await seen(); missed.push(`round ${i}: ${first.stops.length} stops at ${JSON.stringify(at)}; there lies ${lay}; the sign ${JSON.stringify(first.sign)}; after a second click ${v.stops.length}`); }
+        }
+        await node("require('app/electron/computer-hud').setSession({ active: false }); for (const w of BrowserWindow.getAllWindows()) if (w !== win) w.destroy(); return true;");
+        assert.deepStrictEqual(missed, []); return `10 of 10, each known within ${Math.max(...took)} ms`;
       });
       await check('swoopdive', ...MADE);
       await check('swoopdive', 'a window with a parent stands over it and goes with it', async () => {

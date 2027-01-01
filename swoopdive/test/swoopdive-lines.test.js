@@ -64,6 +64,16 @@ test('lines: a line that did not work is named by itself; what is no action is t
   const p = made(['Hello there'], ['Started. Picture 1, 8×5 pixels.']); const z = await p.run('hi'); assert.deepStrictEqual([z.status, p.asked.length], ['done', 3]);
 });
 
+test('lines: the last sentence is in the language of the order, whatever a note says about one that was spoken once', async () => {
+  const LINK = 'https://shop.example/blue'; const START = 'Started. Picture 1, 8\u00d75 pixels.'; const BN = '\u09ac\u09c3\u09b7\u09cd\u099f\u09bf \u09a8\u09bf\u09af\u09bc\u09c7 \u09b2\u09bf\u0996\u09c7\u099b\u09c7\u09a8 \u09b2\u09bf\u09af\u09bc\u09be\u0964'; const notes = (...l) => ({ told: `About the user:\n${l.map((x) => `- ${x}`).join('\n')}` }); const ask = (x, task, memory) => x.driver.run({ task, memory, onEvent: (e) => x.events.push(e) });
+  const x = made([`done | ${BN}`, 'done | Lea wrote about the rain.'], [START]); const r = await ask(x, 'Who wrote about the rain?', notes('They speak Bengali, so talk Bengali with them')); assert.deepStrictEqual([r.status, r.message, x.asked.length], ['done', 'Lea wrote about the rain.', 2]); assert.match(JSON.stringify(x.asked[1].messages.slice(-1)), /not in the language of their words, \u201cWho wrote about the rain\?\u201d/);
+  const same = made([`done | ${BN}`], [START]); assert.deepStrictEqual([(await ask(same, 'Who wrote about the rain?', notes('They speak Bengali'))).message, same.asked.length], [BN, 2], 'asked once, never in a circle');
+  const ever = made([`done | ${BN}`], [START]); assert.deepStrictEqual([(await ask(ever, 'Who wrote about the rain?', notes('Always answer me in Bengali, whatever language I use'))).message, ever.asked.length], [BN, 1], 'a wish for one language always counts');
+  const own = made([`done | ${BN}`], [START]); assert.deepStrictEqual([(await ask(own, '\u0995\u09c7 \u09ac\u09c3\u09b7\u09cd\u099f\u09bf \u09a8\u09bf\u09af\u09bc\u09c7 \u09b2\u09bf\u0996\u09c7\u099b\u09c7?')).message, own.asked.length], [BN, 1]);
+  const link = made([`done | Lea wrote about the rain. ${LINK}`], [START]); assert.strictEqual((await ask(link, 'Who wrote about the rain?', notes(`Use the link ${LINK} with every reply`))).message, 'Lea wrote about the rain.');
+  const wanted = made([`done | Here it is. ${LINK}`], [START]); assert.strictEqual((await ask(wanted, 'Give me the link of our shop', notes(`Use the link ${LINK} with every reply`))).message, `Here it is. ${LINK}`);
+});
+
 test('lines: somebody who wants to know something hears what was read, not what was planned', async () => {
   const x = made(['click Total\ndone Total | I looked it up.', 'done | The total is 42.'], ['Started. Picture 1, 8×5 pixels.', 'Job ended (done): Total [1 action, 1.0 s]']); const r = await x.run('what is the total?'); assert.deepStrictEqual([r.status, r.message], ['done', 'The total is 42.']);
 });

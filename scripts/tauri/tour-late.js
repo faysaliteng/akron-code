@@ -106,6 +106,12 @@ module.exports = (x) => {
       const i = await fine('A.reaInstall()', { ms: 240000 }); ok(i.status.available && i.status.version, 'put in', i.status); const c = await fine('A.reaConnect()', { ms: 120000 }); ok(c.status.connected && c.status.toolCount > 20, 'its tools', c.status); const s = await call('A.reaStatus()'); ok(s.ok && s.connected, 'its page says so', s);
       const d = await call('A.reaDoctor()', { ms: 250000 }); ok(d.ok === true && /^REA works\./.test(d.output), 'what it finds', d); const id = (await call('A.mcpStatus()')); ok(J(id).includes('rea'), 'in the list of servers', ''); return `${s.version}, ${s.toolCount} tools, doctor ${d.exitCode}: ${d.output.replace(/\s+/g, ' ').slice(0, 90)}`;
     }, net],
+    ...(process.platform === 'linux' && process.arch === 'x64' ? [['the kit works with one of its big helpers: Rizin takes a program of this computer apart', async () => {
+      // Rizin itself, from its makers and with their check sum, laid beside the programs that the app finds; the app is not started again.
+      const v = '0.9.1'; const sum = '9102249a9f0b6319c5334a2e5cf8d9cc3f2035e1d3def027c41f6a90f647e8cf'; const b = Buffer.from(await (await fetch(`https://github.com/rizinorg/rizin/releases/download/v${v}/rizin-v${v}-static-x86_64.tar.xz`)).arrayBuffer()); assert.strictEqual(require('crypto').createHash('sha256').update(b).digest('hex'), sum);
+      const dir = path.join(home, 'rizin'); fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, 'r.tar.xz'), b); execFileSync('tar', ['-xJf', 'r.tar.xz'], { cwd: dir, timeout: 180000 }); const all = fs.readdirSync(dir, { recursive: true }).map(String); const bin = all.find((n) => /(^|\/)bin\/rizin$/.test(n)); assert.ok(bin, all.slice(0, 20).join(' ')); fs.symlinkSync(path.join(dir, bin), path.join(home, 'made-up-tools', 'rizin'));
+      const r = await call(`A.mcpCallTool('rea', 'execute_rizin_command', { path: '/usr/bin/true', command: 'iI' })`, { ms: 120000 }); ok(r.ok && /x86/.test(J(r)) && /elf/i.test(J(r)), 'what Rizin says of the program', r); return J(r).replace(/\s+/g, ' ').slice(0, 160);
+    }, net]] : []),
     ...(process.platform === 'linux' ? [['an answer is read aloud, and it is heard', async () => {
       // A loudspeaker that only keeps what it is given: PulseAudio's empty output and its ear.
       const run = (c, a) => execFileSync(c, a, { encoding: 'utf8', timeout: 20000, env: app.env, stdio: ['ignore', 'pipe', 'pipe'] }).trim(); // with the surroundings of the app, so that both find the same one

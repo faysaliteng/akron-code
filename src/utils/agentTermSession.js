@@ -104,10 +104,23 @@ export function pasteSequence(text) {
   return `\x1b[200~${clean}\x1b[201~`;
 }
 
-/** Paste once the CLI has drawn its screen and gone quiet, or after 20 s whatever happens. */
-export function readyToPaste({ startedAt = 0, lastOutputAt = 0, sawOutput = false, now = Date.now(), quietMs = 900, maxWaitMs = 20000 } = {}) {
+/**
+ * Paste once the CLI has drawn its screen and gone quiet, or after 20 s. `hold` is the tracker's: at a program's first
+ * start in a folder it asks whether the folder is trusted, and a pasted message with its Return would say yes; once the
+ * program has ended, they would go to the shell and be run as a command.
+ */
+export function readyToPaste({ startedAt = 0, lastOutputAt = 0, sawOutput = false, now = Date.now(), quietMs = 900, maxWaitMs = 20000, hold = '' } = {}) {
+  if (hold) return false;
   if (now - startedAt >= maxWaitMs) return true;
   return Boolean(sawOutput) && now - lastOutputAt >= quietMs;
+}
+
+/** What the person reads while their message is held back, with the message in it, so that it is never lost. '' = nothing to say. */
+export function heldMessageNote(hold, text, label = 'The agent') {
+  if (!text || !hold) return '';
+  const said = String(text).length > 300 ? `${String(text).slice(0, 300)}…` : String(text);
+  if (hold === 'asks') return `${label} asks you something first. Your message goes in once you have answered in the terminal: “${said}”`;
+  return `${label} ended before it could take your message, so it was not sent: “${said}”`;
 }
 
 // eslint-disable-next-line no-control-regex
@@ -119,6 +132,9 @@ export function stripAnsi(s) { return String(s || '').replace(ANSI, ''); }
 const WORKING_RE = /esc to (?:interrupt|cancel|stop)|\(esc to cancel|ctrl\+c to (?:interrupt|cancel|stop)|\bWorking \(|\bThinking(?:…|\.\.\.)/i;
 // … and when they wait for the user's yes.
 const NEEDS_RE = /Do you want to (?:proceed|make this edit|create|run|allow|apply|overwrite)|\bAllow (?:once|always|this|command|execution|edit)|Yes, and don'?t ask again|\bApprove\b[^\n]{0,60}\?|\(y\/n\)|\[y\/N\]|\[Y\/n\]|Waiting for (?:your )?(?:approval|confirmation)|Permission required|needs your (?:approval|permission)/i;
+// The question of a program's first start in a folder. The words can come with cursor moves in place of the spaces.
+const TRUST_RE = /trust\s*(?:the\s*(?:files|contents|authors)|this\s*(?:folder|directory|workspace|project))|Is\s*this\s*a\s*project\s*you\s*created\s*or\s*one\s*you\s*trust|Workspace\s*Trust\s*Required/i;
+const AFTER_TRUST = 200; // so many letters without that question: the program has gone on to its own screen
 // A whole OSC 133 / 633 sequence (ended by BEL or ST). Its payload is checked by
 // parseShellIntegrationOsc against the terminal's shell-integration nonce.
 // eslint-disable-next-line no-control-regex
@@ -144,8 +160,12 @@ export function createTermStatus({ quietMs = 2500, nonce = '' } = {}) {
   // with no nonce (no shell integration) the marks are not trusted at all.
   let siNonce = typeof nonce === 'string' ? nonce : '';
   let carry = ''; // a mark cut in two by the pty's chunking
+  let trust = -1; // letters drawn since the question about the folder was last on the screen; -1: it is not asked
+  let seam = ''; // the end of the text before, for a question that came in two pieces
   const api = {
     get state() { return state; },
+    /** Why a message must not be typed in now: 'asks' (the question about the folder), 'ended' (only the shell is there), or ''. */
+    get hold() { return state === 'exited' || state === 'failed' ? 'ended' : trust >= 0 ? 'asks' : ''; },
     /** The nonce the pty answered with, when it arrives after the tracker was made. */
     setNonce(n) { siNonce = typeof n === 'string' ? n : ''; },
     feed(raw, now = Date.now()) {
@@ -159,13 +179,16 @@ export function createTermStatus({ quietMs = 2500, nonce = '' } = {}) {
       while ((m = SHELL_MARK.exec(s))) {
         const evt = parseShellIntegrationOsc(m[1], m[2], siNonce);
         if (!evt) continue;
-        if (evt.type === 'executed') { running = true; ended = null; state = 'starting'; lastOut = 0; }
+        if (evt.type === 'executed') { running = true; ended = null; state = 'starting'; lastOut = 0; trust = -1; seam = ''; }
         else if (evt.type === 'finished' && running) { running = false; ended = Number(evt.exitCode || 0); }
       }
       if (ended != null) { state = ended ? 'failed' : 'exited'; return state; }
       const text = stripAnsi(chunk);
       if (!text.trim()) return state;
       if (state === 'starting' || state === 'ready') lastOut = now;
+      const joined = seam + text; seam = joined.slice(-100);
+      if (TRUST_RE.test(joined)) { trust = 0; seam = ''; state = 'needs-you'; return state; }
+      if (trust >= 0) { trust += text.replace(/\s+/g, '').length; if (trust >= AFTER_TRUST) { trust = -1; state = 'starting'; lastOut = now; } }
       if (NEEDS_RE.test(text)) state = 'needs-you';
       else if (WORKING_RE.test(text)) { state = 'working'; lastWork = now; }
       return state;

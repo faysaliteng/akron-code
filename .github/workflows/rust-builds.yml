@@ -334,6 +334,11 @@ jobs:
         if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
         timeout-minutes: 20
         run: sh scripts/tauri/on-screen.sh node scripts/tauri/tour.js "$BIN" --show --atoms 2>&1 | tee test-output/tour-atoms.txt
+      - name: The walk with a command line agent, with a made-up one (tour.js --clis), a picture, a longer job, its terminal, Stop, two chats at once
+        id: clis
+        if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
+        timeout-minutes: 12
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/tour.js "$BIN" --show --clis '[{"name":"claude-code","oauthProvider":"claude","transport":"cli","madeUp":true,"model":"claude-haiku-5-5"}]' 2>&1 | tee test-output/tour-clis.txt
       - name: Every setting changed, the app started again, and put back (tour-settings.js)
         id: every_setting
         if: ${{ !cancelled() && steps.where.outcome == 'success' && !contains(github.event.head_commit.message, '[only scenes]') }}
