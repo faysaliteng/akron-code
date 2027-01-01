@@ -8,7 +8,7 @@
  * put into the shape of a Claude Code process (one JSON line in, one out), so that one and the same driver works with all.
  */
 const { spawn, spawnSync } = require('node:child_process'); const { EventEmitter } = require('node:events'); const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
-const { createClaudeLines } = require('./claude-lines'); const firstFile = require('./first-file');
+const { createClaudeLines } = require('./claude-lines'); const { createAgentAsker } = require('./agent-asker'); const firstFile = require('./first-file');
 
 const NAMES = { codex: 'Codex', grok: 'Grok', copilot: 'GitHub Copilot', cursor: 'Cursor', kimi: 'Kimi', opencode: 'OpenCode' };
 /** Codex's own tools and extras. They are handed over when the talk begins, where a version that does not know one of them passes over it; as an argument an unknown name would keep it from starting. */
@@ -28,6 +28,7 @@ const HAS_LOGIN = ['cached_token', 'xai.api_key', 'cursor_login', 'login', 'open
 /** Grok without its shell, files, web and servers: a profile has to keep one tool, so it keeps the harmless list. */
 const GROK_BARE = { name: 'swoopdive', description: 'Answers in lines, without tools', tools: ['todo_write'], disallowedTools: ['search_tool', 'use_tool'], prompt: 'Answer in lines.', mcpInheritance: 'none' };
 const GROK_LIST = '\n\nThe tool todo_write is there for technical reasons only. Never call it: it does nothing here and costs time. Your whole answer is the lines, at once.';
+const GROK_TALKS = { ...GROK_BARE, description: 'Answers in words, without tools', prompt: 'Answer in words.' };
 /** How each agent is started as a server on its input and output, with as little in its hands as it lets itself be told. What it still asks for is refused. */
 const ACP_ARGS = {
   grok: ({ model, effort }) => ['agent', '--no-leader', ...(model ? ['--model', model] : []), ...(effort ? ['--reasoning-effort', effort] : []), 'stdio'],
@@ -132,7 +133,7 @@ function codex(c, { dir, rules, model, effort, servers, sees, fast = false, quic
   });
 }
 
-function acp(c, { dir, rules, kind, model, effort, sees: may, startMs }) {
+function acp(c, { dir, rules, kind, model, effort, sees: may, startMs, talks = false }) {
   return dressed(c, { kind, startMs }, (me) => {
     let session = ''; let sees = false; let first = true; let options = []; let wrote = false; let shut = false; let other = false; const own = (x) => !session || !x.sessionId || x.sessionId === session;
     const cancel = () => { if (session) tell('session/cancel', { sessionId: session }); };
@@ -159,7 +160,7 @@ function acp(c, { dir, rules, kind, model, effort, sees: may, startMs }) {
         const i = await ask('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'swoopdive', title: 'SwoopDive', version: require('../package.json').version } });
         sees = may && !!(i.agentCapabilities && i.agentCapabilities.promptCapabilities && i.agentCapabilities.promptCapabilities.image);
         const have = (i.authMethods || []).find((m) => HAS_LOGIN.includes(m.id)); if (have) await ask('authenticate', { methodId: have.id });
-        const r = await ask('session/new', { cwd: dir, mcpServers: [], ...(kind === 'grok' ? { _meta: { systemPromptOverride: rules + GROK_LIST, agentProfile: GROK_BARE } } : {}) }); session = r.sessionId || ''; options = Array.isArray(r.configOptions) ? r.configOptions : [];
+        const r = await ask('session/new', { cwd: dir, mcpServers: [], ...(kind === 'grok' ? { _meta: { systemPromptOverride: rules + (talks ? GROK_LIST.replace('the lines, at once', 'what you write, at once') : GROK_LIST), agentProfile: talks ? GROK_TALKS : GROK_BARE } } : {}) }); session = r.sessionId || ''; options = Array.isArray(r.configOptions) ? r.configOptions : [];
         if (kind === 'grok') return; // it has had both on its command line
         if (!model) allowed(kind, (options.find((x) => x && x.id === 'model') || {}).currentValue || (r.models && r.models.currentModelId)); // its own choice
         if (model && !(await choose(['model'], model)) && r.models && (r.models.availableModels || []).some((x) => x.modelId === model) && r.models.currentModelId !== model) await ask('session/set_model', { sessionId: session, modelId: model });
@@ -169,7 +170,7 @@ function acp(c, { dir, rules, kind, model, effort, sees: may, startMs }) {
         if (may && !sees && content.some((p, i) => p.type === 'image' && unseen(content, i) !== NO_PICTURE)) me.blind();
         const prompt = content.map((p, i) => (p.type !== 'image' ? { type: 'text', text: p.text } : sees ? { type: 'image', mimeType: p.source.media_type, data: p.source.data } : { type: 'text', text: unseen(content, i) }));
         // Where the protocol has no place for the rules they stand before the first message.
-        if (first && kind !== 'grok') prompt.unshift({ type: 'text', text: `${rules}\n\nYou have no tools of your own here, and you must not try any: no shell, no files, no web. Answer with lines of the hand language only.` }); first = false; wrote = false; shut = false; other = false;
+        if (first && kind !== 'grok') prompt.unshift({ type: 'text', text: `${rules}\n\nYou have no tools of your own here, and you must not try any: no shell, no files, no web.${talks ? '' : ' Answer with lines of the hand language only.'}` }); first = false; wrote = false; shut = false; other = false;
         const r = await ask('session/prompt', { sessionId: session, prompt }); const u = r.usage || (r._meta && r._meta.usage) || {}; me.used({ in: u.inputTokens || u.input_tokens, cached: u.cachedReadTokens || u.cachedInputTokens, out: u.outputTokens || u.output_tokens });
         me.over(r.stopReason === 'refusal' ? 'It refused to answer.' : '');
       },
@@ -198,7 +199,7 @@ function started({ kind, command, model, effort, spawnFn, env, cwd }) {
 
 const COMMANDS = { codex: ['codex'], grok: ['grok'], copilot: ['copilot'], cursor: ['cursor-agent'], kimi: ['kimi'], opencode: ['opencode'] };
 /** Where its program is on this computer; '' when it is not there. An app started from the Dock or the Start menu has no shell PATH, so the usual places are looked at too. */
-function findAgent(kind, { env = process.env, home = os.homedir(), platform = process.platform, exists, names: inside = (d) => { try { return fs.readdirSync(d); } catch (_) { return []; } }, version = versionOf } = {}) {
+function findAgent(kind, { env = process.env, home = os.homedir(), platform = process.platform, exists, names: inside = firstFile.namesIn, version = versionOf } = {}) {
   const win = platform === 'win32'; const p = win ? path.win32 : path.posix; const names = (COMMANDS[kind] || []).flatMap((n) => (win ? [`${n}.exe`, `${n}.cmd`] : [n])); if (win && kind === 'codex') names.push('codex-x86_64-pc-windows-msvc.exe', 'codex-aarch64-pc-windows-msvc.exe'); // WinGet leaves it that name where it may make no link
   const own = [p.join(home, '.local', 'bin'), p.join(home, `.${kind}`, 'bin'), ...(kind === 'kimi' ? [p.join(home, '.kimi-code', 'bin')] : [])]; const local = env.LOCALAPPDATA || p.join(home, 'AppData', 'Local'); if (kind === 'copilot') own.push(p.join(local, 'GitHubCopilotCLI'), p.join(local, 'Programs', 'Microsoft VS Code', 'bin', 'copilot-shim')); /* WinGet's, and the one that comes with VS Code */ const winget = p.join(local, 'Microsoft', 'WinGet');
   const shared = win ? [p.join(env.APPDATA || p.join(home, 'AppData', 'Roaming'), 'npm'), p.join(local, 'cursor-agent'), p.join(local, 'Programs', 'OpenAI', 'Codex', 'bin'), p.join(winget, 'Links'), p.join(env.ProgramFiles || 'C:\\Program Files', 'WinGet', 'Links'), p.join(local, 'pnpm'), p.join(local, 'Volta', 'bin'), p.join(home, '.bun', 'bin'), p.join(home, 'scoop', 'shims'), p.join(env.ProgramData || 'C:\\ProgramData', 'chocolatey', 'bin'), ...inside(p.join(winget, 'Packages')).filter((n) => names.some((x) => n.toLowerCase().includes(x.replace(/\.\w+$/, '')))).map((n) => p.join(winget, 'Packages', n))]
@@ -272,4 +273,10 @@ async function askAgent({ kind, command, model = '', text = 'Answer with the one
   } finally { clearTimeout(late); c.stdin.end(); c.kill(); fs.rm(cwd, { recursive: true, force: true }, () => {}); }
 }
 
-module.exports = { createCliLines, askAgent, findAgent, versionOf, versionSoon, versionsKnown, agentModels, through, NAMES, codexConfig, serversOf, wordsFor };
+/** Answers that somebody waits for: see agent-asker.js. */
+function createCliAsker({ kind, model = '', ...o }) {
+  if (!NAMES[kind]) throw new Error(`There is no way to ${kind}.`); allowed(kind, model); const open = (x) => (kind === 'codex' ? codex : acp)(started({ ...x, cwd: x.dir }), { ...x, sees: false, talks: true, servers: kind === 'codex' ? serversOf(x.env, x.home) : [] });
+  return createAgentAsker({ ...o, kind, model, open, name: NAMES[kind], plain: (t) => wordsFor(NAMES[kind], t) });
+}
+
+module.exports = { createCliLines, createCliAsker, askAgent, findAgent, versionOf, versionSoon, versionsKnown, agentModels, through, NAMES, codexConfig, serversOf, wordsFor };

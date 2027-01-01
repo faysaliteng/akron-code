@@ -523,7 +523,7 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
   let ahead = null;
   function warm() {
     try {
-      const n = theAgent().native; if (!n || typeof n.ping !== 'function') return; Promise.resolve(n.ping()).then(() => (typeof n.loadReader === 'function' ? n.loadReader() : null)).then(() => iconsAhead()).catch(() => {}).then(() => ours().ahead()).catch(() => {});
+      const n = theAgent().native; if (!n || typeof n.ping !== 'function') { ours().ahead().catch(() => {}); return; } Promise.resolve(n.ping()).then(() => (typeof n.loadReader === 'function' ? n.loadReader() : null)).then(() => iconsAhead()).catch(() => {}).then(() => ours().ahead()).catch(() => {});
       clearTimeout(ahead); ahead = setTimeout(() => { const end = n.stop || n.restart; if (!prior && typeof end === 'function') end(); }, 600000); if (ahead.unref) ahead.unref();
     } catch (_) {}
   }

@@ -272,7 +272,8 @@ public static class Helper {
     [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IList { [PreserveSig] int Count(out int n); [PreserveSig] int Item(int i, out IDevice d); }
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevice { [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); [PreserveSig] int Props(int mode, out IProps p); [PreserveSig] int Id([MarshalAs(UnmanagedType.LPWStr)] out string id); [PreserveSig] int State(out int s); }
     [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IProps { [PreserveSig] int Count(out int n); [PreserveSig] int At(int i, out Key k); [PreserveSig] int Get(ref Key k, out Value v); }
-    [ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPolicy { [PreserveSig] int A(); [PreserveSig] int B(); [PreserveSig] int C(); [PreserveSig] int D1(); [PreserveSig] int E(); [PreserveSig] int F(); [PreserveSig] int G(); [PreserveSig] int H(); [PreserveSig] int I(); [PreserveSig] int J(); [PreserveSig] int Usual([MarshalAs(UnmanagedType.LPWStr)] string id, int role); }
+    [ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPolicy { [PreserveSig] int A(); [PreserveSig] int B(); [PreserveSig] int C(); [PreserveSig] int D1(); [PreserveSig] int E(); [PreserveSig] int F(); [PreserveSig] int G(); [PreserveSig] int H(); [PreserveSig] int I(); [PreserveSig] int J(); [PreserveSig] int Usual([MarshalAs(UnmanagedType.LPWStr)] string id, int role); [PreserveSig] int Show([MarshalAs(UnmanagedType.LPWStr)] string id, int on); }
+    [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ILoud { [PreserveSig] int A(); [PreserveSig] int B(); [PreserveSig] int C(); [PreserveSig] int D1(); [PreserveSig] int Put(float v, ref Guid by); [PreserveSig] int E(); [PreserveSig] int Get(out float v); [PreserveSig] int F(); [PreserveSig] int G(); [PreserveSig] int H(); [PreserveSig] int I(); [PreserveSig] int Mute(int on, ref Guid by); [PreserveSig] int Muted(out int on); }
     [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISounds { [PreserveSig] int A(); [PreserveSig] int B(); [PreserveSig] int All(out ISoundList l); }
     [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISoundList { [PreserveSig] int Count(out int n); [PreserveSig] int Item(int i, [MarshalAs(UnmanagedType.IUnknown)] out object s); }
     [ComImport, Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISound { [PreserveSig] int State(out int s); [PreserveSig] int A(); [PreserveSig] int B(); [PreserveSig] int C(); [PreserveSig] int D1(); [PreserveSig] int E(); [PreserveSig] int F(); [PreserveSig] int G(); [PreserveSig] int H(); [PreserveSig] int I(); [PreserveSig] int J(); [PreserveSig] int Pid(out uint p); }
@@ -327,12 +328,12 @@ public static class Helper {
     }
     static readonly List<string> moved = new List<string>();
     /// A program that was cut off in the middle of a call has left its microphone behind.
-    static void Mend() { if (on) return; try { if (!File.Exists(Kept)) return; int pid; string[] l = File.ReadAllLines(Kept); if (l.Length > 0 && int.TryParse(l[0], out pid) && pid != Process.GetCurrentProcess().Id) { try { Process p = Process.GetProcessById(pid); if (!p.HasExited && p.ProcessName == Process.GetCurrentProcess().ProcessName) return; } catch (ArgumentException) { } } Back(); } catch (IOException) { } }
+    static void Heal() { if (on) return; try { if (!File.Exists(Kept)) return; int pid; string[] l = File.ReadAllLines(Kept); if (l.Length > 0 && int.TryParse(l[0], out pid) && pid != Process.GetCurrentProcess().Id) { try { Process p = Process.GetProcessById(pid); if (!p.HasExited && p.ProcessName == Process.GetCurrentProcess().ProcessName) return; } catch (ArgumentException) { } } Back(); } catch (IOException) { } }
 
     static Dictionary<string, object> Open() {
       End plays, hears; if (!Find(out plays, out hears)) return D("ok", false, "there", false, "error", "VB-CABLE is not installed");
       End loud = Other(PLAYS); if (loud == null) return D("ok", false, "there", true, "error", "there is neither a loudspeaker nor headphones, so the other side could not be heard");
-      if (!on) { Mend(); Keep(); }
+      if (!on) { Heal(); Keep(); }
       bool ok = true; for (int role = 0; role < 3; role++) {
         End m = Usual(HEARS, role); if (m == null || m.Id != hears.Id) ok = Make(hears.Id, role) && ok;
         End s = Usual(PLAYS, role); if (s != null && s.Cable) { moved.Add(loud.Id); Make(loud.Id, role); } // Windows likes to make a new one the usual one: then nobody hears the call, and the other side hears itself
@@ -368,14 +369,75 @@ public static class Helper {
       return uses;
     }
     static Dictionary<string, object> State(int pid) {
-      Mend(); End plays, hears; bool there = Find(out plays, out hears); End m = Usual(HEARS, 2), s = Usual(PLAYS, 1);
+      Heal(); End plays, hears; bool there = Find(out plays, out hears); End m = Usual(HEARS, 2), s = Usual(PLAYS, 1);
       Dictionary<string, object> r = D("ok", true, "there", there, "on", on && there && m != null && m.Id == hears.Id, "mic", m == null ? "" : m.Cable ? NAME : m.Name, "deaf", !on && s != null && s.Cable && Other(PLAYS) != null);
       if (pid > 0) { List<string> u = Uses(pid); if (u.Count > 0) r["uses"] = u.ToArray(); } return r;
     }
     /// Asked for by the user: the loudspeaker and the microphone are their own again when Windows has made the cable the usual one.
     static Dictionary<string, object> Own() { if (on) return D("ok", false, "error", "a call is going on"); foreach (int flow in new int[] { PLAYS, HEARS }) { End o = Other(flow); if (o == null) continue; for (int role = 0; role < 3; role++) { End e = Usual(flow, role); if (e != null && e.Cable) Make(o.Id, role); } } return State(0); }
+    // ---- the microphone that it hears the user with: what Windows knows about it, and what can be put right
+    static ILoud Loud(IDevice d) { Guid g = typeof(ILoud).GUID; object o; return d.Activate(ref g, 23, IntPtr.Zero, out o) == 0 ? o as ILoud : null; }
+    /// All of them, also those that are switched off or not plugged in (4, "not present", is what was once there: left out), never the cable for calls.
+    static Dictionary<string, object> Mics() {
+      List<object> all = new List<object>(); End u = Usual(HEARS, 0); IList l; int n;
+      foreach (int state in new int[] { 1, 2, 8 }) {
+        if (Sys().All(HEARS, state, out l) != 0 || l == null) continue; l.Count(out n);
+        for (int i = 0; i < n; i++) {
+          IDevice d; if (l.Item(i, out d) != 0 || d == null) continue; End e = Of(d); if (e.Cable) continue; int muted = 0; float loud = 1;
+          if (state == 1) { ILoud v = Loud(d); if (v != null) { v.Muted(out muted); v.Get(out loud); } }
+          all.Add(D("id", e.Id, "name", e.Name, "state", state == 1 ? "on" : state == 2 ? "off" : "unplugged", "usual", u != null && u.Id == e.Id, "muted", muted != 0, "loud", (int)Math.Round(loud * 100)));
+        }
+      }
+      return D("ok", true, "mics", all.ToArray(), "off", Off().ToArray());
+    }
+    const string STORE = "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone";
+    static string Reg(Microsoft.Win32.RegistryKey root, string at, string name) { try { using (Microsoft.Win32.RegistryKey k = root.OpenSubKey(at)) { object v = k == null ? null : k.GetValue(name); return v == null ? "" : v.ToString(); } } catch (Exception) { return ""; } }
+    /// Which switches of Windows are off: "rule" (the administrator's), "all" (for everybody at this PC), "apps", "desktop".
+    static List<string> Off() {
+      List<string> off = new List<string>(); if (Reg(Microsoft.Win32.Registry.LocalMachine, "SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy", "LetAppsAccessMicrophone") == "2") off.Add("rule");
+      if (Reg(Microsoft.Win32.Registry.LocalMachine, STORE, "Value") == "Deny") off.Add("all"); if (Reg(Microsoft.Win32.Registry.CurrentUser, STORE, "Value") == "Deny") off.Add("apps"); if (Reg(Microsoft.Win32.Registry.CurrentUser, STORE + "\\NonPackaged", "Value") == "Deny") off.Add("desktop"); return off;
+    }
+    /// One that is switched off is switched on, one that is muted or turned down is made audible. Only the one that is named.
+    static Dictionary<string, object> Mend(string id) {
+      IDevice d; if (Sys().One(id, out d) != 0 || d == null) return D("ok", false, "error", "this microphone is not there any more"); int state; d.State(out state); Guid by = Guid.Empty;
+      if (state == 2) { ((IPolicy)new Policy()).Show(id, 1); for (int i = 0; i < 30 && state != 1; i++) { Thread.Sleep(100); d.State(out state); } }
+      if (state != 1) return D("ok", false, "error", state == 8 ? "it is not plugged in" : "Windows did not switch it on");
+      ILoud v = Loud(d); if (v != null) { int muted; float loud; if (v.Muted(out muted) == 0 && muted != 0) v.Mute(0, ref by); if (v.Get(out loud) == 0 && loud < 0.2f) v.Put(0.8f, ref by); v.Muted(out muted); if (muted != 0) return D("ok", false, "error", "Windows did not take the mute away"); } return D("ok", true);
+    }
+    /// The switches themselves, on the page of Windows: the user has asked for that with one press or one sentence. They are turned on from the top down, each is looked at again, and a page that we have opened is closed again.
+    static Dictionary<string, object> Flip() {
+      string[] names = new string[] { "SystemGlobal", "UserGlobal", "ClassicGlobal" }; bool was = Page() != null; Process.Start(new ProcessStartInfo("ms-settings:privacy-microphone") { UseShellExecute = true }); AutomationElement page = null; long t = clock.ElapsedMilliseconds;
+      while (clock.ElapsedMilliseconds - t < 15000) { page = Page(); if (page != null && Switch(page, names[1]) != null) break; Thread.Sleep(150); } if (page == null) return D("ok", false, "error", "the settings of Windows did not open");
+      List<string> done = new List<string>(), left = new List<string>(); bool master = false;
+      for (int round = 0; round < 4; round++) {
+        bool again = false;
+        foreach (string n in names) {
+          AutomationElement e = Switch(page, n); if (e == null || IsOn(e)) continue;
+          // The one for the whole PC was turned on a moment ago: those below it come back by themselves, and who presses them too early switches them off.
+          if (master && n != names[0]) { for (int i = 0; i < 40 && !IsOn(e); i++) { Thread.Sleep(100); e = Switch(page, n); if (e == null) break; } if (e == null || IsOn(e)) continue; }
+          string name = e.Current.Name; again = true; if (Press(e)) { if (!done.Contains(name)) done.Add(name); if (n == names[0]) master = true; }
+        }
+        if (!again) break; master = master && round == 0;
+      }
+      foreach (string n in names) { AutomationElement e = Switch(page, n); if (e != null && !IsOn(e)) left.Add(e.Current.Name); }
+      foreach (AutomationElement e in page.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.IsTogglePatternAvailableProperty, true))) { string n = ""; try { n = e.Current.Name; } catch (Exception) { } if (n.IndexOf("SwoopDive", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("WebView2", StringComparison.OrdinalIgnoreCase) >= 0) if (!IsOn(e)) { if (Press(e)) done.Add(n); else left.Add(n); } }
+      if (!was && left.Count == 0) try { object w; if (page.TryGetCurrentPattern(WindowPattern.Pattern, out w)) ((WindowPattern)w).Close(); } catch (Exception) { }
+      return D("ok", left.Count == 0, "done", done.ToArray(), "left", left.ToArray());
+    }
+    static AutomationElement Page() { foreach (AutomationElement w in AutomationElement.RootElement.FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ClassNameProperty, "ApplicationFrameWindow"))) try { if (Switch(w, "UserGlobal") != null) return w; } catch (ElementNotAvailableException) { } return null; }
+    static AutomationElement Switch(AutomationElement page, string n) { return page.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "SystemSettings_CapabilityAccess_Microphone_" + n + "_ToggleSwitch")); }
+    static bool IsOn(AutomationElement e) { try { object p; return e.TryGetCurrentPattern(TogglePattern.Pattern, out p) && ((TogglePattern)p).Current.ToggleState == ToggleState.On; } catch (ElementNotAvailableException) { return false; } }
+    static bool Press(AutomationElement e) {
+      try {
+        object p; if (!e.TryGetCurrentPattern(TogglePattern.Pattern, out p)) return false; for (int i = 0; i < 20 && !e.Current.IsEnabled; i++) Thread.Sleep(100); if (IsOn(e)) return true; // it came back while we waited
+        ((TogglePattern)p).Toggle(); for (int i = 0; i < 40 && !IsOn(e); i++) Thread.Sleep(50); return IsOn(e);
+      } catch (Exception) { return false; }
+    }
     public static Dictionary<string, object> Do(Dictionary<string, object> r) {
       switch (Str(r, "do")) {
+        case "mics": return Mics();
+        case "mend": return Mend(Str(r, "mic"));
+        case "flip": return Flip();
         case "state": return State((int)Num(r, "pid", 0));
         case "open": return Open();
         case "say": return Say(Str(r, "pcm"), (int)Num(r, "rate", 24000));

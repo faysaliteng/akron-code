@@ -47,7 +47,15 @@ const PACED = Object.entries(PACE).map(([k, l]) => [k, new Set(l.map(flat))]); c
 const BEGINS = [...STOP, ...PAUSE, ...TURNS].map(flat);
 /** Does this sentence, of which only the beginning may be known, stop or turn round what is being done? Then the hands wait until all of it was said. */
 const turnsRound = (text) => { const t = flat(text); return !!t && BEGINS.some((w) => (NO_SPACES.test(w) ? t.startsWith(w) : t === w || t.startsWith(`${w} `))); };
-const isStop = (text) => only(text, STOPS); const isPause = (text) => only(text, PAUSES); const isGoOn = (text) => only(text, ONS);
+/** What people put before and behind a stop when it has to be quick: "no no, stop", "wait, stop right there", "I said stop". Alone none of it stops anything. */
+const HURRY = [...PAUSE, 'no', 'no no', 'nope', 'oh', 'oh no', 'hey', 'ok', 'okay', 'alright', 'all right', 'just', 'i said', 'i say', 'can you', 'could you', 'you can', 'you should', 'will you', 'nein', 'oh nein', 'ich sagte', 'kannst du', 'non', 'oh non', "j'ai dit", 'ay', 'ay no', 'he dicho', 'ho detto', 'não', 'ai não', 'eu disse', 'nee', 'nie', 'нет', 'ні', 'я сказал', 'hayır', 'لا', 'नहीं', 'अरे', 'না', 'আরে', 'এই', '不', '不要', 'いや', '아니'].map(flat).sort((a, b) => b.length - a.length);
+const AT_ONCE = ['right now', 'right there', 'right away', 'immediately', 'at once', 'for now', 'there', 'sofort', 'auf der stelle', 'tout de suite', 'immédiatement', 'ahora mismo', 'inmediatamente', 'subito', 'agora mesmo', 'imediatamente', 'nu', 'meteen', 'natychmiast', 'немедленно', 'сейчас же', 'негайно', 'hemen', 'فورا', 'अभी', 'तुरंत', 'এখনই', 'এখুনি'].map(flat).sort((a, b) => b.length - a.length);
+function isStop(text) {
+  if (only(text, STOPS)) return true; let t = flat(text); if (!t || t.length > 60) return false;
+  for (let i = 0; i < 5; i++) { const a = HURRY.find((w) => t.startsWith(`${w} `)); const b = a ? '' : AT_ONCE.find((w) => t.endsWith(` ${w}`)); if (!a && !b) return false; t = a ? t.slice(a.length + 1) : t.slice(0, -b.length - 1); if (only(t, STOPS)) return true; }
+  return false;
+} 
+const isPause = (text) => only(text, PAUSES); const isGoOn = (text) => only(text, ONS);
 function only(text, WORDS) {
   let t = flat(text); if (!t || t.length > 60) return false;
   for (let again = true; again;) {
@@ -126,6 +134,11 @@ function calledOther(text) {
 }
 /** The same where nobody has given it a name of their own. */
 function calledSomebody(text) { if (own) return calledOther(text); const t = String(text || ''); GREETS.lastIndex = 0; const g = GREETS.exec(t); GREETS.lastIndex = 0; const m = g && WORD.exec(t.slice(g.index + g[0].length)); return !!m && NAMES.has(flat(m[1]).replace(/'s?$/, '')); }
+/** The own name was heard by its sound, and what was written there is something like it: "Hey Alec", "Elic, what time is it?". What follows it, or null when the words there are quite different. */
+function calledLike(text) {
+  if (!own || calledOther(text)) return null; const m = /^[\s\p{P}]*(?:(hey|hei|hej|hay|hé|he|hi|ey|ei|hello|ok|okay)[\s,]+)?([\p{L}\p{M}'’]+)[\s\p{P}]*/iu.exec(String(text || '')); if (!m) return null;
+  return apart(sound(flat(m[2])), own.sound) <= own.sound.length * (m[1] ? 0.5 : 0.4) ? String(text).slice(m[0].length) : null;
+}
 /**
  * The name without a greeting, as people call somebody: "Alex, what time is it?", "Alex call my dentist", "Alex." Behind a name that is only spoken about stands no pause and a verb in another form ("Alex called me",
  * "Alex is late"), or what tells who it is ("Alex, my brother, …", "Alex, who lives here, …", "Alex, Maria and Tom").
@@ -170,6 +183,11 @@ const BYES = new Set(['no', 'nope', 'no thanks', 'no thank you', 'nothing', 'not
 const unnamed = (t) => { if (!own) return t; const w = t.split(' '); for (let n = own.words + 1; n > 0; n--) if (w.length > n) { const s = sound(w.slice(-n).join('')); if (own.spelled.has(s) || apart(s, own.sound) <= Math.min(0.5, own.most)) return w.slice(0, -n).join(' '); } return t; }; // "thanks, Minu"
 const BYED = new Set([...BYES].map(flat)); // the way they are compared: "tschüss" is "tschuss"
 const isBye = (text) => { const t = unnamed(flat(text)).replace(/^(?:oh|ah|okay|ok|alright|all right|great|perfect|good|well|super|gut) (?=.)/, '').replace(/ s[wv]?(?:oo|ou|u|ee)p ?div?e$/, ''); return BYED.has(flat(text)) || BYED.has(t); };
+/** The stop word that was heard is a word of our own, misheard: we say "the shop on the corner", and "stop on the corner" comes back. What stands beside it in the text stands beside that word in ours. */
+function ourStop(text, own) {
+  const w = flat(text).split(' '); const o = flat(own).split(' '); const at = w.map((x, i) => (STOPS.has(x) ? i : -1)).filter((i) => i >= 0); if (!at.length) return false;
+  return at.every((i) => o.some((x, k) => (w[i + 1] ? o[k + 1] === w[i + 1] && (!w[i + 2] || !o[k + 2] || o[k + 2] === w[i + 2]) : i > 1 && o[k - 1] === w[i - 1] && o[k - 2] === w[i - 2]) && apart(sound(w[i]), sound(x)) <= 1));
+}
 /** How the model wrote the name in a sentence that was read out ("Hey Minu, open the browser."), when that is worth remembering: what stands between the greeting and the known word. Never a word that people say after "hey" anyway. */
 function spelling(text, after) {
   const m = new RegExp(`^\\W*(?:${HEY})[\\s,.!-]+(.{2,30}?)[\\s,.!?-]+${after}\\b`, 'iu').exec(String(text || '')); if (!m || !own) return ''; const s = sound(m[1]);
@@ -183,6 +201,11 @@ function notOurs(text, own, most = 0.5) { const [n, ours] = shared(text, own); r
 function without(text, own) {
   const w = String(text || '').split(/\s+/).filter(Boolean); let cut = 0; for (let k = 3; k < w.length; k++) { const [n, ours] = shared(w.slice(0, k).join(' '), own); if (n > 2 && ours / n >= 0.7 && ours > 2 && shared(`${w[k - 1]} ${w[k - 1]}`, own)[1]) cut = k; else if (cut) break; }
   return cut ? w.slice(cut).join(' ') : String(text || '');
+}
+/** "Stop", said into our own sentence, and both were written down as one: what is left without our words. Nothing but the stop word: that is what they said. Anything else of theirs beside it ("the next bus stop") stays a sentence. */
+function stopAside(text, own) {
+  if (aloneStop(text) || !own) return text; const theirs = without(text, own); if (theirs !== text && aloneStop(theirs)) return theirs;
+  const all = flat(text).split(' ').filter(Boolean); const rest = all.filter((w) => !STOPS.has(w)); if (rest.length < 2 || rest.length === all.length) return text; const [n, ours] = shared(rest.join(' '), own); return ours / n >= 0.8 ? 'Stop.' : text;
 }
 function inRow(text, own) {
   const cut = (s) => flat(s).split(' ').filter(Boolean).map((w) => sound(w) || w); const a = cut(text); const b = cut(own); if (!a.length || !b.length) return [0, 0];
@@ -205,4 +228,4 @@ function shared(text, own) { const [n, ours] = inRow(text, own); if (n < 6 || ou
 /** Said in the middle of a dictation, and meant for us: 'line', 'paragraph' or 'undo'; '' is a piece of the text. */
 const PIECES = { line: ['new line', 'next line', 'neue zeile', 'nouvelle ligne', 'nueva linea', 'nova linha', 'nuova riga', 'नई लाइन', 'নতুন লাইন'], paragraph: ['new paragraph', 'neuer absatz', 'nouveau paragraphe', 'nuevo parrafo', 'novo paragrafo', 'nuovo paragrafo', 'नया पैराग्राफ', 'নতুন প্যারাগ্রাফ'], undo: ['scratch that', 'delete that', 'undo that', 'streich das', 'losch das', 'efface ca', 'borra eso', 'apaga isso', 'cancella questo', 'यह हटा दो', 'ওটা মুছে দাও'] };
 const piece = (text) => { const t = flat(text); return Object.keys(PIECES).find((k) => PIECES[k].some((x) => flat(x) === t)) || ''; };
-module.exports = { turnsRound, piece, paceOf, echoes, notOurs, without, hangs, nearStop, nameIs, calledOther, calledSomebody, spelling, sound, apart, isBye, nearlyStop, aloneStop, isStop, isPause, isGoOn, hasStop, called, calledBoth, flat, langOf, wantsShown, STOP };
+module.exports = { turnsRound, piece, paceOf, echoes, notOurs, without, hangs, nearStop, nameIs, calledOther, calledLike, calledSomebody, spelling, sound, apart, isBye, nearlyStop, aloneStop, ourStop, stopAside, isStop, isPause, isGoOn, hasStop, called, calledBoth, flat, langOf, wantsShown, STOP };

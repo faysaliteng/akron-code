@@ -6,7 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { Worker } = require('worker_threads');
+const { Worker } = require('worker_threads'); const { sizes } = require('../../../swoopdive/src/first-file');
 
 const CHANGED = 'The download is not the expected file: its maker may have changed it. Try the other speech model, or a newer Akron Code.';
 const HOST = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/';
@@ -63,7 +63,9 @@ const size = (f) => { try { return fs.statSync(f).size; } catch (_) { return -1;
 function createModels({ dir, fetch, models = MODELS, vad = VAD, who = WHO, spot = SPOT, talk = TALK, india = INDIA, host = HOST, waits = [1000, 3000, 8000, 20000], silent = 45000 }) {
   const all = { ...models, spot, talk, india };
   const home = (id) => path.join(dir, id); const vadFile = path.join(dir, vad.file); const whoFile = path.join(dir, who.file); let job = null; let queue = []; // `queue`: who waits for the download that is running
-  const heard = () => size(vadFile) === vad.bytes; const has = (id, vadIs = heard) => !!all[id] && (all[id].alone || vadIs()) && Object.entries(all[id].files).every(([f, n]) => size(path.join(home(id), ...f.split('/').slice(1))) === n);
+  // The window asks this of every model, several times for each thing that happens, and a model has up to 13 files. All of them are one question, and what was there a moment ago is there: only this file takes it away.
+  const seen = new Map(); const same = (files) => { const now = Date.now(); const ask = files.filter(([f, n]) => { const s = seen.get(f); return !(s && s.n === n && now >= s.at && now - s.at < 2000); }); if (!ask.length) return true; const is = sizes(ask.map(([f]) => f)); let all1 = true; ask.forEach(([f, n], i) => { if (is[i] === n) seen.set(f, { n, at: now }); else { seen.delete(f); all1 = false; } }); return all1; };
+  const filesOf = (id) => [...(all[id].alone ? [] : [[vadFile, vad.bytes]]), ...Object.entries(all[id].files).map(([f, n]) => [path.join(home(id), ...f.split('/').slice(1)), n])]; const heard = () => same([[vadFile, vad.bytes]]); const has = (id) => !!all[id] && same(filesOf(id));
 
   const BROKEN = 'The download broke off. Try again.';
   const soon = (ms, signal) => new Promise((res) => { const off = () => { clearTimeout(t); signal.removeEventListener('abort', off); res(); }; const t = setTimeout(off, ms); signal.addEventListener('abort', off, { once: true }); });
@@ -111,8 +113,8 @@ function createModels({ dir, fetch, models = MODELS, vad = VAD, who = WHO, spot 
   const next = () => { const w = queue.shift(); if (w) { job = { id: w.id, part: 0, stop: new AbortController() }; w.res(); } else job = null; };
   return {
     home, vadFile, whoFile, has: (id) => has(id),
-    hasWho: () => size(whoFile) === who.bytes,
-    list: () => { const v = heard(); return Object.entries(models).map(([id, m]) => ({ id, name: m.name, about: m.about, languages: m.languages, credit: m.credit, bytes: m.bytes + (v ? 0 : vad.bytes), disk: Object.values(m.files).reduce((a, b) => a + b, 0), has: has(id, () => v) })); }, // one look at the file all of them need, not one for each: in the app in Rust each look is a question to another process
+    hasWho: () => same([[whoFile, who.bytes]]),
+    list: () => { same(Object.keys(models).flatMap(filesOf)); const v = heard(); return Object.entries(models).map(([id, m]) => ({ id, name: m.name, about: m.about, languages: m.languages, credit: m.credit, bytes: m.bytes + (v ? 0 : vad.bytes), disk: Object.values(m.files).reduce((a, b) => a + b, 0), has: has(id) })); }, // one look at all of them
     busy: () => job && { id: job.id, part: job.part },
     waits: () => queue.map((w) => w.id),
     /** Download, check, unpack. `step` gets a number from 0 to 1. */
@@ -127,18 +129,18 @@ function createModels({ dir, fetch, models = MODELS, vad = VAD, who = WHO, spot 
         await get(m, archive, stop.signal, (n) => at((n / m.bytes) * 0.8));
         fs.rmSync(fresh, { recursive: true, force: true }); fs.mkdirSync(fresh, { recursive: true, mode: 0o700 });
         await unpack({ archive, dir: fresh, files: m.files }, stop.signal, (n) => at(0.8 + (n / total) * 0.2));
-        fs.rmSync(home(id), { recursive: true, force: true }); fs.renameSync(fresh, home(id)); if (!has(id)) throw new Error(CHANGED);
-      } catch (e) { throw stop.signal.aborted ? STOPPED() : e; } finally { fs.rmSync(archive, { force: true }); fs.rmSync(fresh, { recursive: true, force: true }); next(); }
+        seen.clear(); fs.rmSync(home(id), { recursive: true, force: true }); fs.renameSync(fresh, home(id)); if (!has(id)) throw new Error(CHANGED);
+      } catch (e) { throw stop.signal.aborted ? STOPPED() : e; } finally { seen.clear(); fs.rmSync(archive, { force: true }); fs.rmSync(fresh, { recursive: true, force: true }); next(); }
     },
     /** The small part that tells voices apart. */
     async getWho(step = () => {}) {
       if (size(whoFile) === who.bytes) return; const stop = await turn('who');
       try { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); await get(who, whoFile, stop.signal, (n) => { job.part = (n / who.bytes) * 0.8; step(job.part); }); } catch (e) { throw stop.signal.aborted ? STOPPED() : e; } finally { next(); }
     },
-    dropWho: () => fs.rmSync(whoFile, { force: true }),
+    dropWho: () => { seen.clear(); fs.rmSync(whoFile, { force: true }); },
     /** Without a name: all of them, the waiting ones too. */
     stop: (id) => { for (const w of queue.filter((x) => !id || x.id === id)) { queue = queue.filter((x) => x !== w); w.rej(STOPPED()); } if (job && (!id || job.id === id)) job.stop.abort(); },
-    drop(id) { if (!all[id]) return; fs.rmSync(home(id), { recursive: true, force: true }); if (!Object.keys(models).some((k) => fs.existsSync(home(k)))) { fs.rmSync(vadFile, { force: true }); fs.rmSync(home('spot'), { recursive: true, force: true }); } },
+    drop(id) { if (!all[id]) return; seen.clear(); fs.rmSync(home(id), { recursive: true, force: true }); if (!Object.keys(models).some((k) => fs.existsSync(home(k)))) { fs.rmSync(vadFile, { force: true }); fs.rmSync(home('spot'), { recursive: true, force: true }); } },
     talk: () => ({ has: has('talk'), bytes: talk.bytes, credit: talk.credit, licence: talk.licence }), india: () => ({ has: has('india'), bytes: india.bytes, credit: india.credit, licence: india.licence }),
     config: (id, hotwords) => all[id].config(home(id), hotwords),
   };

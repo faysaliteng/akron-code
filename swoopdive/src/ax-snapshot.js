@@ -157,6 +157,9 @@ function buildSnapshot(raw, o = {}) {
   let must = picked.length > maxElements ? picked.filter((n) => n.focused === true || onTop(n)).slice(0, maxElements) : []; const keep = new Set(must); must = must.length;
   // Areas that say nothing of what is in them: a photo, a map, a drawing.
   const box = focusedWin && hasFrame(focusedWin) ? focusedWin : null; const pictures = box ? nodes.filter((n) => /^AX(?:Image|Canvas|LayoutArea)$/.test(n.role) && hasFrame(n) && !n.off && n.w * n.h >= box.w * box.h * 0.2 && !outside(n)).slice(0, 4).map((n) => ({ x: Number(n.x), y: Number(n.y), w: Number(n.w), h: Number(n.h), ...(labelOf(n) ? { name: labelOf(n) } : {}) })) : [];
+  // The line on top of a window with its own title and the buttons that make it small, large or close it (Windows, Linux): that is no headline of what is in the window.
+  const bars = new Map(); const barOf = (w) => { if (!w || !hasFrame(w)) return []; if (!bars.has(w)) { const own = nodes.filter((n) => n.role !== 'AXWindow' && hasFrame(n) && Number(n.h) <= 60 && Number(n.y) - Number(w.y) < 48 && windowOf(n) === w && !inPage(n)); const ends = own.filter((n) => n.role === 'AXButton' && Number(n.w) <= 70 && Number(n.y) - Number(w.y) <= 12 && Number(n.x) + Number(n.w) >= Number(w.x) + Number(w.w) - 200);
+    bars.set(w, [...own.filter((n) => TEXT_ROLES.has(n.role) && w.title && said(n) === clip(w.title, 200).toLowerCase()), ...(ends.length > 1 ? ends : [])]); } return bars.get(w); };
   const seen = new Set(); let more = false; // left out for lack of room; what is only merged is not missing
   const elements = [];
   for (const n of picked) {
@@ -183,7 +186,7 @@ function buildSnapshot(raw, o = {}) {
       placeholder: n.placeholder || '',
       ident: n.ident || '',
       frame: { x: Number(n.x), y: Number(n.y), w: Number(n.w), h: Number(n.h) },
-      center: partly(n) || center(n), ...(outside(n) ? { off: true } : {}),
+      center: partly(n) || center(n), ...(outside(n) ? { off: true } : win && hasFrame(win) && Number(n.y) < Number(win.y) - 1 ? { above: true } : {}), ...(barOf(win).includes(n) ? { bar: true } : {}), // `above`: it begins over the upper edge of its window, scrolled half away
       enabled: n.enabled !== false,
       focused: n.focused === true, ...(onTop(n) ? { over: true } : {}), ...(inPage(n) ? { page: true } : {}), ...(inCheck(n) ? { check: true } : {}),
       secure,

@@ -58,7 +58,7 @@ function outcome(said) {
 /** A step that goes on while its answer is given, because it waits for the user: it is not done yet, and nothing after it was begun. */
 const goesOn = (said) => /^(?:Step \d+ of .*)?Still going: /.test(said);
 
-const listed = (d) => { try { return fs.readdirSync(d); } catch (_) { return []; } };
+const listed = firstFile.namesIn;
 const newest = (all) => { const n = (s) => (/(\d+)\.(\d+)\.(\d+)/.exec(s) || [0, 0, 0, 0]).slice(1).map(Number); return [...all].sort((a, b) => { const x = n(a); const y = n(b); return y[0] - x[0] || y[1] - x[1] || y[2] - x[2]; }); };
 /** The folders of a user on Windows. */
 const foldersOf = (env, home, p) => ({ roaming: env.APPDATA || p.join(home, 'AppData', 'Roaming'), local: env.LOCALAPPDATA || p.join(home, 'AppData', 'Local') });

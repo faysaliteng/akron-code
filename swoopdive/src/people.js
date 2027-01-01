@@ -22,7 +22,7 @@ function rowOf(label, person) { const t = plain(label); for (const n of names(pe
 
 const isField = (e) => /field|text ?area|combo/i.test(`${e.kind || ''} ${e.role || ''}`) && !e.secure;
 /** Something to search in; a line of a chat in which the word "address" or "find" stands is none. */
-const finds = (e) => !/^(?:text|heading|static text|paragraph)$/i.test(e.kind || '') && !/AXStaticText|AXHeading/.test(e.role || '') && FIND.test(`${e.kind || ''} ${e.label || ''} ${e.placeholder || ''}`);
+const finds = (e) => !/^(?:text|heading|static text|paragraph)$/i.test(e.kind || '') && (/^search ?field$/i.test(e.kind || '') || !/AXStaticText|AXHeading/.test(e.role || '')) && FIND.test(`${e.kind || ''} ${e.label || ''} ${e.placeholder || ''}`);
 const mid = (e) => e.frame.x + e.frame.w / 2;
 /** The lower edge of the browser's own bars, the one with its tabs too: what stands above belongs to no page. */
 function under(elements) { const a = elements.filter((e) => e.frame && isField(e) && finds(e) && e.frame.w > 200 && /address|adress|url|smart search|adresse|direcci|indirizzo/i.test(`${e.label || ''} ${e.placeholder || ''} ${e.ident || ''}`)).sort((x, y) => x.frame.y - y.frame.y)[0]; if (!a) return -Infinity; const low = a.frame.y + a.frame.h; const near = (e) => e.frame.y >= a.frame.y - 60 && e.frame.y < low + 60; const web = elements.find((e) => e.kind === 'web area' && e.frame && e.frame.w > 200 && e.frame.h > 150 && near(e)); const tabs = elements.filter((e) => e.frame && !e.page && /^tab(?! group)|^radio/.test(e.kind || '') && e.frame.h < 60 && near(e) && (!web || e.frame.y + e.frame.h <= web.frame.y + 8)); return Math.max(low + 6, web ? web.frame.y : -Infinity, ...tabs.map((e) => e.frame.y + e.frame.h)); }
@@ -30,7 +30,9 @@ function under(elements) { const a = elements.filter((e) => e.frame && isField(e
 /** Two windows of one browser can lie on top of each other, and both are told with the same places on the screen: only what stands in the front one (it is told first) belongs to its page. Other apps show a chat or a call in a window of its own, so there all of them count. */
 function ofFront(elements, field = null) {
   const all = elements || []; const w = (field && field.windowIndex) || (all.find((e) => e && e.windowIndex) || {}).windowIndex; if (!w || !all.some((e) => e && e.windowIndex && e.windowIndex !== w)) return all;
-  const front = all.filter((e) => e && (!e.windowIndex || e.windowIndex === w)); return under(front) > -Infinity ? front : all;
+  const of = (n) => all.filter((e) => e && (!e.windowIndex || e.windowIndex === n)); const front = of(w); if (under(front) > -Infinity) return front;
+  // A page in a window of its own, as an installed one has it, and the browser behind it: the bars there, and what stands under them, have nothing to do with it.
+  if (!front.some((e) => e.page || e.kind === 'web area')) return all; const bars = new Set([...new Set(all.map((e) => e && e.windowIndex))].filter((n) => n && n !== w && under(all.filter((e) => e && e.windowIndex === n)) > -Infinity)); return bars.size ? all.filter((e) => e && !bars.has(e.windowIndex)) : all;
 }
 
 /** In a browser: only what belongs to the page. Its own sidebar can have a field to search in and entries with a person's name; those are none of the chat's. Where nothing is marked as the page's, all of it counts. */
@@ -56,10 +58,14 @@ function openChat(elements, people, { field = null } = {}) {
   const far = (e) => e.frame.x >= own.frame.x + own.frame.w; const press = (e) => /link|button/i.test(`${e.kind || ''} ${e.role || ''}`); const inside = (e, l) => mid(e) >= l.frame.x && mid(e) <= l.frame.x + l.frame.w && e.frame.y >= l.frame.y - 4 && e.frame.y + e.frame.h <= l.frame.y + l.frame.h + 4;
   const column = column1.filter((e) => !(far(e) && (press(e) || column1.some((l) => l !== e && far(l) && press(l) && inside(e, l)))));
   if (!column.length) return { who: null, field: own, lines: [], why: 'the headline of this chat cannot be read' };
-  const first = column[0].frame.y; const head = column.filter((e) => e.frame.y - first < 46); const who = people.find((p) => head.some((e) => named(text(e), p))) || null;
-  const lines = column.filter((e) => e.frame.y - first >= 46 && !/button|menu|image/i.test(e.kind || '')).map(text);
+  // The title of the window counts as well, for a chat in a window of its own has the name there; but the headline of the chat begins below it (Windows).
+  // What was scrolled out over the upper edge is no headline, although it stands higher than the one of the chat; nor is a long message that is only half out of it.
+  const inside1 = column.filter((e) => !e.off && !e.above); const seen = inside1.length ? inside1 : column; const first = (seen.find((e) => !e.bar) || seen[0]).frame.y; const head = seen.filter((e) => e.bar || e.frame.y - first < 46); const who = people.find((p) => head.some((e) => named(text(e), p))) || null;
+  const lines = column.filter((e) => !head.includes(e) && !/button|menu|image/i.test(e.kind || '')).map(text);
   // Two entries of the very same name in the list: nobody can tell from outside which of them is meant.
-  const twice = who && all.filter((e) => e.frame.y > top && !(mid(e) > a && mid(e) < b) && named(text(e), who)).length > 1;
+  // While something is searched for, one and the same chat can stand there twice, in what was found and in the list behind it: then its last message is the same too.
+  const rows = who ? all.filter((e) => e.frame.y > top && !(mid(e) > a && mid(e) < b) && named(text(e), who)) : []; const alike = new Set(rows.map((e, i) => (String(e.value || '').trim().length > 3 ? `${plain(text(e))}|${e.value}` : i)));
+  const twice = alike.size > 1;
   return twice ? { who: null, field: own, lines, why: `there are two people called ${who.name} in the list` } : { who, field: own, lines, head: head.map(text), why: who ? '' : 'this chat is with somebody whom the user did not name' };
 }
 

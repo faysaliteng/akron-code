@@ -24,7 +24,8 @@ const SURE = 12; // louder than the room and softer than the speaker for so long
 const OTHERS = 8; // so many frames of a voice that is not theirs, and somebody else is there
 const PAUSE = 10; const EDGE = 4; // a pause of theirs is at least so long; so much of it still belongs to their words
 const LOOK = 25; const ROOM = 1.5; const THEM = 0.5; const UNLIKE = 3.5; // dB: the colour of the last sound is so much nearer to the room's, after 0.8 s of it, or to theirs; and while they have hardly said a word: so far from the room's
-const KEEP = 4096;
+const FAINT = 8; // dB below the speaker: never closer than this is a voice taken for others only because it is as soft as they were
+const KEEP = 4096; const AGO = frames(60000);
 
 const BANDS = 12; const EDGES = Array.from({ length: BANDS + 1 }, (_, i) => { const mel = (f) => Math.log(1 + f / 700); return Math.round((700 * (Math.exp(mel(120) + ((mel(7200) - mel(120)) * i) / BANDS) - 1) * FRAME) / 16000); });
 /** The colour of a sound: how it is spread over twelve parts from low to high, in dB, whatever its loudness. The loudspeaker of a television and the echo of a room give a voice another one than it has near the microphone. */
@@ -42,6 +43,8 @@ function createNear() {
   const third = (a, b) => { let x = -Infinity; let y = x; let z = x; for (let i = Math.max(0, a); i < b; i++) { const v = loud[i]; if (v > x) { z = y; y = x; x = v; } else if (v > y) { z = y; y = v; } else if (v > z) z = v; } return z; };
   const gap = () => (before === null ? UNKNOWN : Math.max(LEAST, Math.min(MOST, (speaker - before) / 2)));
   const young = () => last - start < YOUNG;
+  let known = null; /** Others who were talking before are known by their loudness: up to this it is them, and not the speaker, who got softer. */
+  const theirs = () => (known === null ? -Infinity : Math.min(known + OVER, peak - FAINT));
   /** Is this a microphone whose gain stays as it is? Between their words the room is heard as loud as it was before them; a gain that has turned them down has turned the room down too. Then loudness alone tells who it is, and colour, of which a few sounds say little, is not asked. */
   function steady() {
     if (still !== null) return still; if (before === null || last - start < ENOUGH) return (still = false); const low = (a, b) => loud.slice(Math.max(0, a), b).sort((x, y) => x - y)[Math.floor((b - Math.max(0, a)) / 5)];
@@ -77,20 +80,31 @@ function createNear() {
       if (on && i > 1) {
         const w = third(i + 1 - WORD, i + 1); const was = level[i - WORD - 2]; const old = was === null || was === undefined ? first : was;
         if (speaker === null || (w > old + STEP && w > peak + (jumped ? MUCH : LOUDER) && (before !== null || i - start >= AT_ONCE))) begins(w, i); else if (w > speaker) speaker = w;
-        else if (before !== null && i - last > SURE && leans() < -2 * THEM && !(w <= before + GREY && steady())) { speaker = w; them(i); } else if (before !== null && i - last > SOFTER && w > room() && w > speaker - FAR && !(w <= before + GREY && (leans() > 0 || steady()))) { speaker = w; them(i); }
-        if (db >= speaker - gap()) { them(i); near[i] = true; speaker = Math.max(w, speaker - (i - start < FIRST ? SINKS_FIRST : SINKS)); } peak = Math.max(peak, speaker);
+        else if (w <= theirs()) { /* the others, still */ } else if (before !== null && i - last > SURE && leans() < -2 * THEM && !(w <= before + GREY && steady())) { speaker = w; them(i); } else if (before !== null && i - last > SOFTER && w > room() && w > speaker - FAR && !(w <= before + GREY && (leans() > 0 || steady()))) { speaker = w; them(i); }
+        if (db >= Math.max(speaker - gap(), theirs())) { them(i); near[i] = true; speaker = Math.max(w, speaker - (i - start < FIRST ? SINKS_FIRST : SINKS)); } peak = Math.max(peak, speaker);
       }
       level.push(speaker);
     },
     /** Is only the room still heard, and not the speaker? */
     only() {
-      const q = loud.length - 1 - last - TAIL; if (speaker === null || q < HANG) return false; const w = rest[2]; if (q >= LONG && w <= speaker - (before === null ? UNKNOWN : FAR)) return true; if (before === null) return false; if (q >= SURE && w <= before + GREY && speaker > before + GREY && steady()) return true;
+      const q = loud.length - 1 - last - TAIL; if (speaker === null || q < HANG) return false; const w = rest[2]; if (w <= theirs()) return true; if (q >= LONG && w <= speaker - (before === null ? UNKNOWN : FAR)) return true; if (before === null) return false; if (q >= SURE && w <= before + GREY && speaker > before + GREY && steady()) return true;
       return w <= room() ? leans() > -THEM : q >= LOOK && leans() > ROOM && w <= Math.min(before + GREY, peak - LEAST);
     },
     /** Is it certain that this is somebody who was not there before: louder than all of the last seconds, pauses of a television or not? */
     clear: () => speaker !== null && clear,
     /** Somebody spoke up who is nearer than all that was heard: how many samples ago they began. Told once; null when nobody did. */
     rose() { if (!risen) return null; risen = false; return (loud.length - start) * FRAME; },
+    /** How loud the voice of this moment is: the third loudest of the last ten frames. */
+    now: () => third(loud.length - WORD, loud.length),
+    /**
+     * How loud are others who have been talking in the last minute, when somebody speaks as loud as `loud`? Others are a voice that stays far below for half a second, or clearly below for a second and a half: nobody
+     * speaks a whole sentence that much softer than the one before. null: nobody was there.
+     */
+    others(loud1, ago = AGO) {
+      let top = null; for (const [less, long] of [[10, 16], [5, 48]]) { let run = 0; for (let i = Math.max(0, loud.length - ago); i < loud.length; i++) { const w = voiced[i] ? third(i + 1 - WORD, i + 1) : 0; if (!voiced[i] || w > loud1 - less) { run = 0; continue; } if (++run >= long && (top === null || w > top)) top = w; } } return top;
+    },
+    /** The others are as loud as `others()` said, until the next turn begins. */
+    know(db) { known = db === undefined ? null : db; },
     /** Have they only just begun? Then what sounds like the room may still be them. */
     young,
     /** For how many samples they have been silent. */
@@ -100,12 +114,12 @@ function createNear() {
      * theirs in between, [from, to]. Certain is: a voice was there when the turn began, or one goes on where they are silent.
      */
     beside() {
-      if (speaker === null || before === null) return null; if (!(since >= OTHERS && me.only()) && !(talk >= OTHERS && born < start && third(born, Math.min(start, born + WORD)) > before - 2 * LEAST)) return null;
-      const n = loud.length; const back = (i) => (n - i) * FRAME; const pauses = []; let a = start; const top = before + OVER; for (let i = start + 1; i <= last; i++) if (near[i] || loud[i] > top) { if (i - a > PAUSE) pauses.push([back(a + 1 + EDGE), back(i - EDGE)]); a = i; }
+      if (speaker === null || before === null) return null; if (known === null && !(since >= OTHERS && me.only()) && !(talk >= OTHERS && born < start && third(born, Math.min(start, born + WORD)) > before - 2 * LEAST)) return null;
+      const n = loud.length; const back = (i) => (n - i) * FRAME; const pauses = []; let a = start; const top = Math.max(before + OVER, theirs()); for (let i = start + 1; i <= last; i++) if (near[i] || loud[i] > top) { if (i - a > PAUSE) pauses.push([back(a + 1 + EDGE), back(i - EDGE)]); a = i; }
       return { from: back(start), to: Math.max(0, n - 1 - last - TAIL) * FRAME, pauses };
     },
     /** A turn begins: the speaker is learned anew, the room stays known. */
-    begin() { speaker = before = first = null; peak = -Infinity; jumped = clear = risen = false; start = last = born = loud.length; talk = 0; level.fill(null); near.fill(false); them(last); },
+    begin() { known = null; speaker = before = first = null; peak = -Infinity; jumped = clear = risen = false; start = last = born = loud.length; talk = 0; level.fill(null); near.fill(false); them(last); },
     /** The microphone was closed: nothing is known. */
     reset() { loud = []; voiced = []; colour = []; level = []; near = []; me.begin(); },
     get state() { return { speaker, before, start, last, talk, near, n: loud.length }; },

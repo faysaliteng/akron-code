@@ -277,11 +277,11 @@ module.exports = {
   ...require('./src/chat-driver'), // createChatDriver, findDoor, listModels, baseOf: jobs by any AI service, in the OpenAI or the Anthropic format
   services: require('./src/services'), // the services known by name, whose key it is, AI servers on this computer
   freshPath: require('./src/user-path').freshPath, // an app that was not started from a terminal gets the folders where one finds programs
-  ...(({ createCliLines, askAgent, findAgent, versionSoon, versionsKnown, agentModels, NAMES }) => ({ createCliLines, askAgent, findAgent, versionSoon, versionsKnown, agentModels, AGENTS: NAMES }))(require('./src/cli-lines')), // jobs through Codex, Grok, Copilot, Cursor, Kimi or OpenCode, with the plan the user has there
+  ...(({ createCliLines, createCliAsker, askAgent, findAgent, versionSoon, versionsKnown, agentModels, NAMES }) => ({ createCliLines, createCliAsker, askAgent, findAgent, versionSoon, versionsKnown, agentModels, AGENTS: NAMES }))(require('./src/cli-lines')), // jobs through Codex, Grok, Copilot, Cursor, Kimi or OpenCode, with the plan the user has there
   createAsker: require('./src/ask').createAsker, // short questions beside the jobs, with Claude Code's own search in the web where it is asked for
   createClaudeDriver: require('./src/claude-driver').createClaudeDriver, claudeInApp: require('./src/claude-driver').claudeInApp, // createClaudeDriver, findClaude: jobs without a key, through the Claude Code of this computer
   desktopFiles: require('./src/simple').desktopFiles, // the programs in the menu of a Linux desktop
-  createAgent, files: require('./src/files'), defaultOpenApp, createRealtime: providers.createRealtime, createProvider: providers.createProvider, providerFromEnv: providers.providerFromEnv, providers,
+  createAgent, files: require('./src/files'), defaultOpenApp, takeTurn: require('./src/one-at-a-time').takeTurn, createRealtime: providers.createRealtime, createProvider: providers.createProvider, providerFromEnv: providers.providerFromEnv, providers,
   createManagers, createChoice, oneWindow: require('./src/one-window'), whichScreen: require('./src/which-screen'), // the one window, or the one screen, that the person has given to the AI
   gate, planner, speed, LIVE_TOOLS, SUPPORTED_PLATFORMS: SUPPORTED, helperClient, NO_LIVE,
   createWallet: require('./src/wallet').createWallet, // cards and addresses in the secret store of this computer: typed by the hands, seen by no AI
