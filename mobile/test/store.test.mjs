@@ -33,6 +33,7 @@ test('the permission texts, the push entitlement and the privacy manifest are in
   assert.match(pbx, /PrivacyInfo\.xcprivacy in Resources \*\/,/);
   assert.match(m, /<key>NSPrivacyTracking<\/key>\s*<false\/>/);
   assert.match(m, /NSPrivacyCollectedDataTypeDeviceID/, 'the push token');
+  assert.match(m, /<string>NSPrivacyCollectedDataTypeCustomerSupport<\/string>\s*<key>NSPrivacyCollectedDataTypeLinked<\/key>\s*<false\/>/, 'a report written in the app (src/report-ui.mjs), kept without a name');
 });
 
 test('speech: both systems turn speech into text themselves, and every permission asked for is one the app uses', () => {
