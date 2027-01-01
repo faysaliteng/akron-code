@@ -699,7 +699,7 @@ ipcMain.handle('autobot:run', async (event, payload) => {
     const msg = 'No Orchestrator models selected. Open Settings → Orchestrator, connect OAuth or API keys, and check at least one model.';
     const owner = winFor(event);
     if (owner && !owner.isDestroyed()) owner.webContents.send('autobot:event', { runId, convId, type: 'error', message: msg, fatal: true, retryable: false });
-    return { ok: false, error: msg };
+    try { phoneLink.forward(convId, { type: 'error', message: msg }); } catch (_) {} return { ok: false, error: msg }; // a phone waits for the end, too
   }
   let poolDead = [];
   let delegationOrchestrator = null;
@@ -751,7 +751,7 @@ ipcMain.handle('autobot:run', async (event, payload) => {
         retryable: false,
       });
     }
-    return { ok: false, error: e.message, needsSignIn };
+    try { phoneLink.forward(convId, { type: 'error', message: e.message }); } catch (_) {} return { ok: false, error: e.message, needsSignIn };
   }
   stage('pool-hydrated');
   const ac = new AbortController();

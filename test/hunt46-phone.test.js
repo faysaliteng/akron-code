@@ -173,9 +173,9 @@ test('3: the sign-in answer is opened only with the computer key the code was ma
 test('5: the app\'s own notices say nothing from the chat', () => {
   const on = REMOTE.slice(REMOTE.indexOf('function onEvent'), REMOTE.indexOf('function toast'));
   const calls = on.match(/localNotify\([^\n]*\)/g);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4); // one of them for a turn that failed
   for (const c of calls) {
-    assert.match(c, /^localNotify\('Akron (needs your answer|finished)', '(Open Akron Remote to answer\.|A task finished)', \{ convId: e\.convId \}\)/, c);
+    assert.match(c, /^localNotify\('Akron (needs your answer|finished|stopped)', '(Open Akron Remote to answer\.|A task finished|A task ended with an error)', \{ convId: e\.convId \}\)/, c);
   }
 });
 

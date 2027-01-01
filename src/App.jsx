@@ -93,7 +93,7 @@ import { InteractiveTutorialModal, WelcomeQuickStartBar } from './components/Int
 import { TUTORIAL_SEEN_KEY, ORCH_SETUP_NOTICE, hasConfiguredOrchestratorModels, applyBeginnerPreset, shouldAutoOpenTutorial } from './utils/tutorialPresets.js';
 import { buildPhoneEntries, PHONE_SECTIONS } from './utils/phoneSettingsCatalog.js';
 import { resolveModelBrand } from './components/ModelLogo.jsx';
-import { phoneSettingsList, applyPhoneSetting } from './utils/phoneSettings.js';
+import { phoneSettingsList, applyPhoneSetting } from './utils/phoneSettings.js'; import { PHONE_MESSAGES, olderThan, phoneMsg } from './utils/phoneChat.js';
 import { linkPreference, setLinkPreference } from './utils/linkOpen.js';
 import { usePerConvSessionState, useSettingsBootSync, useWorkFolderGuard, pinnedFolder } from './hooks/usePerConvSessionState.js';
 import { addTaskNotification, stillWorthSending, addUnreadSteerNotes, steerRefused, answeredWhileBusy } from './utils/taskNotify.js';
@@ -1324,7 +1324,7 @@ export default function App() {
     if (req.op === 'open') {
       if (!conv) return { error: 'chat not found' };
       // model / ms / tokens: what the reply's footer shows (all agents of the answer).
-      return { id: conv.id, title: conv.title || 'Untitled', running: running(conv.id), messages: (conv.messages || []).slice(-40).map((m) => ({ role: m.role, text: msgText(m).slice(0, 6000), ts: m.ts || 0, ...(m.role === 'assistant' ? { model: m.model || '', brand: m.model ? resolveModelBrand({ model: m.model }) : '', ms: m.durationMs || 0, tokens: agentUsage(m).reduce((n, a) => n + (a.total || 0), 0), models: [...new Set(agentUsage(m).map((a) => a.model).filter(Boolean))], ...(m.stopped ? { stopped: true } : {}) } : {}), tools: Array.isArray(m.tools) ? m.tools.filter((t) => !/^subagenthandback$/i.test(String((t && t.name) || ''))).slice(-20).map((t) => ({ name: String((t && t.name) || 'tool'), arg: toolArgText(t && t.args, 120), ...(t && (t.isError || t.status === 'error') ? { failed: true, ...(declinedResult(t.result || t.error) ? { declined: true } : {}) } : {}) })) : [] })) };
+      return { id: conv.id, title: conv.title || 'Untitled', running: running(conv.id), older: olderThan((conv.messages || []).length), messages: (conv.messages || []).slice(-PHONE_MESSAGES).map((m) => ({ role: m.role, ...phoneMsg(m, msgText(m)), ts: m.ts || 0, ...(m.role === 'assistant' ? { model: m.model || '', brand: m.model ? resolveModelBrand({ model: m.model }) : '', ms: m.durationMs || 0, tokens: agentUsage(m).reduce((n, a) => n + (a.total || 0), 0), models: [...new Set(agentUsage(m).map((a) => a.model).filter(Boolean))], ...(m.stopped ? { stopped: true } : {}) } : {}), tools: Array.isArray(m.tools) ? m.tools.filter((t) => !/^subagenthandback$/i.test(String((t && t.name) || ''))).slice(-20).map((t) => ({ name: String((t && t.name) || 'tool'), arg: toolArgText(t && t.args, 120), ...(t && (t.isError || t.status === 'error') ? { failed: true, ...(declinedResult(t.result || t.error) ? { declined: true } : {}) } : {}) })) : [] })) };
     }
     // Item 9b (owner, 3 Dec 14:30: "the android and ios app must have all kinds of features like
     // change settings remotely … also model selections and all"): what the composer shows, and

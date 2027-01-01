@@ -759,7 +759,11 @@ function createPhoneLink({ siteUrl = 'https://akroncode.dev', requestRenderer = 
         sendToPhones({ ev: 'done', convId, cancelled: evt.type === 'cancelled' });
         return;
       case 'error':
+        // An error is the end of a turn, and nothing comes after it: without a "done" the phone went on with "Akron is working…".
+        if (flushTimer) { timers.clearTimeout(flushTimer); flushDeltas(); }
+        turnEnded.add(convId);
         sendToPhones({ ev: 'error', convId, message: String(evt.message || 'error').slice(0, 400) });
+        sendToPhones({ ev: 'done', convId, failed: true });
         return;
       default:
     }

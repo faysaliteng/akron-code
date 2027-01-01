@@ -267,6 +267,36 @@ function connect() {
   ws.onerror = () => {};
 }
 
+// Coming back to the app, or the phone changing networks: a phone freezes an app it does not show and drops its connection,
+// often without a word. The page then waited for the rest of its back-off (up to 30 s), or went on with a socket that only
+// looked open until a request ran out after 20 s. Now a missing connection is made at once, and an open one has to answer
+// within WAKE_MS or is replaced. A living one is kept, and nothing is drawn again.
+export const WAKE_MS = 4000;
+let waking = false;
+function renewSocket() {
+  const ws = state.ws;
+  if (ws) { ws.onclose = null; ws.onmessage = null; try { ws.close(); } catch (_) {} state.ws = null; }
+  state.up = false; state.hostUp = false; setDot();
+  clearTimeout(state.stableTimer); state.stableTimer = null;
+  failPending(closeReason(0));
+  clearTimeout(state.retryTimer); state.retryTimer = null; state.retry = RETRY_MIN;
+  connect();
+}
+async function wake() {
+  if (waking || !state.room || !state.key) return;
+  const ws = state.ws;
+  if (!ws || ws.readyState > 1 || (ws.readyState === 1 && !state.hostUp)) { renewSocket(); return; } // without the computer nobody can answer a question
+  waking = true;
+  try {
+    const late = new Promise((r) => { setTimeout(() => r(false), WAKE_MS); });
+    const alive = ws.readyState === 1 ? await Promise.race([request('hello').then(() => true, () => false), late]) : (await late, ws.readyState === 1);
+    if (!alive && state.ws === ws) renewSocket();
+  } finally { waking = false; }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+window.addEventListener('online', () => wake());
+if (NATIVE) window.addEventListener('akron-app-state', (ev) => { if (ev.detail && ev.detail.active) wake(); });
+
 // Phone push (roadmap Phase 8): the app gives the relay its push token after each connect, and
 // says when it leaves the screen and comes back. akroncode.dev then sends "Akron finished" or
 // "Akron needs your answer" (nothing else) to a phone that is not looking; the chat stays
@@ -307,6 +337,7 @@ function sendRid(scope, text, field = null) {
 }
 async function request(op, extra = {}) {
   if (!state.ws || !state.up) throw new Error('not connected');
+  if (state.hostUp === false) throw new Error('Your computer is offline or Akron is closed. Nothing was sent.'); // the relay has nobody to give it to: this took 20 s to say
   if (op === 'send' && typeof extra.text === 'string' && extra.text.length > MESSAGE_MAX) throw new Error(TOO_LONG); // hunt 53 (2): the computer would refuse it
   // The iPhone app asks once before what is typed here goes on to the AI service (App Store rule 5.1.2; mobile/src/privacy-ui.mjs).
   if (NATIVE && NATIVE.allowSend && (op === 'send' || (op === 'question' && extra.answers)) && !(await NATIVE.allowSend())) throw new Error('Not sent. Your permission is needed first.');
@@ -316,7 +347,7 @@ async function request(op, extra = {}) {
   const ws = state.ws; // hunt 53 (7): the socket may have closed while the frame was sealed (it threw a TypeError before)
   if (!ws || !state.up || ws.readyState !== 1) throw new Error('not connected');
   return new Promise((resolve, reject) => {
-    const t = setTimeout(() => { state.pending.delete(id); reject(new Error('Your computer did not answer')); }, 20000);
+    const t = setTimeout(() => { state.pending.delete(id); reject(new Error('Your computer did not answer')); wake(); }, 20000);
     state.pending.set(id, { resolve, reject, t });
     try { ws.send(frame); } catch (_) { clearTimeout(t); state.pending.delete(id); reject(new Error('not connected')); }
   });
@@ -360,6 +391,7 @@ function inline(t) {
     .replace(/(<code>[^<]*<\/code>)|&lt;br\s*\/?&gt;/gi, (m, code) => code || '<br>')
     .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
     .replace(/(^|[^*\w])\*([^*\n]+)\*(?![*\w])/g, '$1<i>$2</i>')
+    .replace(/(<code>[^<]*<\/code>)|!\[([^\]\n]*)\]\(([^)\n]*)\)/g, (m, code, alt, to) => code || (/^https?:\/\/[^\s"]+$/.test(to) ? `[Picture${alt ? `: ${alt}` : ''}](${to})` : `<i>Picture${alt ? `: ${alt}` : ''} (on your computer)</i>`))
     .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s"]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
 }
 // Item 82 F46 (hand test 4 Dec, by 13:29): a reply's table ("| File | Model | Lines |", "|---|---|---|")
@@ -460,7 +492,7 @@ function show(view) {
   const m = $('main');
   if (state.view && state.view !== view) (state.scrollPos || (state.scrollPos = {}))[state.view] = m.scrollTop;
   const changed = state.view !== view;
-  state.view = view;
+  state.view = view; if (view !== 'chat') state.drawn = null;
   $('unpaired').hidden = view !== 'unpaired';
   $('chats').hidden = view !== 'chats';
   $('chat').hidden = view !== 'chat';
@@ -498,6 +530,8 @@ function renderMsg(m) {
   d.className = 'msg ' + (m.role === 'user' ? 'user' : 'assistant');
   if (m.role === 'user') d.dataset.text = String(m.text || '').trim();
   d.innerHTML = md(m.text);
+  for (const f of m.files || []) { const p = document.createElement('div'); p.className = 'muted'; p.textContent = `${/\.(?:png|jpe?g|gif|webp|heic|svg|bmp)$/i.test(f) ? 'Picture' : 'File'}: ${f} (on your computer)`; d.appendChild(p); }
+  if (m.cut) { const p = document.createElement('div'); p.className = 'muted'; p.textContent = '… The whole message is on your computer.'; d.appendChild(p); }
   if (m.role !== 'user' && m.model) { // who answered, with its logo (as under a reply on the desktop)
     const f = document.createElement('div'); f.className = 'msg-foot';
     f.appendChild(brandMark(m.brand));
@@ -537,19 +571,22 @@ async function openChat(convId, { afterTurn = 0 } = {}) {
     }
     $('title').textContent = c.title;
     const box = $('msgs');
+    const stay = state.drawn === convId && state.atEnd === false ? $('main').scrollTop : null; // the same chat drawn again under a reader
+    state.drawn = convId;
     box.innerHTML = '';
     // Hunt 43: a chat too big for one relay frame comes without its oldest messages (or with long ones cut).
     if (c.truncated) { const n = document.createElement('div'); n.className = 'muted cut-note'; n.textContent = 'Older messages are on your computer (this chat is too long to show in full here).'; box.appendChild(n); }
+    else if (c.older) { const n = document.createElement('div'); n.className = 'muted cut-note'; n.textContent = `${c.older} older message${c.older === 1 ? ' is' : 's are'} on your computer.`; box.appendChild(n); }
     for (const m of c.messages) {
       for (const tl of (m.tools || []).filter((x) => !OWN_LIST.test(x.name || ''))) box.appendChild(toolRow(tl.name, tl.arg, '', tl.failed, tl.declined));
-      if (m.text) box.appendChild(renderMsg(m));
+      if (m.text || (m.files || []).length) box.appendChild(renderMsg(m));
     }
     state.live = null;
     setRunning(Boolean(c.running));
     refreshSetLabel();
     for (const p of state.perms.values()) if (p.convId === convId) showPerm(p);
     for (const q of state.asks.values()) if (q.convId === convId) showAsk(q);
-    scrollDown();
+    if (stay === null) scrollDown(); else { $('main').scrollTop = stay; state.atEnd = false; }
   } catch (e) { if (state.convId === convId) toast(e.message); return; }
   if (!afterTurn) syncPending(convId); // hunt 46: and any the computer still waits on that this page never heard of
 }
@@ -605,7 +642,10 @@ function setRunning(on) {
   if (on && !w) { w = document.createElement('div'); w.className = 'working'; w.textContent = 'Akron is working…'; $('msgs').appendChild(w); }
   if (!on && w) w.remove();
 }
-function scrollDown() { const m = $('main'); m.scrollTop = m.scrollHeight; }
+function scrollDown() { const m = $('main'); m.scrollTop = m.scrollHeight; state.atEnd = true; }
+// A growing answer takes the page along only for somebody who is at its end: who scrolled up to read stays there.
+$('main').addEventListener('scroll', () => { const m = $('main'); state.atEnd = m.scrollHeight - m.scrollTop - m.clientHeight < 80; }, { passive: true });
+function follow() { if (state.atEnd !== false) scrollDown(); }
 
 function liveBubble() {
   if (!state.live) {
@@ -794,7 +834,8 @@ function onEvent(e) {
     localNotify('Akron needs your answer', 'Open Akron Remote to answer.', { convId: e.convId });
     return;
   }
-  if (e.ev === 'done') localNotify('Akron finished', 'A task finished', { convId: e.convId });
+  if (e.ev === 'done' && e.failed) localNotify('Akron stopped', 'A task ended with an error', { convId: e.convId });
+  else if (e.ev === 'done') localNotify('Akron finished', 'A task finished', { convId: e.convId });
   if (!here) { if (e.ev === 'done' || e.ev === 'user') relist(); return; }
   // A turn started: the message that started it (hand test of item 82, 4 Dec 06:52: one typed on the
   // computer showed here only when its answer had ended). The phone's own message is drawn by the phone.
@@ -813,11 +854,12 @@ function onEvent(e) {
     setRunning(true); scrollDown();
     return;
   }
-  if (e.ev === 'delta') { const b = liveBubble(); b.text += e.text; b.el.innerHTML = md(b.text); setRunning(true); scrollDown(); }
-  else if (e.ev === 'tool') { liveTool(e); setRunning(true); scrollDown(); }
+  if (e.ev === 'delta') { const b = liveBubble(); b.text += e.text; b.el.innerHTML = md(b.text); setRunning(true); follow(); }
+  else if (e.ev === 'tool') { liveTool(e); setRunning(true); follow(); }
   else if (e.ev === 'toolFailed') failTool(e.id, e.declined);
   else if (e.ev === 'done') { setRunning(false); state.live = null; openChat(state.convId, { afterTurn: 1 }); }
-  else if (e.ev === 'error') { toast(e.message); }
+  // An error is the end of a turn. The computer said no "done" after it, so "Akron is working…" and Stop stayed for good.
+  else if (e.ev === 'error') { toast(e.message); setRunning(false); state.live = null; openChat(state.convId, { afterTurn: 1 }); }
 }
 
 /** The phone link (electron/phone-link.js) cuts a turn's message to 4000 characters; compare both at the cut. */
@@ -834,7 +876,7 @@ function chatName(id) {
   return t ? `“${t.length > 40 ? t.slice(0, 39) + '…' : t}”` : 'a chat';
 }
 function toast(text) {
-  const t = $('toast'); t.textContent = text; t.hidden = false;
+  const t = $('toast'); t.textContent = text === 'not connected' ? 'You are not connected right now. Nothing was sent. Try again in a moment.' : text; t.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 3500);
 }
 
@@ -1514,9 +1556,10 @@ $('pasteForm').onsubmit = (e) => {
 // the passcode sheet timed out and the app stayed white).
 async function unlockGate() {
   if (!(NATIVE && NATIVE.unlock)) return;
-  state.locked = true;
+  if (state.unlocking) return; // asked already: a second question would stand behind the first
+  state.locked = true; state.unlocking = true;
   for (;;) {
-    try { await NATIVE.unlock(); $('lock').hidden = true; document.body.classList.remove('locked'); state.locked = false; if (state.deepUrl) showPairConfirm(); if (state.wantChat) wantChat(state.wantChat); return; }
+    try { await NATIVE.unlock(); state.unlocking = false; $('lock').hidden = true; document.body.classList.remove('locked'); state.locked = false; if (state.deepUrl) showPairConfirm(); if (state.wantChat) wantChat(state.wantChat); return; }
     catch (_) {
       document.body.classList.add('locked'); $('lock').hidden = false;
       await new Promise((r) => { $('unlockBtn').onclick = r; });
