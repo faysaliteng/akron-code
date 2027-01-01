@@ -20,11 +20,11 @@ export function closePage() { for (const t of timers) clearTimeout(t); timers = 
  * Starts the page. `paired`: with a pairing kept, as after an earlier visit. `computer(msg)` answers a request (undefined: the
  * usual answer, null: silence). Returns { $, sockets, heard, say, fire, ... }.
  */
-export async function openPage({ native = {}, paired = true, computer = () => undefined, chats = [{ id: 'c1', title: 'First', updatedAt: 1, running: false, messages: 1 }], open = () => ({ id: 'c1', title: 'First', running: false, messages: [{ role: 'user', text: 'Hello', ts: 1 }, { role: 'assistant', text: 'Hi.', ts: 2 }] }), browser = false } = {}) {
+export async function openPage({ native = {}, paired = true, computer = () => undefined, chats = [{ id: 'c1', title: 'First', updatedAt: 1, running: false, messages: 1 }], open = () => ({ id: 'c1', title: 'First', running: false, messages: [{ role: 'user', text: 'Hello', ts: 1 }, { role: 'assistant', text: 'Hi.', ts: 2 }] }), browser = false, secure = null, before = null } = {}) {
   closePage(); const mine = timers;
   const e2e = await import(pathToFileURL(path.join(WEB, 'e2e.js')));
   const secret = crypto.randomBytes(32).toString('base64url'); const roomId = crypto.randomBytes(16).toString('hex');
-  const kept = new Map(); if (paired) kept.set('akron-remote-pairing', JSON.stringify({ roomId, secret, at: 1 }));
+  const kept = secure || new Map(); if (paired) kept.set('akron-remote-pairing', JSON.stringify({ roomId, secret, at: 1 }));
   const { key } = await e2e.deriveRoom(secret);
   const sockets = []; const heard = []; const net = { up: true, host: true, dead: false };
   const sid = crypto.randomBytes(6).toString('hex');
@@ -54,14 +54,15 @@ export async function openPage({ native = {}, paired = true, computer = () => un
   const doc = makeDocument(fs.readFileSync(path.join(WEB, 'index.html'), 'utf8'));
   const nativeObj = browser ? null : { platform: 'ios', relayOrigin: 'wss://relay.test', store, ...native };
   Object.assign(win, { AkronNative: nativeObj || undefined, matchMedia: () => ({ matches: false, addEventListener() {} }) });
-  const local = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, String(v)); }, removeItem: (k) => { kept.delete(k); } };
+  const web = secure ? new Map() : kept; // the app keeps its secrets elsewhere than the page's own storage
+  const local = { getItem: (k) => web.get(k) ?? null, setItem: (k, v) => { web.set(k, String(v)); }, removeItem: (k) => { web.delete(k); } };
   const loc = { protocol: 'https:', host: 'site.test', pathname: '/remote/', href: 'https://site.test/remote/', reload() { rig.reloaded += 1; } };
   const session = new Map();
   Object.assign(globalThis, { window: win, document: doc, location: loc, history: { replaceState() { loc.href = `https://site.test${loc.pathname}`; } }, localStorage: local, sessionStorage: { getItem: (k) => session.get(k) ?? null, setItem: (k, v) => session.set(k, v), removeItem: (k) => session.delete(k) }, WebSocket: FakeSocket, requestAnimationFrame: (f) => setTimeout(f, 0), getComputedStyle: () => ({ paddingLeft: '0', paddingRight: '0', fontWeight: '400', fontSize: '16px', fontFamily: 'x' }), fetch: async () => ({ ok: false, status: 404, text: async () => '', json: async () => ({}) }) });
   globalThis.setTimeout = (...a) => { const t = realTimeout(...a); if (timers !== mine) clearTimeout(t); mine.add(t); return t; };
   globalThis.setInterval = (...a) => { const t = realInterval(...a); t.unref(); return t; };
   const rig = {
-    $: (id) => doc.getElementById(id), doc, win, sockets, heard, net, kept, native: nativeObj, room: { roomId, secret }, reloaded: 0,
+    $: (id) => doc.getElementById(id), local, doc, win, sockets, heard, net, kept, native: nativeObj, room: { roomId, secret }, reloaded: 0,
     /** An event from the computer, over the newest socket. */
     say: async (o) => { sockets.at(-1).hear(await sealed(o)); await wait(20); },
     fire: (target, type, detail) => target.dispatchEvent(Object.assign(new Event(type), { detail })),
@@ -71,6 +72,7 @@ export async function openPage({ native = {}, paired = true, computer = () => un
     ops: () => heard.map((m) => m.op),
     async openChat() { await until(() => rig.$('chatList').querySelector('button'), 'the chat list'); rig.$('chatList').querySelector('button').click(); await until(() => rig.$('msgs').querySelector('.msg'), 'the chat'); },
   };
+  if (before) before(rig);
   rig.page = await import(`${pathToFileURL(path.join(WEB, 'remote.js'))}?run=${++runs}`);
   globalThis.setInterval = realInterval;
   return rig;

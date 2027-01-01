@@ -24,7 +24,7 @@ function matches(el, selector) {
   return selector.split(',').some((one) => {
     const steps = one.trim().split(/\s+(?![^[]*\])/); let at = el;
     if (!fits(at, steps.pop())) return false;
-    while (steps.length) { const want = steps.pop(); do { at = at.parentNode; } while (at && !fits(at, want)); if (!at) return false; }
+    while (steps.length) { const want = steps.pop(); if (want === '>') { at = at.parentNode; if (!at || !fits(at, steps.pop())) return false; continue; } do { at = at.parentNode; } while (at && !fits(at, want)); if (!at) return false; }
     return true;
   });
 }

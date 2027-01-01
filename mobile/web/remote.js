@@ -229,7 +229,7 @@ function connect() {
   // Hunt 43: the auth goes in the Sec-WebSocket-Protocol header, out of URLs that proxies and the CDN may log.
   // Hunt 53 (3): never in the URL. The app's fallback to ?auth= after two failed opens fired whenever the computer was
   // merely offline (a WebSocket cannot tell a 404 from a refused header), and the relay has taken the header since hunt 43.
-  const ws = new WebSocket(`${base}/v1/relay?room=${state.room.roomId}&role=phone`, [RELAY_PROTOCOL, `auth.${state.auth}`]);
+  const ws = state.room.demo ? new NATIVE.demo.Socket() : new WebSocket(`${base}/v1/relay?room=${state.room.roomId}&role=phone`, [RELAY_PROTOCOL, `auth.${state.auth}`]);
   state.ws = ws;
   ws.onopen = () => { state.up = true; state.failed = 0; setDot(); pushRegister(ws); clearTimeout(state.stableTimer); state.stableTimer = setTimeout(() => { state.stableTimer = null; if (state.ws === ws && state.up) state.retry = RETRY_MIN; }, STABLE_MS); };
   // Item 82 F45: each frame's opening was awaited on its own, so live events could be handled out of
@@ -340,7 +340,7 @@ async function request(op, extra = {}) {
   if (state.hostUp === false) throw new Error('Your computer is offline or Akron is closed. Nothing was sent.'); // the relay has nobody to give it to: this took 20 s to say
   if (op === 'send' && typeof extra.text === 'string' && extra.text.length > MESSAGE_MAX) throw new Error(TOO_LONG); // hunt 53 (2): the computer would refuse it
   // The iPhone app asks once before what is typed here goes on to the AI service (App Store rule 5.1.2; mobile/src/privacy-ui.mjs).
-  if (NATIVE && NATIVE.allowSend && (op === 'send' || (op === 'question' && extra.answers)) && !(await NATIVE.allowSend())) throw new Error('Not sent. Your permission is needed first.');
+  if (NATIVE && NATIVE.allowSend && !(state.room && state.room.demo) && (op === 'send' || (op === 'question' && extra.answers)) && !(await NATIVE.allowSend())) throw new Error('Not sent. Your permission is needed first.');
   const id = `${SESSION_ID}.${state.nextId++}`; // unique per page load: a replayed answer to an old request cannot resolve a new one
   const frame = await seal(state.key, { id, op, ...extra });
   if (frame.length > FRAME_MAX) throw new Error(TOO_LONG); // the relay would close the socket (1009) instead of passing it on
@@ -787,6 +787,7 @@ function showAsk(a) {
     });
     if (one) box.querySelector('.other').oninput = (ev) => { d.querySelector('.send-typed').hidden = !ev.target.value.trim(); };
   });
+  if (NATIVE && NATIVE.addMic) d.querySelectorAll('.other').forEach((box) => NATIVE.addMic(box));
   d.querySelector('.deny').onclick = () => send({ skipped: true });
   const sendBtn = d.querySelector('.allow');
   if (sendBtn) sendBtn.onclick = () => {
@@ -1064,7 +1065,7 @@ async function openNewChat() {
     if (!(st.folders || []).length) ul.innerHTML = '<li class="muted">The chat uses the computer\'s current folder.</li>';
     fsec.appendChild(ul);
     const tsec = section(body, 'Message');
-    const ta = document.createElement('textarea'); ta.placeholder = 'What should Akron do?'; ta.setAttribute('aria-label', 'Message'); tsec.appendChild(ta);
+    const ta = document.createElement('textarea'); ta.placeholder = 'What should Akron do?'; ta.setAttribute('aria-label', 'Message'); tsec.appendChild(ta); if (NATIVE && NATIVE.addMic) NATIVE.addMic(ta);
     const go = document.createElement('button'); go.type = 'button'; go.className = 'primary'; go.textContent = 'Start chat';
     go.onclick = async () => {
       const text = ta.value.trim();
@@ -1228,7 +1229,7 @@ $('composer').onsubmit = async (ev) => {
   $('sendBtn').disabled = showCount().over;
 };
 $('stopBtn').onclick = async () => { try { await request('stop', { convId: state.convId }); toast('Stopping…'); } catch (e) { toast(e.message); } };
-const autoGrow = () => { const i = $('input'); i.style.height = 'auto'; i.style.height = Math.min(140, i.scrollHeight) + 'px'; };
+const autoGrow = () => { const i = $('input'); i.style.height = 'auto'; i.style.height = Math.min(140, i.scrollHeight) + 'px'; $('composer').classList.toggle('empty', !i.value.trim()); }; // empty: the app's microphone stands where Send was
 // Hunt 53 (2): the composer's counter: from 90 % of MESSAGE_MAX it shows how much is typed; over it, by how much, and Send waits.
 export function composerCount(len, max = MESSAGE_MAX) {
   const n = Number(len) || 0;
@@ -1569,7 +1570,27 @@ async function unlockGate() {
 // Coming back after five minutes away asks again (native.js).
 if (NATIVE) window.addEventListener('akron-lock', () => { document.body.classList.add('locked'); state.locked = true; const c = document.getElementById('pairConfirm'); if (c) c.remove(); unlockGate(); }); // an open pairing question waits for the unlock
 
+// The app's own words (speech-ui.mjs), its demo (demo.mjs), and Android's Back: closes what is open, then goes back to the
+// chats; true when there was nothing to close, and the app goes to the background.
+if (NATIVE) {
+  window.addEventListener('akron-say', (ev) => { if (ev.detail && ev.detail.text) toast(ev.detail.text); });
+  window.addEventListener('akron-demo', () => { if (!state.room && NATIVE.demo) start(NATIVE.demo.pairing); });
+  window.addEventListener('akron-back', (ev) => { if (goBack()) ev.preventDefault(); });
+}
+function goBack() {
+  if (state.locked || document.getElementById('firstStart')) return false;
+  const asking = [...document.querySelectorAll('body > .sheet-back .sheet-close')].pop(); // a question or screen the app laid over the page: its Cancel or Done
+  if (asking) { asking.click(); return true; }
+  if (!$('sheet').hidden) { closeSheet(); return true; }
+  if (!$('menu').hidden) { $('menuBtn').click(); return true; }
+  const synced = $('syncView');
+  if (synced && !synced.hidden) { ($('syncBack').hidden ? $('syncClose') : $('syncBack')).click(); return true; }
+  if (!$('back').hidden) { $('back').click(); return true; }
+  return false;
+}
+
 (async () => {
+  if (NATIVE && NATIVE.firstStart) { try { await NATIVE.firstStart(); } catch (_) {} } // everything the phone asks for, in one go
   await unlockGate();
   const launch = NATIVE && NATIVE.launchUrl ? await NATIVE.launchUrl() : '';
   if (launch && isPairingText(launch)) offerDeepLink(launch); // asked in the page, never paired silently
