@@ -114,8 +114,9 @@ async function after({ phone: p, pc, relay, steps }) {
     await p.until("document.querySelector('body > .sheet-back .primary') || /^Connected/.test(document.getElementById('sub').innerText)", 'the question'); await p.shot('pair-question'); await p.tap('body > .sheet-back .primary'); await online(); await pc.linked(1);
   });
   await step('the app in the background: a finished answer gives a notice, and coming back shows it all', async () => {
-    await p.until("document.querySelectorAll('#chatList button').length > 0", 'the chats'); await p.tap('#chatList button'); await sleep(800); pc.ai.slow = 900; await p.type('#input', 'In the background: tomatoes'); await p.tap('#sendBtn'); await sleep(1500); p.home(); await sleep(1000); assert.ok(!p.front().startsWith(APP));
-    const note = await until(() => p.notes().find((t) => /Akron/.test(t)), 'the notice', 30000).catch((e) => e.message); pc.ai.slow = 0; p.sh('cmd', 'statusbar', 'expand-notifications'); await sleep(1500); await p.shot('notice'); p.sh('cmd', 'statusbar', 'collapse');
+    await p.until("document.querySelectorAll('#chatList button').length > 0", 'the chats'); await p.tap('#chatList button'); await sleep(800); pc.ai.slow = 900; await p.type('#input', 'In the background: tomatoes'); await p.tap('#sendBtn'); await sleep(1500); await p.tap('#back'); p.home(); await sleep(1000); assert.ok(!p.front().startsWith(APP));
+    const note = await until(() => p.notes().find((t) => /Akron/.test(t)), 'the notice', 30000).catch((e) => e.message); pc.ai.slow = 0; p.sh('cmd', 'statusbar', 'expand-notifications');
+    const row = await until(() => p.seen().find((n) => n.text === 'Akron finished'), 'the notice in sight', 20000); await p.shot('notice'); press(row); await until(() => p.front().startsWith(APP), 'the app after a tap on the notice', 10000); await p.until("!document.getElementById('chat').hidden", 'the chat of the notice');
     await p.start({ stop: false }); await until(async () => /In the background: tomatoes[\s\S]*Tomatoes need six hours of sun\./.test(await p.text('#msgs')), 'the answer'); assert.match(note, /Akron/); return note;
   });
   await step('ten seconds without a line while the app is away: back in front it is connected again at once', async () => {
@@ -134,6 +135,9 @@ async function after({ phone: p, pc, relay, steps }) {
     if (!(await p.js("document.getElementById('chat').hidden === false"))) await p.tap('#chatList button'); const mic = await p.js("(() => { const m = document.querySelector('#composer .mic'); return m ? { hidden: m.hidden } : null; })()"); assert.ok(mic); if (mic.hidden) { assert.ok(await p.sees('#sendBtn')); return 'this emulator has no speech recognition; Send is there instead'; }
     await p.tap('#composer .mic'); const first = await p.until("(() => { const m = document.querySelector('#composer .mic'); const t = document.getElementById('toast'); return m.classList.contains('on') ? 'it listens' : !t.hidden && t.innerText; })()", 'it listens or says why not', 15000); await p.shot('listening');
     const end = await p.until("(() => { const m = document.querySelector('#composer .mic'); const t = document.getElementById('toast'); return !m.classList.contains('on') && !t.hidden && t.innerText; })()", 'the end of listening', 40000); await p.type('#input', 'typed'); assert.equal(await p.js("document.getElementById('input').value"), 'typed'); return `${first}; ${end}`;
+  });
+  await step('among the other apps: its name and its icon', async () => {
+    p.home(); await sleep(1000); sh('input', 'swipe', '540', '1900', '540', '300', '250'); await until(() => p.seen().some((n) => n.text === 'Akron Remote'), 'the name among the apps', 20000); await p.shot('apps');
   });
 }
 module.exports = { phone, before, after };
