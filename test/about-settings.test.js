@@ -22,6 +22,8 @@ assert(aboutSrc.includes('GLOBAL TECH &amp; INFRASTRUCTURE'), 'Missing lockup ta
 assert(aboutSrc.includes('AKRON<tspan fill="#0284c7">LOGIC</tspan>'), 'Missing AKRONLOGIC wordmark');
 assert(aboutSrc.includes('License (LICENSE.md)') && aboutSrc.includes('Trademarks (TRADEMARKS.md)'), 'Missing legal tabs');
 assert(aboutSrc.includes('getVersion') && aboutSrc.includes('brandStatus') && aboutSrc.includes('getLegalDocs'), 'Missing runtime/legal IPC calls');
+assert(/onClick=\{openLicences\}>\s*Open-source licences\s*</.test(aboutSrc) && aboutSrc.includes("openLegalDoc?.('licenses')"), 'Missing the button for the licences of the open-source parts');
+assert(!/security fuses/i.test(aboutSrc) && aboutSrc.includes('the seal over the app’s files'), 'The rule about the seals must say what LICENSE.md point 3 says');
 console.log('✓ AboutSection.jsx structure verified');
 
 // 3. SettingsModal wires the About & License tab

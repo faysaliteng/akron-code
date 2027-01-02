@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/no-ai');
 const test = require('node:test'); const assert = require('node:assert'); const fs = require('fs'); const path = require('path');
 const { createGuides, withGuides, parse } = require('../src/guides'); const { placeOf } = require('../src/line-driver');
 const dir = path.join(__dirname, '..', 'guides'); const files = fs.readdirSync(dir).filter((f) => f.endsWith('.md'));
@@ -42,4 +43,10 @@ test('guides: programs that share one name are told apart by their window; trial
   const g = createGuides({ platform: 'darwin' }); const name = (...a) => { const x = g.of(...a); return x && x.name; }; const j = g.forJob('make a list of the costs');
   assert.strictEqual(j.front('LibreOffice', '', 'LibreOffice'), '', 'the start window is none of them yet'); assert.match(j.front('LibreOffice', '', 'Costs.ods — LibreOffice Calc'), /How LibreOffice Calc is used/); assert.match(j.front('LibreOffice', '', 'Untitled 1 - LibreOffice Writer'), /LibreOffice Writer/);
   assert.strictEqual(name('Final Cut Pro Trial'), 'Final Cut Pro'); assert.strictEqual(name('Blender 5.3 Beta'), 'Blender'); assert.strictEqual(name('Blender Tutorials'), null); const w = createGuides({ platform: 'win32' }); assert.strictEqual(w.of('Godot_v4.9-stable_win64.exe').name, 'Godot'); assert.strictEqual(w.of('soffice.bin', '', 'Talk.odp - LibreOffice Impress').name, 'LibreOffice Impress');
+});
+
+test('guides: read ahead a few at a time, the first job finds them there, and one that comes sooner does not wait', async () => {
+  const text = fs.readFileSync(path.join(__dirname, '..', 'guides', 'blender.md'), 'utf8'); const list = ['a.md', 'b.md', 'c.md', 'd.md', 'e.md']; let n = 0; const make = () => createGuides({ platform: 'darwin', dir: '/x', names: () => list, read: () => { n++; return text; } });
+  const g = make(); let rests = 0; await g.ahead(async () => { rests++; }); assert.deepStrictEqual([n, rests], [5, 1]); assert.strictEqual(g.of('Blender').name, 'Blender'); assert.strictEqual(n, 5, 'not read again'); await g.ahead(); assert.strictEqual(n, 5);
+  n = 0; const soon = make(); let go; const being = soon.ahead(() => new Promise((r) => { go = r; })); assert.strictEqual(n, 3); assert.strictEqual(soon.of('Blender').name, 'Blender'); assert.strictEqual(n, 8); go(); await being; assert.strictEqual(n, 8, 'the rest is not read twice');
 });

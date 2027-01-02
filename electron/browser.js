@@ -8,7 +8,6 @@
 // tools.js can control the same browser, (b) main-process handlers can query
 // it, and (c) any model can drive the pane even when it has never been opened
 // (ensureGuest asks the renderer to mount the pane and waits for registration).
-// It mirrors the capability surface of Claude Desktop's browser relay locally.
 let webContents = null;
 try {
   if (process.versions && process.versions.electron) ({ webContents } = require('electron'));
@@ -112,7 +111,7 @@ async function ensureGuest(timeoutMs = 5000) {
 // Turn a local path (absolute, ~-relative, relative-to-cwd) into a file:// URL,
 // and — critically — resolve a DIRECTORY to the page inside it. Opening a folder
 // in a webview shows a blank/blocked listing, which made a generated website
-// look like it "was never made". Claude Desktop always lands on the entry page.
+// look like it "was never made".
 function localFileUrl(input, cwd) {
   const raw = String(input || '').trim();
   if (!raw) return null;

@@ -1,7 +1,6 @@
 // ---------- Akron Code localization ----------
-// Claude Desktop ships 1575 localized UI strings; Akron Code's local equivalent is a
-// keyed dictionary over the app chrome with a persisted locale and a Settings switcher.
-// Strings are Akron Code's own (not copied from Example's proprietary i18n bundle).
+// The words of the app chrome by key, in every language of the app. The language is kept and
+// is chosen in Settings. All sentences are Akron Code's own.
 
 export const LOCALES = [
   { code: 'en',    label: 'English',        dir: 'ltr' },
@@ -40,7 +39,7 @@ export const STRINGS = {
     'composer.voice': 'Voice mode',
     'composer.browser': 'Open browser',
     'composer.browserClose': 'Close browser',
-    'welcome.prompt': 'How can I help you today?',
+    'welcome.prompt': 'What can I do for you today?',
     'settings.title': 'Settings',
     'settings.provider': 'LLM Provider (OpenAI-compatible)',
     'settings.orchestrator': 'Orchestrator Mode (multi-key failover)',
@@ -125,18 +124,18 @@ export const STRINGS = {
     'code.permissions.planHint': 'Block all mutations — the agent reads and proposes a plan for approval first.',
     'code.permissions.hint': 'Controls which actions the agent may take without approval. Auto = no prompts; Ask = prompt before every edit/bash; Accept edits = auto-approve file edits but confirm shell; Plan = read-only until you approve its plan.',
 
-    // Permissions dropdown — Claude Desktop parity (title + description + shortcut number)
+    // Permissions dropdown (title, description, shortcut number)
     'perm.sessionHead': 'Permissions · this session',
     'perm.auto': 'Auto',
-    'perm.autoDesc': 'Akron decides when to ask for approval',
+    'perm.autoDesc': 'Akron asks you only when it has to',
     'perm.manual': 'Manual',
-    'perm.manualDesc': 'Always ask before making changes',
+    'perm.manualDesc': 'You agree to every change first',
     'perm.acceptEdits': 'Accept edits',
-    'perm.acceptEditsDesc': 'Auto-accept file edits, ask for commands',
+    'perm.acceptEditsDesc': 'Files change without asking, commands ask you',
     'perm.plan': 'Plan',
-    'perm.planDesc': 'Plan first — no changes until you approve',
+    'perm.planDesc': 'Akron writes a plan and waits for your yes',
     'perm.bypass': 'Bypass permissions',
-    'perm.bypassDesc': 'Skip all permission checks (use with care)',
+    'perm.bypassDesc': 'Akron asks almost nothing. Take care.',
     'code.diff': 'Diff',
     'code.diff.run': 'Diff',
     'code.loading': 'Reading repository…',

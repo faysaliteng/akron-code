@@ -1,28 +1,16 @@
 'use strict';
-// Organization data-classification compliance — the Desktop `taint:` namespace.
+// What an organization's data rules allow on this computer.
 //
-// `taint:*` is *not* data-flow taint tracking. It is the set of capability strings
-// that claude.ai's account API returns per membership
-// (`account.memberships[].organization.capabilities`), and Desktop turns each one
-// into a concrete policy gate: MCP tool-switch sync, cloud/model moves, session
-// deletion, product feedback, deployment overlay. Akron Bot has no account
-// backend, so the profile is declared locally (Settings → Compliance) and every
-// gate below is derived with the same arithmetic Desktop uses.
+// A person who works under such rules ticks them in Settings > Compliance; they
+// are kept in `~/.autobot/compliance.json`. Each one closes something: syncing
+// the tool switches, moving work to a cloud or another model, deleting a chat,
+// sending feedback. Nothing is fetched from an account.
 //
-// Extracted contract (Desktop 7.37095.0):
-//   RETENTION_FLAGS = ["zero_retention_lock","retain_restricted_pii",
-//                      "no_anthropic_human_review_enabled"]
-//   TERMS_PREFIX    = "taint:limit-to-service-terms-"
-//   isCapability(c) = c.startsWith("taint:") || RETENTION_FLAGS.includes(c)
-//   CHAT_SAFE       = ["taint:ferpa_regulated","taint:disable_product_feedback"]
-//   MARKED          = ["taint:hipaa_regulated","taint:claude_code_zdr",
-//                      "zero_retention_lock","taint:internal_limited_retention",
-//                      "taint:legal_ops"]
-//   CLOUD_MOVE      = { claude_code_zdr:"zero_retention",
-//                       ant_hipi|cmek|internal_limited_retention:"cloud_disabled" }
-//   DELETION_REFUSED = [refused_under_hipaa_configuration,
-//                       refused_under_claude_code_zdr,
-//                       refused_too_many_organizations]
+// The names of the marks (`taint:…` and the retention flags) are the ones an
+// organization's account at Anthropic carries. They are data, not text: people
+// have them in their saved profile, and somebody who knows the marks of the
+// organization finds them here under the same names. `taint:` has nothing to do
+// with following tainted data through a program.
 //
 // Pure Node — no Electron — so it is testable headless.
 
@@ -75,11 +63,7 @@ const CLOUD_MOVE_BLOCKS = new Map([
   ['taint:internal_limited_retention', 'cloud_disabled'],
 ]);
 
-const DELETION_REFUSED = [
-  'refused_under_hipaa_configuration',
-  'refused_under_claude_code_zdr',
-  'refused_too_many_organizations',
-];
+const DELETION_REFUSED = ['hipaa', 'zero_retention'];
 
 // ---------------------------------------------------------------------------
 // Capability registry — the 12 `taint:*` strings plus the 4 related flags
@@ -191,7 +175,7 @@ const CATALOG = new Map();
 for (const row of TAINT_ROWS.concat(RELATED_ROWS)) CATALOG.set(row.id, row);
 
 // ---------------------------------------------------------------------------
-// Capability predicates (Desktop `x2t` / `b2t` / `S2t` / `C2t`)
+// What kind of mark a name is
 // ---------------------------------------------------------------------------
 function isTermsLimited(cap) {
   return typeof cap === 'string' && cap.startsWith(TERMS_PREFIX);
@@ -205,8 +189,8 @@ function isCapability(cap) {
   return isTaint(cap) || RETENTION_FLAGS.includes(cap);
 }
 
-// Desktop `C2t`: chat is only served when no capability outside CHAT_SAFE and the
-// service-terms prefix is present.
+// Chat is allowed when no mark outside CHAT_SAFE and the service-terms prefix is
+// present.
 function chatAllowed(capabilities) {
   const caps = Array.isArray(capabilities) ? capabilities : [];
   if (!caps.includes('chat')) return false;
@@ -214,7 +198,7 @@ function chatAllowed(capabilities) {
   return !caps.some((c) => isTaint(c) && !CHAT_SAFE.includes(c) && !isTermsLimited(c));
 }
 
-// Desktop `w2t`: paid chat plans (Claude Pro / Max) gated the same way.
+// The same for the paid chat plans (Claude Pro / Max).
 function chatPlanAllowed(capabilities) {
   const caps = Array.isArray(capabilities) ? capabilities : [];
   return chatAllowed(caps) && (caps.includes('claude_pro') || caps.includes('claude_max'));
@@ -235,7 +219,7 @@ function normalizeCapabilities(input) {
 }
 
 // ---------------------------------------------------------------------------
-// Retention verdict (Desktop `yee`) — allowed / marked / unknown
+// Retention verdict: allowed / marked / unknown
 // ---------------------------------------------------------------------------
 function retentionVerdict(profile) {
   const caps = normalizeCapabilities(profile && profile.capabilities);
@@ -246,7 +230,7 @@ function retentionVerdict(profile) {
   return retention === 'default' ? 'allowed' : 'marked';
 }
 
-// Desktop `Wvr` — HIPAA tri-state.
+// HIPAA: regulated / not_regulated / not_known.
 function hipaaVerdict(profile) {
   const caps = normalizeCapabilities(profile && profile.capabilities);
   const retention = profile ? profile.dataRetention : undefined;
@@ -262,7 +246,7 @@ function hipaaVerdict(profile) {
   return 'not_known';
 }
 
-// Desktop `Mvr` — CMEK blocked resolution.
+// Keys of the organization's own (CMEK): blocked, free, or null when it does not apply.
 function cmekBlocked(profile, force) {
   const caps = normalizeCapabilities(profile && profile.capabilities);
   if (caps.includes('taint:cmek')) return true;
@@ -274,7 +258,7 @@ function cmekBlocked(profile, force) {
   return null;
 }
 
-// Desktop cloud-move policy (`C` map in the cloud-move chunk).
+// May work move to a cloud or to another model?
 function cloudMovePolicy(profile, extraBlockers) {
   const caps = normalizeCapabilities(profile && profile.capabilities);
   if (!caps.length) return { verdict: 'unverified' };
@@ -286,7 +270,7 @@ function cloudMovePolicy(profile, extraBlockers) {
   return { verdict: 'allowed' };
 }
 
-// Desktop deployment overlay (`mw` / `NLn` / `PLn` / `FLn` / `ILn`).
+// Where the organization's models run.
 function deploymentMode(capabilities) {
   const caps = Array.isArray(capabilities) ? capabilities : [];
   if (caps.includes('taint:hybrid_3p')) return 'hybrid';
@@ -301,7 +285,7 @@ function deploymentPending(profile) {
   return cloud && profile && profile.visibilityStatus === 'pending';
 }
 
-// Desktop `Mvr` companion — Desktop is the required client for hybrid orgs.
+// An organization with a hybrid deployment works only through a desktop app.
 function desktopRequired(profile) {
   const caps = normalizeCapabilities(profile && profile.capabilities);
   return caps.includes('taint:hybrid_3p') && !!(profile && profile.desktopDeploymentRequired !== false);
@@ -315,7 +299,7 @@ function sessionLength(profile) {
   return 'unread';
 }
 
-// Desktop `m()` — does this profile require an audit record on session deletion?
+// Does deleting a chat have to leave an audit record?
 function deletionAuditRequired(profile) {
   const caps = normalizeCapabilities(profile && profile.capabilities);
   const retention = profile ? profile.dataRetention : null;
@@ -326,10 +310,10 @@ function deletionAuditRequired(profile) {
 }
 
 // ---------------------------------------------------------------------------
-// Gates — one function per Desktop enforcement point
+// Gates: one function for each thing that can be closed
 // ---------------------------------------------------------------------------
-// Desktop blocks PATCHing the enabled-MCP-tools set to the account under HIPAA.
-// Akron Bot keeps that set on disk, so the gate is expressed as "local only".
+// The tool switches stay on this computer anyway; under HIPAA the answer says so
+// with the reason.
 function mcpToolSwitch(profile) {
   const caps = normalizeCapabilities(profile && profile.capabilities);
   if (caps.includes('taint:hipaa_regulated')) {
@@ -338,14 +322,14 @@ function mcpToolSwitch(profile) {
   return { allowed: true, mode: 'local-only' };
 }
 
-// Desktop refuses session deletion outright under HIPAA / ZDR.
+// Under HIPAA or zero retention no chat may be deleted at all.
 function sessionDeletion(profile) {
   const caps = normalizeCapabilities(profile && profile.capabilities);
   if (caps.includes('taint:hipaa_regulated')) {
-    return { allowed: false, reason: 'refused_under_hipaa_configuration' };
+    return { allowed: false, reason: 'hipaa' };
   }
   if (caps.includes('taint:claude_code_zdr')) {
-    return { allowed: false, reason: 'refused_under_claude_code_zdr' };
+    return { allowed: false, reason: 'zero_retention' };
   }
   return { allowed: true, audit: deletionAuditRequired(profile) };
 }
@@ -358,7 +342,7 @@ function productFeedback(profile) {
   return { allowed: true };
 }
 
-// Browser pane framing is withheld under ZDR (Desktop drops the site chrome).
+// Under zero retention the browser pane does not show which site it is on.
 function siteFraming(profile) {
   const caps = normalizeCapabilities(profile && profile.capabilities);
   return caps.includes('taint:claude_code_zdr') ? { allowed: false, reason: 'zero_retention' } : { allowed: true };
@@ -369,20 +353,20 @@ function siteFraming(profile) {
 // ---------------------------------------------------------------------------
 const LINES = {
   hipaa_toolswitch:
-    'Your organization’s HIPAA configuration blocks syncing MCP tool toggles to the account. Toggles apply on this device only.',
+    'HIPAA rules keep the switches of your MCP tools on this computer. They are not synced.',
   cloud_zero_retention:
-    'Your organization retains no data on this service, so this session can’t be moved to the cloud.',
+    'Your organization lets no data be kept, so this chat cannot move to a cloud.',
   cloud_disabled:
-    'Your organization’s policy disables cloud processing for this workspace.',
+    'Your organization does not allow cloud work in this workspace.',
   deletion_hipaa:
-    'This session can’t be deleted while the workspace is marked HIPAA-regulated.',
+    'HIPAA rules apply to this workspace, so this chat cannot be deleted.',
   deletion_zdr:
-    'This session can’t be deleted under your organization’s zero-data-retention configuration.',
-  feedback_off: 'Product feedback is turned off by your organization’s policy.',
-  framing_off: 'Site framing is withheld under your organization’s zero-data-retention configuration.',
+    'Your organization’s rule that no data is kept blocks deleting this chat.',
+  feedback_off: 'Your organization has switched feedback off.',
+  framing_off: 'The browser pane does not show which site it is on, because your organization lets no data be kept.',
   allowed: 'No organizational restriction applies to this workspace.',
   unknown: 'No organization profile is set, so restrictions are unknown.',
-  unverified: 'The organization’s record could not be read, so this action is unverified.',
+  unverified: 'The rules of the organization could not be read, so nobody knows if this is allowed.',
 };
 
 function cloudMoveLine(policy) {
@@ -393,7 +377,7 @@ function cloudMoveLine(policy) {
 
 function deletionLine(decision) {
   if (!decision || decision.allowed) return '';
-  return decision.reason === 'refused_under_hipaa_configuration' ? LINES.deletion_hipaa : LINES.deletion_zdr;
+  return decision.reason === 'hipaa' ? LINES.deletion_hipaa : LINES.deletion_zdr;
 }
 
 function describeCapability(cap) {
@@ -416,7 +400,7 @@ function describeCapability(cap) {
     return {
       id: cap,
       label: 'Unknown taint capability',
-      summary: 'Not present in the Desktop 7.37095.0 capability set; treated as restricting.',
+      summary: 'This app does not know this mark, so it counts as a restriction.',
       effects: ['Counts toward the marked-retention set', 'Not exempt from cloud-move blocks'],
       unknown: true,
       active: true,

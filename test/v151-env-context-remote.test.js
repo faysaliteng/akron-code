@@ -224,6 +224,9 @@ test('v1.5.1 Remote Control toggle starts real HTTP server (200 /v1/env/ping) an
     // 4. Verify Auto-mode compact provider resolution picks OAuth account instead of blank baseURL
     const compactHandler = handlers.get('autobot:compact');
     // chatOnce will try to hit network unless aborted/mocked — instead verify hydratedInput via chatOnce fail path or resolveCallableProvider cleanly:
+    // (No Claude Code is found here, test/helpers/no-ai.js: until then this started the real one of the person, in the made-up home. Without it the app
+    // tries five times and waits up to 20 s in between, which would keep this file open.)
+    process.env.HELIO_BACKOFF_MS = '1';
     const chatOnceHandler = handlers.get('autobot:chatOnce');
     await Promise.race([
       chatOnceHandler(null, { provider: { model: 'auto', routingMode: 'auto', baseURL: '' }, messages: [{ role: 'user', content: 'Summarize' }] }).catch(() => {}),

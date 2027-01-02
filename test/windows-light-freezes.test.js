@@ -132,8 +132,8 @@ test('ffmpeg/ffprobe lookup: `where` is time-limited and asked once per session,
   const calls = [];
   const fake = (cmd, args, opts) => { calls.push({ cmd, args, timeout: opts.timeout }); throw new Error('not found'); };
   const name = 'akron-no-such-tool-' + Date.now();
-  assert.strictEqual(media.resolveBinary('__nonexistent__', [name], { execFileSync: fake }), '');
-  assert.strictEqual(media.resolveBinary('__nonexistent__', [name], { execFileSync: fake }), '');
+  assert.strictEqual(media.resolveBinary([name], { execFileSync: fake }), '');
+  assert.strictEqual(media.resolveBinary([name], { execFileSync: fake }), '');
   assert.strictEqual(calls.length, 1, 'the miss is remembered');
   assert.strictEqual(calls[0].timeout, 3000);
 });

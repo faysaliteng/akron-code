@@ -7,14 +7,16 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 // ---- which files ---------------------------------------------------------------------------------------
-// Left out: package-lock.json (registry hashes and package authors only), binaries, and third-party themes under
-// resources/ide-extensions (their authors' own credits).
+// Left out: package-lock.json (registry hashes and package authors only), binaries, third-party themes under
+// resources/ide-extensions (their authors' own credits), and the licence texts of others, which name their authors. What we
+// wrote ourselves in licenses/ (pages/, ORIGINS.txt) is read.
 const SKIP_FILE = [
   /^package-lock\.json$/,
   /(^|\/)node_modules\//,
   /^vendor\//,
   /^release\//,
   /^resources\/ide-extensions\//,
+  /^licenses\/(full|short|texts)\//,
   /\.(png|jpe?g|gif|webp|ico|icns|mp4|mov|webm|woff2?|ttf|otf|wasm|onnx|zip|gz|dmg|pdf|bin)$/i,
 ];
 

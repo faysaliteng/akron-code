@@ -16,8 +16,7 @@ Use the issue templates (bug report or feature request); they ask for what we ne
 git clone https://github.com/faysaliteng/akron-code.git
 cd akron-code
 npm ci
-npm run dev       # Vite dev server
-npm start         # Launch Electron against Vite / dist build
+npm run tauri:dev # run the app (needs Rust; the README says what else)
 ```
 
 ## Required Quality & Security Gates
@@ -44,7 +43,7 @@ Before opening a pull request, every change must pass:
 
 ## Coding & Architecture Guidelines
 
-- Keep main-process secrets, filesystem tools, SQLite DB (`electron/session-db.js`), and sandbox enforcement isolated behind typed IPC handlers in `electron/main.js` and `electron/preload.js`.
+- Keep main-process secrets, filesystem tools, SQLite DB (`electron/session-db.js`), and sandbox enforcement in the back end (`electron/`, a Node process), behind the IPC handlers in `electron/main.js` and `electron/preload.js`. The window itself is a Rust shell (`src-tauri/`).
 - Never embed external CDN scripts for core IDE, Mermaid, or Markmap rendering (`100%` offline capability).
 - Preserve cross-platform compatibility across **macOS**, **Windows 11/10 (`x64` & `arm64`)**, and **Linux**.
 - Keep all tests passing with real assertions — never weaken test gates or ship `.map` source maps in packaged builds.

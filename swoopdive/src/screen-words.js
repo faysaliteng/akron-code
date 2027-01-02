@@ -149,7 +149,7 @@ function screenWords({ snapshot = null, lines = null, menus = null, shapes = nul
     // A heading says its words itself: its text lies in it. The same word beside it, as "urgent" on two cards next to each other, is another one.
     const last = list[list.length - 1]; if (e.kind === 'text' && last && plain(words || v) && last.said === plain(words || v) && Math.abs(last.p[1] - p[1]) <= 6 && (last.frame ? inside(e.center.x, e.center.y, last.frame) : Math.abs(last.p[0] - p[0]) <= 6)) continue;
     if (!words && !v && !like && !/field|area|button|combo/.test(e.kind)) continue; for (const w of [words, v]) if (plain(w).length > 1) { known.add(plain(w)); stands(plain(w), e); } else if (plain(w)) single.push([plain(w), e.center.x, e.center.y]);
-    const state = STATE.test(e.kind) && /^[01]$/.test(v) ? (v === '1' ? ' (on)' : ' (off)') : v && saysOf(v) !== saysOf(words) ? ` = "${cut(v, e.whole ? 500 : 80)}"${e.max != null ? ` (${short(e.min)} to ${short(e.max)})` : ''}` : '';
+    const state = STATE.test(e.kind) && /^[01]$/.test(v) ? (v === '1' ? ' (on)' : ' (off)') : v && saysOf(v) !== saysOf(words) ? ` = "${e.written && (e.focused || e.kind === 'text area') ? cut(e.written, 920) : cut(v, e.whole ? 500 : 80)}"${e.max != null ? ` (${short(e.min)} to ${short(e.max)})` : ''}` : '';
     list.push({ rank: !lines && rankOf(e) === 2 ? 1 : rankOf(e), signs: [words, v].map(plain).filter((w) => w.length === 1).map((w) => [w, e.center.x, e.center.y]), knows: [words, v].map(plain).filter((w) => w.length > 1), said: plain(words || v), frame: e.frame, id: words || !/text$/.test(e.kind) || /field|area/.test(e.kind) ? `c:${label}:${e.kind}` : `c:text:${saysOf(v)}`, line: `${words ? `"${cut(words, e.whole ? 500 : 60)}" ` : ''}${e.kind}${state}${skin(e, words || v)}`, p, left: e.frame ? at(e.frame.x, 0)[0] : undefined, end: `${like}${e.focused ? ' has the keyboard' : ''}${e.enabled === false ? ' (disabled)' : ''}${e.covered ? ' (covered)' : ''}${e.card ? (e.filled ? ' (a card field, filled in)' : ' (a card field)') : e.secure ? ' (password: the user types it)' : ''}` });
   }
   // Too many to tell them all: the order on the screen stays, but what matters least is left out. Its words are not known then: they come with the text.
@@ -168,9 +168,10 @@ function screenWords({ snapshot = null, lines = null, menus = null, shapes = nul
 
   // The text: what no control has said yet. Outside the window in front only what is new, a dialog or a menu that came up.
   const icons = mine.filter((e) => e.frame && /button|image/.test(e.kind)).map((e) => e.frame); // a picture on a button is no word
-  const own = []; const other = []; const outside = lines ? [] : null; const now = new Set(); const bars = titles.length ? (menus || []).filter((m) => m.bar) : []; const inBar = (y) => bars.length > 0 && y <= Math.max(...bars.map((m) => m.y + m.h)) && y >= Math.min(...bars.map((m) => m.y)) - 8; // a screen that stands above this one has smaller numbers
+  const texts = mine.filter((e) => e.written && e.frame && (e.focused || e.kind === 'text area') && !e.covered); const own = []; const other = []; const outside = lines ? [] : null; const now = new Set(); const bars = titles.length ? (menus || []).filter((m) => m.bar) : []; const inBar = (y) => bars.length > 0 && y <= Math.max(...bars.map((m) => m.y + m.h)) && y >= Math.min(...bars.map((m) => m.y)) - 8; // a screen that stands above this one has smaller numbers
   for (const l of lines || []) {
     const cx = l.x + l.w / 2; const cy = l.y + l.h / 2; const t = plain(l.text); if (!t || (t.length <= 2 && /^[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Hangul}]+$/u.test(t) && icons.some((f) => inside(cx, cy, f))) || inBar(cy) || (bar && inside(cx, cy, box || { x: -1e6, y: -1e6, w: 2e6, h: 2e6 }) && Math.abs(cy - bar.center.y) < 14)) continue; const p = at(cx, cy); const line = { id: `t:${t}`, line: `"${cut(l.text, LONG)}"${ink(cx, cy)}${ground(cx, cy, l.w, l.h)}`, p, left: at(l.x, cy)[0] };
+    if (texts.some((e) => inside(cx, cy, e.frame) && plain(e.written).includes(t))) continue; // the field has said it
     // The same word painted at another place, in a picture, is another one: only where a control says it, it is said already.
     const there = places.get(t); const said = known.has(t) && !(there && letters(t) > 2 && !there.some((f) => cx >= f.x - ROUND && cx <= f.x + f.w + ROUND && cy >= f.y - ROUND && cy <= f.y + f.h + ROUND));
     if (!box || inside(cx, cy, box)) { if (!said && !single.some(([w, x, y]) => w === t && Math.abs(x - cx) < 14 && Math.abs(y - cy) < 14)) own.push(line); } else { const key = `${t}@${Math.round(cx / 12)},${Math.round(cy / 12)}`; now.add(key); outside.push(line); if (!before.has(key) && letters(t) > 3 && !alike(before, t, cx, cy)) other.push(line); }
@@ -254,8 +255,11 @@ async function markCovered(native, snap, { most = 48, budgetMs = 120 } = {}) {
   if (typeof native.hit !== 'function') return; const web = snap.elements.find((e) => e.kind === 'web area' && e.frame && e.frame.w > 200); if (!web) return;
   const own = snap.elements.filter((e) => e.frame && e.center && e.windowIndex === web.windowIndex && /button|field|text area|check|radio|combo|link|slider/.test(e.kind) && inside(e.center.x, e.center.y, web.frame)).slice(0, most); if (own.length < 2) return;
   const over = new Map(); const t0 = Date.now(); const same = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
-  for (const e of own) {
-    if (Date.now() - t0 > budgetMs) return; const h = await native.hit({ x: Math.round(e.center.x), y: Math.round(e.center.y) }); const n = h && h.hit && h.node; if (!n) continue;
+  // Asked for all of them at once, a handful at a time: one after the other every look at a page would take a tenth of a second longer.
+  const found = new Array(own.length); let next = 0; let late = false; const ask = async () => { while (next < own.length && !late) { if (Date.now() - t0 > budgetMs) { late = true; return; } const i = next++; const e = own[i]; found[i] = await native.hit({ x: Math.round(e.center.x), y: Math.round(e.center.y) }); } };
+  await Promise.all(Array.from({ length: 6 }, ask)); if (late) return;
+  for (const [i, e] of own.entries()) {
+    const h = found[i]; const n = h && h.hit && h.node; if (!n) continue;
     if (same(n.title, e.label) || same(n.desc, e.label) || !(n.w * n.h > e.frame.w * e.frame.h * 4)) continue; const key = `${n.role}@${n.x},${n.y},${n.w},${n.h}`; over.set(key, [...(over.get(key) || []), e]);
   }
   for (const l of over.values()) if (l.length > 1 && l.length < own.length && l.some((e) => /button|field|text area/.test(e.kind))) for (const e of l) e.covered = true;
@@ -284,11 +288,13 @@ async function readScreen({ agent, frame, before, told = false, kept = null, isB
   }
   // Where no word reader looks along (Windows), the color of the words is asked for by their places.
   let inks = null; if (!lines && v && v.snapshot && typeof native.shapes === 'function') { const t = (v.snapshot.elements || []).filter((e) => e.frame && e.frame.h >= 8 && /^(?:text|heading.*|static text|button)$/.test(e.kind) && !e.secure).slice(0, 160).map((e) => e.frame); const r = t.length ? await quiet(native.shapes({ boxes: t })) : null; if (r && Array.isArray(r.inks)) inks = t.map((f, i) => ({ ...f, ink: r.inks[i] })).filter((x) => Array.isArray(x.ink)); }
-  if (v && v.snapshot && isBrowser(v.snapshot.app || {})) await quiet(markCovered(native, v.snapshot));
-  icons = await icons; if (icons.view !== v) icons = await looks(v); // the page came up in between
+  // What lies over the page, and below what came and went: both are looked up at the same time.
+  const lying = v && v.snapshot && isBrowser(v.snapshot.app || {}) ? quiet(markCovered(native, v.snapshot)) : null;
   const snapshot = (v && v.snapshot) || null; const hidden = [...((snapshot && snapshot.secureFrames) || []), ...((snapshot && snapshot.cardsLately) || [])]; // password fields and those for a card stay out of it, as they stay out of the pictures
   // What came and went since the last time it was told.
-  const past = typeof native.diary === 'function' ? await quiet(native.diary({ mark: told, ago: Date.now() - began, area: (snapshot && snapshot.windowFrame) || undefined, mask: hidden })) : null; const heard = Date.now();
+  const passed = typeof native.diary === 'function' ? quiet(native.diary({ mark: told, ago: Date.now() - began, area: (snapshot && snapshot.windowFrame) || undefined, mask: hidden })) : null;
+  await lying; icons = await icons; if (icons.view !== v) icons = await looks(v); // the page came up in between
+  const past = await passed; const heard = Date.now();
   // What stood in a field for a card is in the diary as soon as the page goes away, and nobody can tell any more where the field was then. So for the time in which there was one, no words of the diary are told, only lights.
   const cardsAt = snapshot && snapshot.cardsAgo != null ? heard - snapshot.cardsAgo : 0; if (cardsAt && past && past.events && (cardsAt >= (toldAt.get(agent) || 0) - 4000 || heard - cardsAt < 120000)) past.events = past.events.filter((e) => !e.text); if (told && past) toldAt.set(agent, heard);
   // The number of a card that was typed out of the wallet stands in no word that goes out, also where the page or a word reader shows it once more.

@@ -1509,7 +1509,7 @@
 .proactive-matter-sum { font-size: 12px; color: var(--text-200); white-space: pre-wrap; }
 
 /* ============================================================
-   AUTOMATIONS HUB (Antigravity + Claude Desktop + n8n Parity)
+   AUTOMATIONS HUB
    ============================================================ */
 .auto-hub { display: flex; flex-direction: column; gap: 14px; }
 .auto-hub-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

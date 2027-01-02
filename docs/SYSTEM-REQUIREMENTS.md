@@ -54,6 +54,8 @@ So a working Akron window with two agents attached uses about **1.6 GB** (1,189 
 
 ### Sample 3: Akron Code 1.9.0, the version in Rust
 
+1.9.0 is the build that was measured. It was never published; the first published version in Rust is 1.9.1.
+
 Memory is counted here as Activity Monitor counts it ("footprint", all processes of the app together with those the system draws its pages with); resident memory stands beside it. A chat of 2,000 messages and a project of 50,000 files are far more than most people have.
 
 | 28 Dec 2026, 09:13 CET | Memory | Resident |
@@ -82,9 +84,9 @@ The build for Macs with an Apple chip no longer carries Git, Python, Node.js, th
 ## How the minimums were chosen
 
 - **Memory, 8 GB minimum.** A window with a very long chat and a very big project open measured 1.3 GB (1.9.0), and two agent CLIs add about 0.4 GB. The operating system and a browser take 3 to 4 GB on top. 8 GB leaves room for that; below it the system starts swapping. **16 GB recommended**, because each extra Swarm worker or agent CLI adds roughly 150 to 250 MB (measured above), and the IDE's language servers and SwoopDive add more. The startup check allows half a gigabyte of slack, because an 8 GB computer reports a little under 8 GiB to the system.
-- **Disk.** The installed app measured 3.1 to 3.3 GB up to 1.7.49; from 1.7.50 it was 1.3 GB, and 1.9.0 takes 239 MB on a Mac with an Apple chip, plus 50 to 610 MB for each agent CLI on first use (2.4 GB for all eight). An update downloads the new version next to the old one, and chats, logs and checkpoints grow over time. 6 GB free to install; the startup check warns when the drive that holds Akron's data has less than 2 GB free.
+- **Disk.** The installed app measured 3.1 to 3.3 GB up to 1.7.49; from 1.7.50 it was 1.3 GB, and the version in Rust takes 239 MB on a Mac with an Apple chip (measured with the build 1.9.0), plus 50 to 610 MB for each agent CLI on first use (2.4 GB for all eight). An update downloads the new version next to the old one, and chats, logs and checkpoints grow over time. 6 GB free to install; the startup check warns when the drive that holds Akron's data has less than 2 GB free.
 - **Processor, 4 cores.** Measured use was about a third of one core on average while working, with short peaks near half a core, so the processor is rarely the limit. 4 cores keep the window responsive while agents, git and a language server run at the same time; 8 is recommended for Swarm and the IDE.
-- **macOS 13.3 or later.** From 1.9.0 on: `src-tauri/src/older.rs`, because the web view of an older macOS lacks what the page needs. On an older Mac the app says so and brings 1.8.70 back. There are packages for Apple chips and for Intel; the Intel one was started on GitHub's Intel Mac, nobody has worked with it yet.
+- **macOS 13.3 or later.** From 1.9.1 on: `src-tauri/src/older.rs`, because the web view of an older macOS lacks what the page needs. On an older Mac the app says so and brings 1.8.70 back. There are packages for Apple chips and for Intel; the Intel one was started on GitHub's Intel Mac, nobody has worked with it yet.
 - **Windows 10 or 11.** From `package.json`: the NSIS installer is built for x64 and ARM64, the portable build for x64. The window is drawn by WebView2, which Windows 11 has and Windows 10 gets with its updates; the installer fetches it when it is missing.
 - **Linux.** From `package.json`: AppImage and `.tar.gz` for x64 and ARM64. The distribution list is the one already published on the download page. Not measured here.
 - **Phone app.** From the mobile project: Android `minSdkVersion = 24` (Android 7.0) in `mobile/android/variables.gradle`, and iOS 15.0 (`IPHONEOS_DEPLOYMENT_TARGET` in `mobile/ios/App/App.xcodeproj` and `.iOS(.v15)` in `CapApp-SPM/Package.swift`). The phone only shows and steers; the work runs on the computer.

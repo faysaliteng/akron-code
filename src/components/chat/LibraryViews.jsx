@@ -249,7 +249,7 @@ export function SkillsViewBody({ skills, toggleSkill, setAllSkills, refreshSkill
   );
 }
 
-// ---------- Plugins & Connectors (Claude Desktop parity: directory + install + configure + test) ----------
+// ---------- Plugins & Connectors (directory + install + configure + test) ----------
 export function PluginsViewBody({ onOpenGdrive, gdriveState } = {}) {
   const [items, setItems] = useState([]);
   const [cats, setCats] = useState([]);
@@ -602,7 +602,7 @@ export function PluginsViewBody({ onOpenGdrive, gdriveState } = {}) {
   );
 }
 
-// ---------- Chrome extensions (Desktop `extension-host` parity) ----------
+// ---------- Chrome extensions ----------
 export function ExtensionsView() {
   const [rows, setRows] = useState([]);
   const [status, setStatus] = useState(null);

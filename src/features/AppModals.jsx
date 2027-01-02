@@ -3,6 +3,7 @@ import { Icon, GoogleDriveIcon } from '../components/Icon.jsx';
 import { isComposingEvent } from '../utils/imeGuard.js';
 import { shownMessage } from '../hooks/useJumpToMessage.js';
 import { tf } from '../i18n-dom.js';
+import { usePointerMoved } from '../hooks/usePointerMoved.js';
 
 export function QuestionModal({ question, answer }) {
   const [text, setText] = useState('');
@@ -111,6 +112,7 @@ export function CommandPalette({ onClose, onNewChat, onSearch, onToggleBrowser, 
   // The label as it stands on the screen (the page is translated after React draws it), and the English one.
   const items = query ? COMMANDS.filter((c) => c.label.toLowerCase().includes(query) || tf(c.label).toLowerCase().includes(query)) : COMMANDS;
   const [sel, setSel] = useState(0);
+  const pointerMoved = usePointerMoved();
   useEffect(() => { setSel(0); }, [query]);
 
   const run = (c) => { onClose(); c.run(); };
@@ -135,7 +137,7 @@ export function CommandPalette({ onClose, onNewChat, onSearch, onToggleBrowser, 
         </div>
         <div className="palette-list" role="listbox" aria-label="Commands">
           {items.map((c, i) => (
-            <button key={c.key} role="option" aria-selected={i === sel} className={'palette-item ' + (i === sel ? 'sel' : '')} onMouseEnter={() => setSel(i)} onClick={() => run(c)}>
+            <button key={c.key} role="option" aria-selected={i === sel} className={'palette-item ' + (i === sel ? 'sel' : '')} onMouseMove={(e) => pointerMoved(e) && setSel(i)} onClick={() => run(c)}>
               <Icon name={c.icon} size={15} />
               <span>{c.label}</span>
             </button>

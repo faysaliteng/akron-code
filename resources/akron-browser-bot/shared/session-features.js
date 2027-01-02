@@ -1,4 +1,4 @@
-/** Local equivalents of 1.0.107 session behaviors. No network. */
+/** Keeping a long chat within the model's limits, and workflows that were shown to Akron. No network. */
 
 import { isLocalBaseUrl } from "./presets.js";
 
@@ -165,7 +165,7 @@ export function currentTask(messages) {
 // Starts the summary that stands in for the older part of a long chat. The
 // panel knows that message by it: it is Akron's note to the model, not
 // something the user said.
-export const SUMMARY_MARK = "Conversation summary so we can keep chatting:";
+export const SUMMARY_MARK = "Conversation summary";
 
 export function applyCompaction(messages, summary) {
   const list = messages || [];
@@ -178,7 +178,7 @@ export function applyCompaction(messages, summary) {
   return [
     {
       role: "user",
-      content: `${head}${SUMMARY_MARK}\n${String(summary || "").trim()}`,
+      content: `${head}${SUMMARY_MARK} of the older part of this chat:\n${String(summary || "").trim()}`,
       auto: true,
       ...(task ? { task } : {}),
     },

@@ -42,12 +42,40 @@ test('requiring the script downloads and runs nothing', () => {
   assert.equal(typeof V.check, 'function');
 });
 
-test('npm set keeps the old servers and adds bash, yaml and intelephense with their bins', () => {
-  for (const p of ['typescript-language-server', 'typescript', 'pyright', 'vscode-langservers-extracted', 'bash-language-server', 'yaml-language-server', 'intelephense']) {
+test('npm set keeps the old servers and adds bash and yaml with their bins', () => {
+  for (const p of ['typescript-language-server', 'typescript', 'pyright', 'vscode-langservers-extracted', 'bash-language-server', 'yaml-language-server']) {
     assert.match(V.PKGS[p] || '', /^\d+\.\d+\.\d+$/, `${p} pinned to an exact version`);
   }
   for (const [bin, pkg] of Object.entries(V.BINS)) assert.ok(V.PKGS[pkg], `${bin} comes from a pinned package`);
-  for (const b of ['bash-language-server', 'yaml-language-server', 'intelephense']) assert.ok(V.BINS[b], b);
+  for (const b of ['bash-language-server', 'yaml-language-server']) assert.ok(V.BINS[b], b);
+});
+
+test('a server whose licence forbids passing it on is neither packed nor a part, and comes from npm when a file needs it', () => {
+  const ROOT = path.join(__dirname, '..');
+  const { findServerById } = require('../electron/ide/lsp-registry');
+  const parts = require('../electron/parts');
+  const list = JSON.parse(fs.readFileSync(path.join(ROOT, 'electron', 'parts.json'), 'utf8')).parts;
+  assert.deepEqual(V.NOT_OURS, ['intelephense']);
+  for (const name of V.NOT_OURS) {
+    assert.ok(!V.PKGS[name] && !Object.values(V.BINS).includes(name), name);
+    assert.equal(parts.idOfServer(name), '', `${name} is no part`);
+    assert.ok(!JSON.stringify([list, require('../scripts/parts/pack').SERVERS]).includes(name));
+  }
+  const php = findServerById('intelephense');
+  assert.deepEqual(php.installCmd, { kind: 'npm', packages: ['intelephense'] });
+  assert.match(fs.readFileSync(path.join(ROOT, 'src', 'ide', 'lspClient.js'), 'utf8'), /res\.missing\.installable && res\.missing\.serverId && a\.ideLspInstall/, 'the editor installs it by itself');
+});
+
+test('no skill in the package has a licence that forbids passing it on', () => {
+  const dir = path.join(__dirname, '..', 'resources', 'skills');
+  for (const d of fs.readdirSync(dir)) {
+    const own = path.join(dir, d);
+    if (!fs.statSync(own).isDirectory()) continue;
+    assert.doesNotMatch(fs.readFileSync(path.join(own, 'SKILL.md'), 'utf8').slice(0, 1500), /^license:.*proprietary/im, d);
+    for (const f of fs.readdirSync(own).filter((n) => /^(licen[cs]e|notice|copying)/i.test(n))) {
+      assert.doesNotMatch(fs.readFileSync(path.join(own, f), 'utf8').slice(0, 3000), /all rights reserved|may not:|retain copies/i, `${d}/${f}`);
+    }
+  }
 });
 
 test('every native entry is well formed', () => {

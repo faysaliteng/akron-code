@@ -4,7 +4,8 @@
 // Fewer tokens start with less code: the smallest complete change, reusing what
 // the codebase and platform already have, with nothing nobody asked for. The
 // rule text below is from Ponytail by DietrichGebert (MIT licence),
-// https://github.com/DietrichGebert/ponytail — see docs/THIRD-PARTY-NOTICES.md.
+// https://github.com/DietrichGebert/ponytail. Copyright (c) 2026 DietrichGebert. The licence text
+// travels with the app in licenses/prompts.txt and is in licenses/texts/ponytail.txt here.
 // It is added to coding turns (about 650 tokens) and never to lean turns.
 //
 //   AKRON_LEAN_CODE=off   or   Settings: leanCode = false   switches it off.

@@ -1,10 +1,10 @@
 'use strict';
-// Akron Bot — Scheduled tasks (Claude Desktop ScheduledTasksManager parity).
+// Akron Code: scheduled tasks.
 //
 // Features:
 // - Stores state in ~/.autobot/scheduled-tasks.json { tasks: [...] }
 // - Stores each task's full prompt & frontmatter in ~/.autobot/scheduled-tasks/{taskId}/SKILL.md
-//   (left on disk on delete for prompt recovery, matching Claude Desktop)
+//   (left on disk on delete, so that the prompt can be found again)
 // - Mirrors durable cron tasks to .claude/scheduled_tasks.json
 // - Supports cadences: once (fireAt/at) | every (min) | hourly | daily | weekdays | weekly | cron | manual
 // - Missed-run catch-up on startup/wake (7-day expiry on one-time tasks) + retry backoff (1m -> 5m -> 15m)
@@ -1467,7 +1467,7 @@ async function tick() {
         continue;
       }
 
-      // Pause one-time tasks that were missed by more than 7 days (Claude Desktop rule)
+      // Pause one-time tasks that were missed by more than 7 days
       if ((t.cadence || 'once') === 'once' && t.nextRunAt != null && now - t.nextRunAt > ONCE_LATE_PAUSE_MS && endsAfterRun({ ...t, firedAt: now })) {
         t.enabled = false;
         t.waitingReason = 'too_late';

@@ -1,0 +1,89 @@
+Python {{python 3.12.16}}
+https://www.python.org
+
+Skills that work with documents need Python, so the app brings it along. It is a program of its own. The build is
+python-build-standalone {{python-build 20261110}} by Astral: https://github.com/astral-sh/python-build-standalone
+The Python packages beside it stand in python-packages.txt.
+
+Compiled into it:
+  on every system      OpenSSL (Apache-2.0, text: apache-2.0.txt), SQLite, bzip2, XZ Utils (liblzma), libffi, Expat, mpdecimal, Tcl and Tk
+  on a Mac and Linux   libuuid
+  on Linux             libedit, ncurses, Berkeley DB, libX11, libXau, libxcb, zlib
+  on Windows           Tix, zlib
+
+Python
+------
+@@ python
+
+OpenSSL
+-------
+Copyright (c) 1998-2026 The OpenSSL Project Authors. Copyright (c) 1995-1998 Eric A. Young, Tim J. Hudson. All rights reserved.
+Licensed under the Apache License 2.0 (text: apache-2.0.txt). https://openssl-library.org
+
+SQLite
+------
+@@ python-sqlite
+
+bzip2
+-----
+@@ python-bzip2
+
+XZ Utils (liblzma)
+------------------
+@@ python-xz
+
+libffi
+------
+@@ python-libffi
+
+Expat
+-----
+@@ python-expat
+
+mpdecimal
+---------
+@@ python-mpdecimal
+
+Tcl and Tk
+----------
+@@ python-tcl
+
+Tix (Windows)
+-------------
+@@ python-tix
+
+zlib (Linux and Windows)
+------------------------
+@@ python-zlib
+
+libuuid (Mac and Linux)
+-----------------------
+@@ python-libuuid
+
+libedit (Linux)
+---------------
+@@ python-libedit
+
+ncurses (Linux)
+---------------
+@@ python-ncurses
+
+Berkeley DB (Linux)
+-------------------
+Berkeley DB 6.0.19 is in one file only, Python's module _dbm (lib/python3.12/lib-dynload/_dbm*.so). Akron Code does not use it.
+Its source, complete and unchanged: https://ftp.osuosl.org/pub/blfs/conglomeration/db/db-6.0.19.tar.gz
+The source of the module that uses it: https://github.com/python/cpython/blob/v3.12.16/Modules/_dbmmodule.c
+
+@@ python-bdb
+
+libX11 (Linux)
+--------------
+@@ python-libx11
+
+libXau (Linux)
+--------------
+@@ python-libxau
+
+libxcb (Linux)
+--------------
+@@ python-libxcb

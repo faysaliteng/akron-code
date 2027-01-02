@@ -167,7 +167,7 @@ contextBridge.exposeInMainWorld('autobot', {
   parts: (action) => ipcRenderer.invoke('autobot:parts', action || 'status'),
   runtimesCheck: () => ipcRenderer.invoke('autobot:runtimesCheck'),
   runtimeResolve: (id) => ipcRenderer.invoke('autobot:runtimeResolve', id),
-  cliResumeId: (convId, agentId) => ipcRenderer.invoke('autobot:cliResumeId', convId, agentId), // item 63
+  cliResumeId: (convId, agentId, said) => ipcRenderer.invoke('autobot:cliResumeId', convId, agentId, said), // item 63; said: the chat's messages, to know what its session missed
   cliTerminalTurns: (agentId, opts) => ipcRenderer.invoke('autobot:cliTerminalTurns', agentId, opts), // item 63: Continue in chat
   cliAdoptSession: (convId, agentId, sessionId, history) => ipcRenderer.invoke('autobot:cliAdoptSession', convId, agentId, sessionId, history), // item 63
   perfReport: (r) => ipcRenderer.send('perf:report', r), // item 70: long tasks in the window → debug log
@@ -528,18 +528,18 @@ contextBridge.exposeInMainWorld('autobot', {
     return () => ipcRenderer.removeListener('autobot:artifactSaved', handler);
   },
 
-  // ---- Link unfurl (Desktop og / twitter / xlink parity) ----
+  // ---- Link unfurl (preview cards) ----
   unfurl: (url) => ipcRenderer.invoke('autobot:unfurl', url),
   unfurlMany: (urls) => ipcRenderer.invoke('autobot:unfurlMany', urls),
 
-  // ---- Organization compliance (Desktop `taint:*` parity) ----
+  // ---- Organization compliance ----
   complianceGet: () => ipcRenderer.invoke('autobot:complianceGet'),
   complianceSet: (patch) => ipcRenderer.invoke('autobot:complianceSet', patch),
   complianceReset: () => ipcRenderer.invoke('autobot:complianceReset'),
   complianceDeleteCheck: (meta) => ipcRenderer.invoke('autobot:complianceDeleteCheck', meta),
   complianceAudit: (limit) => ipcRenderer.invoke('autobot:complianceAudit', limit),
 
-  // ---- Computer Use (Desktop `computer:*` consent + `cu:*` capture) ----
+  // ---- Computer Use (consent + pictures of the screen) ----
   cuInvoke: (channel, payload) => ipcRenderer.invoke('autobot:cu', channel, payload || {}),
   computerUseStatus: () => ipcRenderer.invoke('autobot:computerUseStatus'),
   computerUseRequest: (tier) => ipcRenderer.invoke('autobot:computerUseRequest', tier),
@@ -568,7 +568,7 @@ contextBridge.exposeInMainWorld('autobot', {
     return () => ipcRenderer.removeListener('autobot:event', handler);
   },
 
-  // ---- Hosted Chrome extensions (Desktop `extension-host` parity) ----
+  // ---- Hosted Chrome extensions ----
   extensionList: () => ipcRenderer.invoke('autobot:extensionList'),
   extensionScan: () => ipcRenderer.invoke('autobot:extensionScan'),
   extensionOpen: (payload) => ipcRenderer.invoke('autobot:extensionOpen', payload),

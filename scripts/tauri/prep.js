@@ -4,7 +4,8 @@
 //  1. bundles electron/preload.js with the WebView half of the bridge into src-tauri/gen/preload.js;
 //  2. puts the Node that runs the back end where Tauri expects its sidecar (src-tauri/binaries/akron-node-<triple>);
 //  3. with --release: stages what package.json "build" lists (scripts/tauri/stage.js) in .tauri-stage, with the protected
-//     licence files in place of the plain ones, and seals the app part (scripts/tauri/seal.js).
+//     licence files in place of the plain ones, adds the licences of all open-source parts (scripts/licenses.js), and seals
+//     the app part (scripts/tauri/seal.js).
 // Usage: node scripts/tauri/prep.js [--release] [--node <path>]
 const fs = require('fs');
 const path = require('path');
@@ -90,6 +91,7 @@ async function stage() {
   }
   const speech = require('../speech-engine');
   if (!require('../parts/before-pack').coveredFor(`${process.platform}-${arch}`).includes('speech')) await speech.put({ to: path.join(res, 'speech-engine'), platform: process.platform, arch });
+  require('../licenses').write({ to: path.join(res, 'licenses'), stage: STAGE }); // for the files as they lie here now
   if (process.platform === 'darwin') {
     execFileSync('codesign', ['--force', '--options', 'runtime', '--timestamp=none', '--sign', process.env.APPLE_SIGNING_IDENTITY || '-', path.join(app, 'electron', 'native', 'akron-native.node')], { stdio: 'ignore' });
     // Tauri signs the bundle; plain program files in Resources are signed one by one before, as harden-fuses.js does.

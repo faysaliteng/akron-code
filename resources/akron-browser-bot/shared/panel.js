@@ -1,4 +1,4 @@
-// The side panel belongs to one tab, like Claude's. The worker, the panel page
+// The side panel belongs to one tab. The worker, the panel page
 // and the welcome page share these pieces to open it, find it and close it.
 
 export const PANEL_PAGE = "sidepanel/sidepanel.html";

@@ -9,7 +9,7 @@ const net = require('net');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
-const { sealedEnv } = require('../../test/helpers/sealed-env');
+const { sealedForApp } = require('../../test/helpers/sealed-env');
 
 const ROOT = path.join(__dirname, '..', '..');
 function live({ timeout = 40000 } = {}) {
@@ -39,7 +39,7 @@ function live({ timeout = 40000 } = {}) {
     const look = setInterval(() => { try { const v = JSON.parse(fs.readFileSync(out, 'utf8')); end(null, v); } catch (_) { /* not yet */ } }, 150);
     const late = setTimeout(() => end(new Error(`the back end did not start in ${timeout} ms\n${log.slice(-2000)}`)), timeout);
     server.listen(0, '127.0.0.1', () => {
-      const env = { ...sealedEnv(process.env, { root, realHome: os.homedir() }), AKRON_BRIDGE: `${server.address().port}:${token}`, AKRON_APP_ROOT: ROOT, AKRON_IS_PACKAGED: '0', AKRON_NO_DIALOG: '1', AKRON_COLD_BOOT_CHECK: '1', AKRON_TAURI_CHANNELS: out, TMPDIR: root };
+      const env = { ...sealedForApp(process.env, { root, realHome: os.homedir() }), AKRON_BRIDGE: `${server.address().port}:${token}`, AKRON_APP_ROOT: ROOT, AKRON_IS_PACKAGED: '0', AKRON_NO_DIALOG: '1', AKRON_COLD_BOOT_CHECK: '1', AKRON_TAURI_CHANNELS: out, TMPDIR: root };
       child = spawn(process.execPath, [path.join(ROOT, 'src-tauri', 'sidecar', 'boot.js')], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
       for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { log += d; });
       child.on('exit', (c) => { if (!fs.existsSync(out)) end(new Error(`the back end ended (${c})\n${log.slice(-2000)}`)); });

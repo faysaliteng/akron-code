@@ -41,7 +41,7 @@ function createMacNative({ helper, helperDir = '', side = null, leaveAsks = null
     /** `{ into, sent, left, by }` (1.28.0): where the letters went, how many, and why no more: stop, window, field. `into` and `back` bring the rest there again; `secret`: only into a field for passwords; `careful`: looked at before every letter. */
     type: ({ text, pid, keyDelayMs, holdMs, chunks, prose, into, back, secret, careful }) => h.call('type', { ...compact({ pid, keyDelayMs, holdMs, chunks: chunks && !pid ? true : undefined, prose: prose && !pid ? true : undefined, into, back: back || undefined, secret: secret || undefined, careful: careful || undefined }), text }),
     /** A long text at once, over the clipboard, which holds afterwards what it held before: `{ pasted, why }`. Not pasted: nothing was touched, or the program did not take it. */
-    paste: ({ text, restMs, waitMs }) => h.call('paste', compact({ text, restMs, waitMs })),
+    paste: ({ text, restMs, waitMs, real }) => h.call('paste', compact({ real: real || undefined, text, restMs, waitMs })),
     key: ({ combo, pid, holdMs, real }) => h.call('key', compact({ real: real || undefined, combo, pid, holdMs })),
     hush: () => h.call('hush', {}),
     scroll: ({ dx = 0, dy = 0, pid, x, y }) => h.call('scroll', compact({ dx, dy, pid, x, y })),

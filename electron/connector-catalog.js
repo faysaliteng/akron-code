@@ -1,7 +1,7 @@
 'use strict';
 // Akron Bot — curated connector + plugin directory (offline half).
 //
-// Mirrors the shape of the desktop app's connector browser: every row carries
+// Every row carries
 // the name a user recognises, a category, the auth kind, a one-line
 // description, and the tools that installing it exposes to the agent.
 //

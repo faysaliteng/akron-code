@@ -160,7 +160,7 @@ async function grantMicrophone(returnTabId) {
       persisted = (await navigator.permissions.query({ name: "microphone" })).state === "granted";
     } catch {}
     if (!persisted) {
-      status.textContent = 'You selected "Allow this time" which doesn\'t persist. Please click the button again and select "Allow while visiting the site" to enable voice narration.';
+      status.textContent = 'Chrome gave Akron the microphone for this one visit. Click the button once more and choose "Allow while visiting the site", so that Chrome remembers it.';
       return;
     }
     status.textContent = "Microphone allowed. Return to Akron and press the microphone button.";
@@ -168,9 +168,9 @@ async function grantMicrophone(returnTabId) {
     if (Number.isInteger(tabId)) chrome.tabs.update(tabId, { active: true }).catch(() => {});
   } catch (error) {
     if (error?.name === "NotAllowedError") {
-      status.textContent = "Microphone access was denied. You can change this in Chrome’s site settings for this extension.";
+      status.textContent = "Chrome did not give Akron the microphone. Chrome’s site settings for this extension let you allow it.";
     } else if (error?.name === "NotFoundError") {
-      status.textContent = "No microphone found. Please connect a microphone and try again.";
+      status.textContent = "Akron found no microphone. Plug one in, then click the button once more.";
     } else {
       status.textContent = error?.message || "The microphone could not be opened.";
     }

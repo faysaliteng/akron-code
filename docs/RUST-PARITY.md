@@ -1,6 +1,6 @@
 # Rust version: parity with the Electron version
 
-Made by `node scripts/tauri/parity.js --write` from the code of version 1.9.0; do not edit by hand. The reasons come from `src-tauri/sidecar/electron-shim/gaps.js`, what was seen from `docs/rust-parity-tried.json` (`scripts/tauri/seen.js`).
+Made by `node scripts/tauri/parity.js --write` from the code of version 1.9.1; do not edit by hand. The reasons come from `src-tauri/sidecar/electron-shim/gaps.js`, what was seen from `docs/rust-parity-tried.json` (`scripts/tauri/seen.js`).
 
 - **works**: seen in a running app of that system, by every proof that `scripts/tauri/proofs.js` asks for.
 - **open**: the code is there and reaches no gap, but not everything of it was seen yet. "From the code" has a column of its own.
@@ -32,7 +32,7 @@ The Rust version replaces the old one on a system when none of its features is o
 | Features | 50 | 50 / 0 / 0 | 50 / 0 / 0 | 50 / 0 / 0 |
 | Channels | 715 | 715 / 0 / 0 | 715 / 0 / 0 | 715 / 0 / 0 |
 | Electron calls and events in use | 199 | 199 / 0 / 0 | 199 / 0 / 0 | 199 / 0 / 0 |
-| Pages and views (files) | 192 | 192 / 0 / 0 | 192 / 0 / 0 | 192 / 0 / 0 |
+| Pages and views (files) | 193 | 193 / 0 / 0 | 193 / 0 / 0 | 193 / 0 / 0 |
 | Browser abilities the window uses | 20 | 20 / 0 / 0 | 20 / 0 / 0 | 20 / 0 / 0 |
 
 ## Features
@@ -136,9 +136,9 @@ Their handler is there. One that only refused in the trial (no account, no key) 
 
 | System | channels |
 |---|---|
-| macOS | 50: autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:cu, autobot:depsInstallLsp, autobot:devcontainerStop, autobot:devcontainerUp, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:replyRecap, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:slidesUpload, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
-| Windows | 54: autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:cu, autobot:depsInstallLsp, autobot:devcontainerStop, autobot:devcontainerUp, autobot:envTestSsh, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:replyRecap, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:slidesUpload, autobot:speak, autobot:sshListDir, autobot:sshTrustHostKey, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
-| Linux | 49: autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:cu, autobot:depsInstallLsp, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:replyRecap, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:slidesUpload, autobot:speak, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, extension-host:agentic-call, extension-host:agentic-reply, extension-host:installed, extension-host:listen, extension-host:report-again, extension-host:serves-page, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
+| macOS | 50: akron-ext:about, akron-ext:agent-answer, akron-ext:agent-ask, akron-ext:greet, akron-ext:hear, akron-ext:page, autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:cu, autobot:depsInstallLsp, autobot:devcontainerStop, autobot:devcontainerUp, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:replyRecap, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:slidesUpload, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
+| Windows | 54: akron-ext:about, akron-ext:agent-answer, akron-ext:agent-ask, akron-ext:greet, akron-ext:hear, akron-ext:page, autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:cu, autobot:depsInstallLsp, autobot:devcontainerStop, autobot:devcontainerUp, autobot:envTestSsh, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:replyRecap, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:slidesUpload, autobot:speak, autobot:sshListDir, autobot:sshTrustHostKey, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
+| Linux | 49: akron-ext:about, akron-ext:agent-answer, akron-ext:agent-ask, akron-ext:greet, akron-ext:hear, akron-ext:page, autobot:artifactOpenExternal, autobot:cliResumeId, autobot:cliTerminalTurns, autobot:cu, autobot:depsInstallLsp, autobot:extBridgeLaunchBrowser, autobot:extensionClose, autobot:extensionServePage, autobot:freellmLaunchDesktop, autobot:listAgents, autobot:ollamaServe, autobot:paradevTasks, autobot:paradevTranscribe, autobot:paradevWorkspaces, autobot:pluginAuthStart, autobot:providerReconnectClaudeCode, autobot:providerSignIn, autobot:providerSignInManual, autobot:providerSubmitCode, autobot:pushCommand, autobot:reaConnect, autobot:reaDoctor, autobot:reaInstall, autobot:reaStatus, autobot:replyRecap, autobot:repoPackSetOptional, autobot:runtimesRollback, autobot:slidesUpload, autobot:speak, autobot:transcribeAudio, autobot:updateApply, autobot:updateDownload, autobot:vmFrame, autobot:vmProbe, autobot:vmSnapshotBeforeRisky, cloud:joinSync, gitacct:devicePoll, gitacct:deviceStart, gitacct:ghCli, ideext:iconTheme, ideext:icons, linear:test, oauth:submitCliLoginCode |
 
 ## Pages and views
 
@@ -175,13 +175,13 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | components/chat/EnvExecRows.jsx | 3 / 3 / 4 | 4 |
 | components/chat/EnvPanelRows.jsx | 3 / 3 / 3 | 3 |
 | components/chat/EnvPanelView.jsx | 60 / 56 / 60 | 65 |
-| components/chat/InputBarView.jsx | 277 / 273 / 278 | 297 |
+| components/chat/InputBarView.jsx | 278 / 274 / 279 | 298 |
 | components/chat/IssuesPrCard.jsx | 31 / 30 / 31 | 33 |
-| components/chat/LibraryViews.jsx | 31 / 31 / 31 | 33 |
+| components/chat/LibraryViews.jsx | 32 / 32 / 32 | 34 |
 | components/chat/ModelPickerPopover.jsx | 23 / 22 / 23 | 27 |
 | components/chat/PaneControls.jsx | 14 / 13 / 14 | 15 |
 | components/chat/PlanUsageCard.jsx | 1 / 1 / 1 | 1 |
-| components/chat/PluginsMenu.jsx | 5 / 5 / 5 | 6 |
+| components/chat/PluginsMenu.jsx | 6 / 6 / 6 | 7 |
 | components/chat/PrReviewList.jsx | 27 / 26 / 27 | 29 |
 | components/chat/PromptSuggestions.jsx | 2 / 2 / 2 | 3 |
 | components/chat/ReadAloudButton.jsx | 16 / 15 / 16 | 17 |
@@ -192,11 +192,11 @@ How many of the channels that a file asks for were seen (macOS / Windows / Linux
 | components/chat/StreamingMarkdown.jsx | 13 / 12 / 13 | 14 |
 | components/chat/TokenUsageChip.jsx | 13 / 12 / 13 | 14 |
 | components/chat/VmLiveView.jsx | 1 / 1 / 1 | 3 |
-| components/chat/WorkspaceViews.jsx | 207 / 203 / 207 | 216 |
+| components/chat/WorkspaceViews.jsx | 208 / 204 / 208 | 217 |
 | components/chat/WorktreeChip.jsx | 18 / 17 / 18 | 19 |
 | components/common/ErrorBoundary.jsx | 1 / 1 / 1 | 1 |
 | components/customizations/ClaudeMarketplaces.jsx | 18 / 18 / 18 | 18 |
-| components/customizations/CustomizationsHub.jsx | 40 / 40 / 40 | 42 |
+| components/customizations/CustomizationsHub.jsx | 41 / 41 / 41 | 43 |
 | components/customizations/DesktopRecorderPanel.jsx | 1 / 1 / 1 | 1 |
 | components/customizations/FeaturedPacks.jsx | 5 / 5 / 5 | 6 |
 | components/customizations/OrcaPlugins.jsx | 20 / 20 / 20 | 21 |
