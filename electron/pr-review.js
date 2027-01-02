@@ -39,7 +39,7 @@ function deps() {
     api: ga.api,
     scrub: ga.scrub,
     git: async (cwd, args, timeout) => {
-      const r = await runGit(cwd, args, { env: ga.gitEnv(), timeout });
+      const r = await require('./git-turns').inTurn(args, cwd, (a) => runGit(cwd, a, { env: ga.gitEnv(), timeout }), (x) => (x.ok ? '' : x.err || 'failed'));
       return { ...r, out: ga.scrub(r.out), err: ga.scrub(r.err) };
     },
   };

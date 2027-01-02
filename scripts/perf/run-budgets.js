@@ -21,7 +21,7 @@ const os = require('os');
 const path = require('path');
 const B = require('./budgets');
 const { createStreamMock } = require('./stream-mock');
-const { sealedEnv } = require('../../test/helpers/sealed-env');
+const { sealedForApp } = require('../../test/helpers/sealed-env');
 
 const ROOT = path.join(__dirname, '..', '..');
 const PROMPT = 'Explain in detail how a hash map handles collisions, with an example.';
@@ -41,7 +41,7 @@ function parseArgs(argv) {
 
 /** A sealed environment for one app run or the headless probe: every home folder inside `root`. */
 function probeEnv(root) {
-  const env = sealedEnv(process.env, { root, realHome: os.homedir() });
+  const env = sealedForApp(process.env, { root, realHome: os.homedir() });
   delete env.AKRON_TEST; // the app runs as it would for a person, only in a throwaway home
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.NODE_OPTIONS;

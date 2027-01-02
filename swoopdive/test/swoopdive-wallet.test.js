@@ -1,4 +1,4 @@
-'use strict'; require('./helpers/seal');
+'use strict';
 require('./helpers/seal');
 /** The wallet: what is kept where, what is ever shown of it, and which fields on a page are for the data of a card. All numbers are the public test numbers of the card companies. */
 const test = require('node:test'); const assert = require('node:assert'); const fs = require('fs'); const os = require('os'); const path = require('path');

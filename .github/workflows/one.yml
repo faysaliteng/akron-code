@@ -1,0 +1,30 @@
+name: one test often
+on:
+  push:
+    branches: ['alltests-one*']
+permissions:
+  contents: read
+jobs:
+  often:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Six at once, four rounds
+        run: |
+          mkdir -p o; set +e
+          for r in 1 2 3 4; do
+            for i in 1 2 3 4 5 6; do AKRON_WHO=$PWD/o/who-$r-$i node --test --test-reporter=tap --test-name-pattern='Rust version' test/start-fetches-nothing.test.js > o/out-$r-$i 2>&1 & done; wait
+          done
+          for f in o/out-*; do grep -q '^# fail 0' $f || { echo "== RED $f"; grep -m3 -A8 "error: |-" $f; cut -c1-1500 o/who-${f#o/out-}; }; done
+          echo; grep -c '^# fail 0' o/out-* | head -30
+          echo "== one that was right"; cut -c1-900 $(ls o/who-* | head -1)

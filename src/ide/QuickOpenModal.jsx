@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { shortcutLabels } from './shortcuts';
 import { isComposingEvent } from '../utils/imeGuard.js';
 import { tf } from '../i18n-dom.js';
+import { usePointerMoved } from '../hooks/usePointerMoved.js';
 
 function flattenTree(nodes, out = []) {
   for (const n of nodes || []) {
@@ -44,6 +45,7 @@ export function QuickOpenModal({
     initialQuery || (mode === 'commands' ? '>' : mode === 'symbols' ? '@' : mode === 'line' ? ':' : '')
   );
   const [sel, setSel] = useState(0);
+  const pointerMoved = usePointerMoved();
   const inputRef = useRef(null);
   const selRef = useRef(null); // the selected row: ArrowDown past the visible rows scrolls it into view (hunt 57 item 11)
   useEffect(() => {
@@ -170,7 +172,7 @@ export function QuickOpenModal({
               className={'ide-quickopen-row' + (idx === sel ? ' on' : '') + (it.disabled ? ' disabled' : '')}
               ref={idx === sel ? selRef : undefined}
               data-no-i18n={effectiveMode === 'files' || effectiveMode === 'symbols' ? '' : undefined}
-              onMouseEnter={() => setSel(idx)}
+              onMouseMove={(e) => pointerMoved(e) && setSel(idx)}
               onClick={() => pick(it)}
             >
               <span className="ide-qo-main">{effectiveMode === 'commands' ? `> ${it.title}` : effectiveMode === 'line' ? it.title : it.name}</span>

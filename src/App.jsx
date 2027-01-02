@@ -606,7 +606,7 @@ export default function App() {
   // inputRef / bottomRef always point at the ones in the view on screen.
   const agentBottomRef = useRef(null);
   const ideBottomRef = useRef(null);
-  const { agentInputRef, ideInputRef, clearDraftText } = useComposerDrafts({ activeId, workbenchMode }); // the unsent text, kept per chat
+  const { agentInputRef, ideInputRef, clearDraftText, giveBackText } = useComposerDrafts({ activeId, workbenchMode }); // the unsent text, kept per chat
   const bottomRef = useMemo(() => ({
     get current() { return (workbenchModeRef.current === 'ide' ? ideBottomRef : agentBottomRef).current; },
     set current(v) { (workbenchModeRef.current === 'ide' ? ideBottomRef : agentBottomRef).current = v; },
@@ -630,6 +630,7 @@ export default function App() {
   const chatSurface = surfaceByConv[surfaceKey] || (messages.length ? 'chat' : (settings.defaultSurface === 'terminal' ? 'terminal' : 'chat'));
   const setChatSurface = useCallback((v) => setSurfaceByConv((m) => ({ ...m, [activeIdRef.current || 'draft']: v })), []);
   // Item 63: a task typed in the chat's box when its terminal opens is the terminal agent's first prompt.
+  const saidInChat = useCallback((id) => { const c = (convsRef.current || []).find((x) => x.id === id); return (c && c.messages) || []; }, []);
   const takeComposerDraft = useCallback(() => { const el = inputRef.current; const v = el ? String(el.value || '').trim() : ''; if (v) { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); } return v; }, []);
 
   const showSessionPane = useCallback((type) => {
@@ -2750,7 +2751,7 @@ export default function App() {
             <div className="main-content">
               {panel === 'chats' && chatSurface === 'terminal' && (
                 <AgentTerminal
-                  cwd={activeCwd} convId={activeId} settings={settings} takeDraft={takeComposerDraft}
+                  cwd={activeCwd} convId={activeId} settings={settings} takeDraft={takeComposerDraft} giveBack={giveBackText} getSaid={saidInChat}
                   agentId={termAgent}
                   theme={appAppearance.theme}
                   Icon={Icon}
@@ -2969,7 +2970,7 @@ export default function App() {
                   renderMine={() => (
                     <AgentTerminal
                       inPane
-                      cwd={activeCwd} convId={activeId} settings={settings} takeDraft={takeComposerDraft}
+                      cwd={activeCwd} convId={activeId} settings={settings} takeDraft={takeComposerDraft} giveBack={giveBackText} getSaid={saidInChat}
                       agentId={termAgent}
                       theme={appAppearance.theme}
                       Icon={Icon}
