@@ -21,6 +21,7 @@ const path = require('path');
 const SUPPORTED = new Set(['claude', 'chatgpt']);
 const MAX_FILES = 40;
 const MAX_CODEX_TEXT = 20000;
+const { withoutRecap } = require('./cli-session-history'); // what Akron put in front of the first message is no part of it
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{3,127}$/;
 
 const normDir = (p) => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '');
@@ -74,7 +75,7 @@ function claudeSessions({ since, after = 0, env }) {
     const sessionId = (s.importedFrom && s.importedFrom.sessionId) || path.basename(f.name, '.jsonl');
     const turns = s.messages
       .filter((m) => m.ts && m.ts >= since - 1000 && (!after || m.ts > after) && (m.role === 'user' || m.role === 'assistant'))
-      .map((m) => ({ role: m.role, content: m.content, ...(m.tools && m.tools.length ? { tools: m.tools } : {}), ts: m.ts, ...(m.model ? { model: m.model } : {}) }));
+      .map((m) => ({ role: m.role, content: m.role === 'user' ? withoutRecap(m.content) : m.content, ...(m.tools && m.tools.length ? { tools: m.tools } : {}), ts: m.ts, ...(m.model ? { model: m.model } : {}) }));
     return { sessionId, cwd: s.cwd, turns };
   }).filter(Boolean);
 }
@@ -95,7 +96,7 @@ function codexSession(file, since, after = 0) {
     if (!ts || ts < since - 1000 || (after && ts <= after)) continue;
     const msg = typeof p.message === 'string' ? p.message.trim() : '';
     if (!msg) continue;
-    if (p.type === 'user_message') turns.push({ role: 'user', content: msg.slice(0, MAX_CODEX_TEXT), ts });
+    if (p.type === 'user_message') turns.push({ role: 'user', content: withoutRecap(msg).slice(0, MAX_CODEX_TEXT), ts });
     else if (p.type === 'agent_message') {
       const last = turns[turns.length - 1];
       if (last && last.role === 'assistant') last.content = `${last.content}\n\n${msg}`.slice(0, MAX_CODEX_TEXT);
@@ -151,9 +152,10 @@ function adoptSession(convId, { agentId, sessionId, history = [], now = Date.now
     const resume = require('./claude-resume');
     let db = null;
     try { db = JSON.parse(fs.readFileSync(path.join(dir, 'claude-sessions.json'), 'utf8')); } catch (_) { return false; }
-    const e = db && db.entries && db.entries[id];
+    const slot = resume.lastSlot(db && db.entries, id); // the one that the terminal went on with
+    const e = slot && db.entries[slot];
     if (!e || e.key == null) return false;
-    return resume.record(id, { sessionId: String(sessionId), key: e.key, history: flat, cwd: e.cwd || '', now });
+    return resume.record(slot, { sessionId: String(sessionId), key: e.key, history: flat, cwd: e.cwd || '', now });
   }
   if (agentId === 'chatgpt') {
     const file = path.join(dir, 'codex-threads.json');

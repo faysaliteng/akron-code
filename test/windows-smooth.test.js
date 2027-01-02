@@ -56,8 +56,9 @@ test('soft-gfx.css drops what the CPU would redraw every frame, keeps what shows
 test('REA finds Node without blocking the main thread', async () => {
   const rea = read('electron', 'rea.js');
   assert.match(rea, /async function resolveNodeRuntimeAsync/);
-  assert.match(rea, /inflightConnect = \(async \(\) => \{\n    await resolveNodeRuntimeAsync\(\);/);
-  assert.match(rea, /async function runCli\(cliArgs, opts = \{\}\) \{\n  await resolveNodeRuntimeAsync\(\);/);
+  assert.match(rea, /inflightConnect = \(async \(\) => \{\n    await readyToStart\(opts\);/);
+  assert.match(rea, /async function runCli\(cliArgs, opts = \{\}\) \{\n  await readyToStart\(opts\);/);
+  assert.match(rea, /async function readyToStart\(opts\) \{\n  await resolveNodeRuntimeAsync\(\);/, 'the search that does not block comes first');
   assert.match(read('electron', 'main.js'), /setTimeout\(\(\) => \{ try \{ rea\.resolveNodeRuntimeAsync\(\)\.catch/); // REA itself starts with the first turn that asks for it (perf budgets, 11 Dec)
   const hit = await require('../electron/rea').resolveNodeRuntimeAsync({ force: true });
   assert.ok(hit === null || (hit.nodePath && /^v\d+/.test(hit.version)));

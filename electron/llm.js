@@ -541,6 +541,7 @@ async function chatCompletion(provider, messages, tools, onDelta, signal, maxTok
       signal,
       singleTurn: cliOpts.singleTurn === true,
       fastTurn: cliOpts.fastTurn === true,
+      oneStep: cliOpts.oneStep === true,
       leanTurn: cliOpts.leanTurn === true,
       workerTurn: cliOpts.workerTurn === true || cliOpts.workerTurn === 'planner' || cliOpts.workerTurn === 'reasoner' || cliOpts.workerTurn === 'solo' || cliOpts.workerTurn === 'swoopdive' ? cliOpts.workerTurn : false,
       soloRead: cliOpts.soloRead === true,
@@ -1201,6 +1202,14 @@ const QUICK_QUESTION_RE = /\?\s*$|^\s*(?:what|what's|who|who's|whom|whose|when|w
 // A question that names a file of the project ("what does report.js do?") needs the tools to read it;
 // without this a fast model answered "I can't see report.js from here" (3 Dec, Tiny hand test round 9).
 const QUICK_TOOL_INTENT_RE = /\b(find|prepare|remember|forget|save|make|generate|draw|plot|send|email|schedule|remind|download|upload|use|files?|folders?|director(?:y|ies)|repo(?:sitory)?|project|code\s?base|run|execute|install|open|read|create|write|edit|fix|build|deploy|search|look\s+up|browse|website|url|screenshot|terminal|command|git|npm|pip|test|check|latest|today|news|price|weather)\b|https?:\/\/|[~./][\w-]+\/|(?<![\w.])(?!(?:node|vue|next|nuxt|three|d3|chart|p5|anime|moment|alpine|ember|backbone|svelte|solid|deno|bun|nest|electron|react|angular|express)\.js\b)[\w-]+\.(?:js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|kt|swift|c|cc|cpp|h|cs|php|html?|css|scss|json|ya?ml|toml|md|txt|sql|sh|log|csv|xml|ini|cfg|lock)\b|(?:^|\s)\.(?:env|gitignore|npmrc|nvmrc|editorconfig|prettierrc|eslintrc)\b|\bthis (?:app|page|script|module|function|class|component|folder|site)\b/i;
+// A document or a picture by its name ("bill.pdf", "Steuer 2026.xlsx"; ".pdf" alone is the kind, no file), and a path of Windows.
+const NAMED_DOCUMENT_RE = /[\p{L}\p{M}\p{N})\]-]\.(?:pdf|docx?|xlsx?|xlsm|pptx?|od[tsp]|rtf|epub|png|jpe?g|gif|webp|heic|svg|bmp|tiff?|zip)(?![a-z0-9_])/iu;
+const WINDOWS_PATH_RE = /(?<![\p{L}\p{N}])[a-z]:(?:\\|\/(?!\/))|(?<!\S)["'(]?\\\\[\w.-]+\\/iu;
+/** Whether these words need the computer, so that an answer without tools would be wrong: also "Welche Dateien sind hier?". */
+function needsTheComputer(text) {
+  const t = String(text || '');
+  return QUICK_TOOL_INTENT_RE.test(t) || NAMED_DOCUMENT_RE.test(t) || WINDOWS_PATH_RE.test(t) || require('./dispatch-languages').namesFiles(t);
+}
 // A short question about work already done in this chat ("is thi ok", "does it work?", "did that
 // pass?") has to look at that work, so it keeps its tools (owner's chat, 3 Dec 15:09: the quick,
 // tool-less reply said "I can't open the file in this reply"). "thanks, that's all" is not a
@@ -1329,7 +1338,8 @@ function isMidChatSmallTalk(messages, trivial) {
   const list = Array.isArray(messages) ? messages : [];
   const last = list[list.length - 1];
   if (!last || last.role !== 'user' || typeof last.content !== 'string' || !last.content.trim()) return false;
-  if (require('./small-talk').isGoAhead(last.content)) return false; // "ok" after an offer = go ahead
+  // "ok" after an offer = go ahead. The person's own words: after real work the note of its steps stands in front of them.
+  if (require('./small-talk').isGoAhead(require('./user-words').userWordsOnly(last.content))) return false;
   return list.some((m) => m && (m.role === 'assistant' || m.role === 'tool'));
 }
 
@@ -1461,6 +1471,7 @@ function workerSystemPrompt(full, cwd, role = 'worker') {
   const m = /<project_workspace>[\s\S]*?Your project working directory is: ([^\n]+)/.exec(f);
   const dir = cwd || (m && m[1]) || '';
   const kept = require('./mention-tokens').turnBlocks(f); // @-mention context and this turn's project rules
+  if (role !== 'planner' && f.includes(TEXT_TOOL_PROTOCOL)) kept.push(TEXT_TOOL_PROTOCOL); // a model without function calling: how to call a tool in words
   return (role === 'planner' ? PLANNER_SYSTEM : role === 'reasoner' ? REASONER_SYSTEM : WORKER_SYSTEM) + (dir ? `\n\nWorking folder: ${dir}${((l) => l && `\n${l}`)(/<project_workspace>/.test(f) ? (/^Further folders of this project[^\n]*/m.exec(f) || [''])[0] : '')}` : '') + (kept.length ? `\n\n${kept.join('\n\n')}` : '');
 }
 
@@ -1737,6 +1748,7 @@ async function chatWithFailover(opts) {
           permissions: opts.permissions,
           singleTurn: opts.cliSingleTurn === true || !tools || tools.length === 0,
           fastTurn: opts.fastTurn === true,
+          oneStep: opts.cliOneStep === true, // the chat asks again the ordinary way when the one step was not enough (one-step.js)
           // A one-shot helper with no tools (second-model review, commit/PR text, inline AI,
           // prompt enhance, turn summary) goes to a CLI the lean way: Akron's short prompt
           // REPLACES the CLI's own and its tools are off (~22K tokens less through Claude
@@ -2200,7 +2212,7 @@ async function complete(opts = {}) {
 module.exports = {
   // For agent-loop.js and agent-loop-parts.js only (not a public API).
   _agentLoop: {
-    LEAN_TOOLS, MAX_AGENT_DEPTH, QUICK_QUESTION_RE, QUICK_TOOL_INTENT_RE, SOLO_SKIP_RE, isReadOnlyAsk, isFollowUpOnWork, isNudge, requestBeingContinued,
+    LEAN_TOOLS, MAX_AGENT_DEPTH, QUICK_QUESTION_RE, needsTheComputer, SOLO_SKIP_RE, isReadOnlyAsk, isFollowUpOnWork, isNudge, requestBeingContinued,
     STANDARD_TOOLS, STEER_PREFIX, SYSTEM_PROMPT, TEXT_TOOL_PROTOCOL, capProjectMemory, chatOnce,
     chatWithFailover, chromeControlOff, chunkText, dietTools, hasCutCalls, isContextOverflow,
     isCreditExhausted, isCutJSON, isLeanEligible, isMidChatSmallTalk, smallTalkMessages, leanMessages, leanProviderOrder, localToolNames,

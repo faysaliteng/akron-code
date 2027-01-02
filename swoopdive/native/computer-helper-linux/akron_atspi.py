@@ -174,7 +174,14 @@ def node_dict(node, i, p, d):
         try:
             tx = node.get_text_iface()
             if tx is not None:
-                v = tx.get_text(0, min(120, tx.get_character_count()))
+                # A text that is being written is told whole; of a very long one its beginning and its end, for what is added to it comes at the end.
+                size = tx.get_character_count()
+                if not st.contains(Atspi.StateType.EDITABLE):
+                    v = tx.get_text(0, min(120, size))
+                elif size <= 920:
+                    v = tx.get_text(0, size)
+                else:
+                    v = tx.get_text(0, 300) + ' […] ' + tx.get_text(size - 600, size)
                 if v:
                     n['value'] = v
         except Exception:

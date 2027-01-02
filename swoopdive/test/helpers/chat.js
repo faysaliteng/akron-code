@@ -4,7 +4,7 @@ const people = require('../../src/people'); const fence = require('../../src/fen
 function clock(t = 1800000000000) {
   const c = { t, waits: [], now: () => c.t, sleep: (ms) => new Promise((r) => { c.waits.push({ at: c.t + ms, r }); }), calm: async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); await new Promise((r) => setImmediate(r)); for (let i = 0; i < 40; i++) await Promise.resolve(); },
     /** Lets the time go by, second by second; `each` is called every second. */
-    async go(ms, each = () => {}) { const end = c.t + ms; await c.calm(); while (c.t < end) { c.t = Math.min(end, c.t + 250); for (;;) { const due = c.waits.filter((w) => w.at <= c.t); if (!due.length) break; c.waits = c.waits.filter((w) => w.at > c.t); due.forEach((w) => w.r()); await c.calm(); } if (c.t % 1000 === 0) { each(); await c.calm(); } } } };
+    async go(ms, each = () => {}) { const end = c.t + ms; let sec = Math.floor(c.t / 1000); await c.calm(); while (c.t < end) { c.t = Math.min(end, c.t + 250); for (;;) { const due = c.waits.filter((w) => w.at <= c.t); if (!due.length) break; c.waits = c.waits.filter((w) => w.at > c.t); due.forEach((w) => w.r()); await c.calm(); } if (Math.floor(c.t / 1000) !== sec) { sec = Math.floor(c.t / 1000); each(); await c.calm(); } } } };
   return c;
 }
 /** `chats`: { name: [texts] }; a text that begins with "> " was written by the user. */

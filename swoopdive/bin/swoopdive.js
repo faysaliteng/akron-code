@@ -27,6 +27,7 @@
  * questions in the terminal; --allow-grants answers the per-app grant card with yes (the gate's own cards still ask).
  * --allow-captcha (with run and mcp): SwoopDive answers "I am not a robot" itself; without it that step is yours.
  * --show-password-managers (with run and mcp): the windows of password managers are not hidden from the AI; without it they are black in every picture.
+ * --works-beside (with run and mcp): it works on while you click or type in another window; without it, it waits until you hand the computer back or let go for ten seconds.
  * --leave-system-questions (with run and mcp): what the computer itself asks (permissions, its password window) stays yours; without it SwoopDive answers there like anywhere else.
  * --json prints the result as JSON. Events (frames, commands, three latencies per step) go to stderr.
  */
@@ -112,7 +113,7 @@ async function drive(driver, tools, sees = true) {
 /** Off unless the user says so: who answers "I am not a robot" (src/human-check.js). */
 const CAPTCHA = process.argv.includes('--allow-captcha');
 /** The windows of password managers stay hidden from the AI unless the user says otherwise (src/managers.js). */
-const SHOWN = { ...(process.argv.includes('--show-password-managers') ? { hideManagers: false } : {}), ...(process.argv.includes('--leave-system-questions') ? { systemQuestions: false } : {}) };
+const SHOWN = { ...(process.argv.includes('--show-password-managers') ? { hideManagers: false } : {}), ...(process.argv.includes('--leave-system-questions') ? { systemQuestions: false } : {}), ...(process.argv.includes('--works-beside') ? {} : { givesWay: () => true }) };
 /** What is dealt with already in jobs over many things: one short file in SwoopDive's own folder. */
 const marks = () => require('../src/marks').createMarks({ file: require('path').join(process.env.SWOOPDIVE_HOME || require('path').join(require('os').homedir(), '.swoopdive'), 'marks.json') });
 async function main() {

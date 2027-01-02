@@ -101,3 +101,9 @@ test('what a letter stands on: a black and a gray disc are told like the colored
   // A gray piece as big as the colored ones beside it belongs to them.
   const tiles = view([S(80, 180, 60, 40, 0.97, [40, 90, 220]), S(180, 180, 60, 40, 0.97, [128, 128, 128])], [letter('M', 110, 200), letter('N', 210, 200)]); assert.match(tiles, /"N" on gray box 60x40/);
 });
+
+test('words: a draft is told to its last word and not a second time line by line; a field that nobody writes in stays short', () => {
+  const draft = `${'Today we walked around the lake and back again. '.repeat(4)}Bring a hat.`; const box = { x: 120, y: 150, w: 500, h: 120 }; const lines = [line('Today we walked around the lake', 300, 170), line('Bring a hat.', 200, 250), line('Everyone can reply', 300, 400)];
+  const v = screenWords({ frame: FRAME, snapshot: snap([el('text area', 'Post text', 370, 210, { value: draft.slice(0, 79), written: draft, frame: box })]), lines }); assert.ok(v.text.includes(draft), v.text); assert.strictEqual(v.text.match(/Bring a hat/g).length, 1, 'once'); assert.match(v.text, /Everyone can reply/);
+  const idle = screenWords({ frame: FRAME, snapshot: snap([el('field', 'Notes', 370, 210, { value: draft.slice(0, 79), written: draft, frame: box })]), lines: [] }); assert.ok(!/Bring a hat/.test(idle.text)); const busy = screenWords({ frame: FRAME, snapshot: snap([el('field', 'Notes', 370, 210, { value: draft.slice(0, 79), written: draft, frame: box, focused: true })]), lines: [] }); assert.match(busy.text, /Bring a hat\./);
+});

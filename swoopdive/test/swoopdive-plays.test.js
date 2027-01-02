@@ -142,9 +142,9 @@ test('program: the quick eyes of the job reach it through the loop, and see noth
   const x = helper(); const pc = computer({ native: x.native, deps: { platform: 'darwin' } }); await pc.begin('Play the game'); const at = pc.now(); const got = []; pc.loop.looksAlong((things, part) => { got.push([things, part]); return [{ at: at + 5, has: [1], ms: 800 }]; });
   const q = await pc.do('react', { when: 'program', ms: 60000, program: 'return shows(["a cat jumps"], 100, 100, 300, 200).map((s) => s.what)' }); assert.match(q.note, /it gave back \[\[1\]\]/); assert.deepStrictEqual(got[0][0], ['a cat jumps']); assert.ok(got[0][1].w > 0 && got[0][1].h > 0); await pc.end();
 });
-test('program: a fault in it is told with its line, an empty one is none, and on Linux it says that it is not there yet', async () => {
+test('program: a fault in it is told with its line, an empty one is none, and it runs on Linux too', async () => {
   const x = helper(); let pc = computer({ native: x.native, deps: { platform: 'darwin' } }); await pc.begin('Play the game'); let r = await pc.do('react', { when: 'program', program: 'next()\npress("return")' }); assert.ok(!r.ok); assert.match(r.reason, /line 2: a program presses only plain keys/); assert.ok(!(await pc.do('react', { when: 'program', program: ' ' })).ok); await pc.end();
-  pc = computer({ native: x.native, deps: { platform: 'linux' } }); await pc.begin('Play the game'); r = await pc.do('react', { when: 'program', program: 'next()' }); assert.match(r.reason, /not run on Linux yet/); await pc.end();
+  pc = computer({ native: x.native, deps: { platform: 'linux' } }); await pc.begin('Play the game'); r = await pc.do('react', { when: 'program', program: 'next()' }); assert.ok(r.ok, r.reason); await pc.end();
 });
 test('program: kept with a note, told at the next job of this kind, and begun again by one short line', async () => {
   const { createMemory } = require('../src/memory'); let kept = null; const m = createMemory({ read: () => kept, write: (x) => { kept = JSON.parse(JSON.stringify(x)); } }); const src = 'let goal = 1\nwhile (true) next()';
@@ -157,7 +157,7 @@ test('program: kept with a note, told at the next job of this kind, and begun ag
   for (const [text, on] of [['program 9 s\nif (heard(0)) return 1\nend program', true], ['program 9 s\nnext()\nend program', false], ['program again 9 s', true]]) { const l = createLineReader({ played: () => 'until(() => heard (0).includes("stop"), 900)' }); l.feed(text, true); assert.deepStrictEqual([l.steps.length, !!l.listen, !!l.listens], [1, on, false], text); }
   const q = createLineReader(); q.feed('program again', true); assert.deepStrictEqual([q.steps.length, q.odd.length], [0, 1]); const t = playedBefore({ source: src, note: 'n' }); assert.ok(t.includes(src) && /program again 600 s/.test(t)); assert.strictEqual(readLine('keep clicking Next').keep, undefined);
 });
-const { execFile } = require('node:child_process'); const path = require('node:path'); const fs = require('node:fs'); const BIN = path.join(__dirname, '..', 'build', 'computer-helper', 'akron-computer-helper'); const built = process.platform === 'darwin' && fs.existsSync(BIN) && fs.readFileSync(BIN).includes('this is no deed of the hand');
+const { execFile } = require('node:child_process'); const path = require('node:path'); const fs = require('node:fs'); const BIN = path.join(__dirname, '..', '..', 'build', 'computer-helper', 'akron-computer-helper'); const built = process.platform === 'darwin' && fs.existsSync(BIN) && fs.readFileSync(BIN).includes('this is no deed of the hand');
 test('program: the eyes of the helper find the areas of a color, its middle to a fraction of a point, and leave out what is hidden', { skip: !built }, async () => {
   const ask = (l) => new Promise((ok, no) => { const c = execFile(BIN, ['--play'], (e, out) => (e && e.code ? no(e) : ok(out.trim().split('\n').map((x) => JSON.parse(x))))); c.stdin.write(`${l.map((x, i) => JSON.stringify({ id: i, ...x })).join('\n')}\n`); setTimeout(() => c.stdin.end(), 700); }); // whatever comes in ends a wait
   const look = { play: 'look', w: 900, h: 500, boxes: [{ x: 100, y: 100, w: 41, h: 20, c: [220, 40, 40] }, { x: 300, y: 100, w: 10, h: 10, c: [200, 60, 50] }, { x: 500, y: 300, w: 60, h: 60, c: [40, 170, 70] }] }; const red = { color: [220, 40, 40], wide: 16 };
@@ -223,4 +223,33 @@ test('program: what is told about reckoning runs as it stands there, and once mo
   const p = world().play(src.replace('"the best is …"', 'given'), { first: l.steps[1].change }); await p.run; assert.match(p.report(), /it gave back the new state/);
   const x = helper(); const pc = computer({ native: x.native, deps: { platform: 'darwin' } }); await pc.begin('Work it out'); const r = await pc.do('react', { when: 'program', ms: 9000, program: src.replace('"the best is …"', 'given'), change: 'given = "b2"' }); assert.ok(r.ok, r.reason); assert.match(r.note, /it gave back b2/);
   const bad = await pc.do('react', { when: 'program', ms: 9000, program: src, change: 'other = 1' }); assert.strictEqual(bad.ok, false); assert.match(bad.reason, /write let other = … as a line of its own/); await pc.end();
+});
+
+/** What the eyes see of alike squares: those that touch are one area. */
+const touching = (l, w) => { const g = l.map((o) => ({ l: o.x - w / 2, r: o.x + w / 2, t: o.y - w / 2, b: o.y + w / 2, who: [o.n] })); for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) { const a = g[i]; const b = g[j]; if (a.l <= b.r + 1 && b.l <= a.r + 1 && a.t <= b.b + 1 && b.t <= a.b + 1) { g[i] = { l: Math.min(a.l, b.l), r: Math.max(a.r, b.r), t: Math.min(a.t, b.t), b: Math.max(a.b, b.b), who: [...a.who, ...b.who] }; g.splice(j, 1); i = -1; break; } } return g.map((o) => ({ x: (o.l + o.r) / 2, y: (o.t + o.b) / 2, w: o.r - o.l, h: o.b - o.t, size: Math.min((o.r - o.l) * (o.b - o.t), o.who.length * w * w), who: o.who })); };
+const names = (l) => l.slice().sort((a, b) => a.who[0] - b.who[0]).map((a) => a.id).join(' ');
+
+test('things that look alike keep their names when they change places, also past a third one', () => {
+  for (const [from, to] of [[0, 1], [1, 2], [0, 2]]) for (const up of [0, 15, 40]) for (const ms of [300, 700]) {
+    const track = createTracks(); let first = ''; let l; let together = 0; const at = (t) => [0, 1, 2].map((n) => { const p = t < 300 ? 0 : t > 300 + ms ? 1 : (1 - Math.cos(Math.PI * (t - 300) / ms)) / 2; const way = n === from ? [from, to, -up] : n === to ? [to, from, up] : [n, n, 0]; return { n, x: 200 + (way[0] + (way[1] - way[0]) * p) * 110, y: 200 + way[2] * Math.sin(Math.PI * p) }; });
+    for (let t = 0; t < 700 + ms; t += 1000 / 60) { l = track(touching(at(t), 60), t); first = first || names(l); if (l.some((a) => a.with)) together++; }
+    assert.equal(l.length, 3); assert.equal(names(l), first, `${from} and ${to}, ${up} up, in ${ms} ms`); assert.ok(up === 40 || together > 0, 'the area of two names both');
+  }
+});
+
+test('a thing that goes evenly keeps its name behind what hides it; the next one at the place of one that stood still is a new one', () => {
+  const track = createTracks(); let l; const x = (t) => 100 + t * 0.2; for (let t = 0; t < 700; t += 16) l = track([{ x: x(t), y: 50, w: 20, h: 20, size: 400 }], t); const { id } = l[0]; for (let t = 704; t < 2200; t += 16) assert.equal(track([], t).length, 0); l = track([{ x: x(2208), y: 50, w: 20, h: 20, size: 400 }], 2208); assert.equal(l[0].id, id);
+  const still = createTracks(); for (let t = 0; t < 700; t += 16) l = still([{ x: 100, y: 50, w: 20, h: 20, size: 400 }], t); const before = l[0].id; l = still([{ x: 100, y: 50, w: 20, h: 20, size: 400 }], 1500); assert.notEqual(l[0].id, before);
+});
+
+test('program: stop releases a held drag even if capture never responds, a late result cannot click', async () => {
+  const did = []; let finish;
+  const p = createPlay({ source: 'down(4,4); next(); click(5,5)', toPoint: (x,y) => ({x,y}),
+    eyes: () => new Promise(y => { finish = y; }), hand: async q => { did.push(q.do); return { ok: true }; } });
+  await new Promise(y => setImmediate(y));
+  assert.deepStrictEqual(did, ['down']);
+  const end = p.stop(); p.stop();
+  try { assert.deepStrictEqual(did, ['down', 'off']); }
+  finally { finish({ ok: true, frame: 2, at: 5, saw: [] }); await end; }
+  assert.deepStrictEqual(did, ['down', 'off']);
 });

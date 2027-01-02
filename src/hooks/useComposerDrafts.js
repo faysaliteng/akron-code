@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { putInBox } from '../utils/putInBox.js';
 
 // The text typed in the message box belongs to the chat it was typed in, as its attachments do
 // (utils/imageAttach.js, same key: the chat's id, 'draft' for a new chat). All chats share one
@@ -24,6 +25,12 @@ export function createComposerDrafts() {
     },
     /** A deleted chat's text goes with it, also when its box is still on screen. */
     drop(key) { texts.delete(key); if (held && held.key === key) held.gone = true; },
+    /** A text that comes back unsent (the terminal was closed before its agent took it): to its own chat, also when another one is
+        on screen by now, and in front of what was written there since. */
+    give(key, text) {
+      const on = held && held.key === key && !held.gone; const was = on ? String(held.el.value || '') : (texts.get(key) || ''); if (was.trim() === text.trim()) return;
+      const all = was.trim() ? `${text}\n\n${was}` : text; if (on) putInBox(held.el, all); else texts.set(key, all);
+    },
     text(key) { return held && held.key === key && !held.gone ? String(held.el.value || '') : (texts.get(key) || ''); },
   };
 }
@@ -38,7 +45,7 @@ export function useComposerDrafts({ activeId, workbenchMode }) {
     const boxes = { agent: null, ide: null };
     const sync = () => drafts.show(boxes[now.current.view], now.current.key);
     const box = (view) => ({ get current() { return boxes[view]; }, set current(el) { boxes[view] = el; sync(); } });
-    return { sync, agentInputRef: box('agent'), ideInputRef: box('ide'), clearDraftText: drafts.drop };
+    return { sync, agentInputRef: box('agent'), ideInputRef: box('ide'), clearDraftText: drafts.drop, giveBackText: (chat, text) => drafts.give(chat || 'draft', text) };
   });
   useLayoutEffect(() => { d.sync(); }, [d, key, workbenchMode]); // before the paint: the other chat's text is never seen
   return d;
