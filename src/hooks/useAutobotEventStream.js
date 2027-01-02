@@ -527,6 +527,7 @@ export function useAutobotEventStream({
             model: evt.model || l.model || '',
             autoRouted: evt.autoRouted || l.autoRouted || null,
             modelsUsed: Array.isArray(evt.modelsUsed) && evt.modelsUsed.length ? evt.modelsUsed : l.modelsUsed,
+            localModel: evt.ownComputer === true || l.localModel, // part of this reply was written by a model on this computer
           } : l));
           break;
         case 'prompt-breakdown': // what the context is made of (llm.js promptBreakdown)

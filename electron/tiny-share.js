@@ -57,10 +57,17 @@ function pending(state = read()) {
 // Hunt 53: a sample recorded from a chat on a model served on this computer (tiny-dataset marks it
 // `local: true`) never leaves this computer. The uploader steps over it (and moves the cursor on).
 function isLocalSample(obj) { return Boolean(obj && obj.local === true); }
-function isLocalLine(line) {
-  if (!/"local"\s*:\s*true/.test(line)) return false;
-  try { return isLocalSample(JSON.parse(line)); } catch (_) { return false; }
+/**
+ * What of a record is shared, or null. Requests only, which is what the router is trained on: a recap example holds the
+ * reply as well, and a message sent into a running turn teaches it nothing. Versions up to 1.8.70 wrote the note of the
+ * last steps into a request; it stays here.
+ */
+function toShare(obj) {
+  if (!obj || obj.kind !== 'turn' || isLocalSample(obj)) return null;
+  const prompt = require('./user-words').plainWords(String(obj.prompt || ''));
+  return prompt ? { ...obj, prompt } : null;
 }
+function shared(line) { try { return toShare(JSON.parse(line)); } catch (_) { return null; } }
 
 function status() {
   const s = read();
@@ -70,7 +77,7 @@ function status() {
     serverStored: s.serverStored == null ? null : Number(s.serverStored),
     lastUploadAt: s.lastUploadAt || null,
     lastError: s.lastError || '',
-    pending: s.share === true ? pending(s).filter((p) => !isLocalLine(p.line)).length : 0,
+    pending: s.share === true ? pending(s).filter((p) => shared(p.line)).length : 0,
   };
 }
 
@@ -131,9 +138,7 @@ async function uploadRun(deps) {
     const advance = {};
     for (const p of todo) {
       if (batch.length >= BATCH) break;
-      let obj = null;
-      try { obj = JSON.parse(p.line); } catch (_) { obj = null; }
-      if (isLocalSample(obj)) { advance[p.name] = p.index + 1; continue; } // a local-model chat's sample stays here
+      const obj = shared(p.line);
       const size = Buffer.byteLength(p.line);
       if (obj && bytes + size > BATCH_BYTES && batch.length) break;
       if (obj && size <= 8192) { batch.push(obj); bytes += size; }

@@ -2,7 +2,7 @@
 require('./helpers/seal');
 /** What moves on the screen is told in numbers (moving.js, Movers in the helper for the Mac), so that every AI can work with it. */
 const test = require('node:test'); const assert = require('node:assert'); const fs = require('fs'); const path = require('path'); const { spawn } = require('child_process');
-const { moving, wayOf } = require('../src/moving'); const HELPER = path.join(__dirname, '..', 'build', 'computer-helper', 'akron-computer-helper'); const built = process.platform === 'darwin' && fs.existsSync(HELPER); const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { moving, wayOf } = require('../src/moving'); const HELPER = path.join(__dirname, '..', '..', 'build', 'computer-helper', 'akron-computer-helper'); const built = process.platform === 'darwin' && fs.existsSync(HELPER); const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const at = (p) => `${Math.round(p.x)} ${Math.round(p.y)}`;
 
 test('moving: place, speed, way, and where it will be in a second', () => {

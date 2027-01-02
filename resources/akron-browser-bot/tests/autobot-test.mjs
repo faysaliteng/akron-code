@@ -351,8 +351,8 @@ check(
     !JSON.stringify(longEvents).includes("20/20")
 );
 
-/* ---------- 7. parity tools ---------- */
-console.log("\n[7] parity tools");
+/* ---------- 7. tool registry ---------- */
+console.log("\n[7] tool registry");
 const newTools = [
   "find", "form_input", "hover", "drag", "upload_image",
   "read_console_messages", "read_network_requests", "resize_window",
@@ -360,13 +360,13 @@ const newTools = [
   "computer", "shortcut", "file_upload", "gif_creator",
 ];
 for (const n of newTools) check(`tool ${n}`, names.includes(n));
-const CLAUDE_TOOLS = [
+const CORE_TOOLS = [
   "read_page", "find", "form_input", "computer", "navigate", "browser_batch",
   "upload_image", "read_console_messages", "read_network_requests", "resize_window",
   "update_plan", "gif_creator", "shortcut", "wait", "screenshot", "click", "type",
   "scroll", "open_tab", "file_upload", "drag", "hover",
 ];
-for (const n of CLAUDE_TOOLS) check(`Claude tool ${n} present`, names.includes(n));
+for (const n of CORE_TOOLS) check(`core tool ${n} present`, names.includes(n));
 check("every tool has a description", TOOL_DEFS.every((t) => typeof t.description === "string" && t.description.length > 10));
 
 const toolsSrc = fs.readFileSync(path.join(ROOT, "background/tools.js"), "utf8");
@@ -578,7 +578,7 @@ const loaded = await executeTool("load_skill", { name: "Inbox" }, {
 });
 check("load_skill returns the body", String(loaded.text).includes("Read first"));
 check("pdf text is extracted", fileLib.extractPdfText(new TextEncoder().encode("BT (Hello from the pdf) Tj ET")).includes("Hello from the pdf"));
-check("voice denial is explained", /denied/i.test(voiceLib.voiceErrorMessage("not-allowed")));
+check("voice denial is explained", /not allowed/i.test(voiceLib.voiceErrorMessage("not-allowed")));
 check("silence is not an error", voiceLib.voiceErrorMessage("no-speech") === "");
 check("network is a silent fallback, not a chat error", voiceLib.voiceErrorMessage("network") === "");
 {
@@ -1891,7 +1891,7 @@ console.log("\n[parallel tabs]");
       JSON.stringify(updates)
     );
 
-    // Like Claude's extension: the task's tools reach only its own tabs.
+    // The task's tools reach only its own tabs.
     const updatesBefore = updates.length;
     const foreign = await executeTool("switch_tab", { tabId: USER_TAB }, ctxFor(VISIBLE_TAB)).catch((error) => error);
     check(
@@ -2887,7 +2887,7 @@ console.log("\n[Akron Browser Bot]");
   check("the agent is told not to make up personal details", buildSystemPrompt({}).includes("Never make up personal details"));
 }
 
-/* ---------- working like Claude's extension: group, group title, pointer ---------- */
+/* ---------- group, group title, pointer ---------- */
 console.log("\n[group at panel open, group title marks, pointer label]");
 {
   const { markedGroupTitle, plainGroupTitle, GROUP_MARKS } = await mod("shared/group-title.js");
@@ -2929,8 +2929,8 @@ console.log("\n[group at panel open, group title marks, pointer label]");
 
   check("the worker sends each running step to the page", swSrc.includes("pointerLabel(event.name, event.args)") && swSrc.includes('cmd: "step"'));
   check("a tab is grouped as soon as its panel opens", /case "hello": \{[\s\S]{0,900}groupTabOnPanelOpen\(session, msg\.tabId\)/.test(swSrc));
-  // Like Claude: a group lasts only while its chat is open. The one difference
-  // is a running task, which here goes on without the panel and so keeps its
+  // A group lasts only while its chat is open. The exception
+  // is a running task, which goes on without the panel and so keeps its
   // group until it ends.
   const closeBody = (swSrc.match(/async function releaseGroupOnPanelClose\(session\) \{([\s\S]*?)\n\}\n/) || [])[1] ?? "";
   check(
@@ -3141,7 +3141,7 @@ console.log("\n[past chats can be opened again]");
     store[CONV + "t13"] = talk("beta");
     store[META + "t13"] = { tabId: 13, title: "The name of an older chat", preview: "beta is here.", updatedAt: 400 };
     check("a name left over from another chat gives way to the chat's own first message", (await titleOf("t13")) === "Find beta for me", String(await titleOf("t13")));
-    store[CONV + "t14"] = [{ role: "user", content: "Conversation summary so we can keep chatting:\nThe user wanted gamma.", auto: true }, ...talk("gamma").slice(1)];
+    store[CONV + "t14"] = [{ role: "user", content: "Conversation summary of the older part of this chat:\nThe user wanted gamma.", auto: true }, ...talk("gamma").slice(1)];
     store[META + "t14"] = { tabId: 14, title: "Find gamma for me", updatedAt: 500 };
     check("a chat that was summarised keeps its name", (await titleOf("t14")) === "Find gamma for me");
     store[CONV + "t15"] = talk("epsilon");

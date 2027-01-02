@@ -23,7 +23,7 @@ const AGENT_IDS = rt.DESCRIPTORS.map((d) => d.id);
 
 // ---------------------------------------------------------------- 1. light build
 
-test('Windows package: only node, git and python from vendor/runtimes, plus the on-demand list (Mac and Linux too since item 80)', () => {
+test('Windows package: only node, git, python and ffmpeg from vendor/runtimes, plus the on-demand list (Mac and Linux too since item 80)', () => {
   const b = JSON.parse(read('package.json')).build;
   assert.ok(!b.extraResources.some((e) => e && e.from === 'vendor/runtimes'), 'not in the shared list (platform lists are added to it, never subtracted)');
   // Each system gets its own computer-use helper (macOS and Linux: a native binary, scripts/build-computer-helper*.sh;
@@ -37,7 +37,7 @@ test('Windows package: only node, git and python from vendor/runtimes, plus the 
   }
   const win = b.win.extraResources;
   const rtSet = win.find((e) => e.from === 'vendor/runtimes');
-  assert.deepStrictEqual(rtSet, { from: 'vendor/runtimes', to: 'runtimes', filter: ['node/**/*', 'git/**/*', 'python/**/*'] });
+  assert.deepStrictEqual(rtSet, { from: 'vendor/runtimes', to: 'runtimes', filter: ['node/**/*', 'git/**/*', 'python/**/*', 'ffmpeg/**/*'] });
   assert.ok(win.some((e) => e.from === 'build/runtimes-on-demand.json' && e.to === 'runtimes/ON_DEMAND.json'));
   const marker = JSON.parse(read('build', 'runtimes-on-demand.json'));
   for (const id of AGENT_IDS) assert.ok(marker.ids.includes(id), 'on-demand list names ' + id);

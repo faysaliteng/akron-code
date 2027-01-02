@@ -1,4 +1,4 @@
-// The tab group's title says how its task stands, the way Claude's does: an
+// The tab group's title says how its task stands: an
 // hourglass while it works, a bell when it waits for the user, a tick when it
 // finished out of sight. Pure functions; the worker applies the result.
 

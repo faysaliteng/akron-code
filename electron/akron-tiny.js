@@ -182,6 +182,43 @@ async function complete({ system = '', user = '', schema = null, maxTokens = 200
 }
 function _resetBackoff() { downUntil = 0; timeouts = 0; lastError = ''; }
 
+// ---- What goes to the server with small talk ----------------------------------
+// The words of the chat and nothing else, made here in one place: an own fixed system text (the caller's holds a
+// teammate's instructions, project rules, mentioned files), the new message, and up to EARLIER messages before it,
+// each without the note of the last steps, attached files, code and tagged blocks, cut to EARLIER_MAX characters.
+// Summaries of a compacted chat and tool results are left out. When the message is more than small talk, Tiny is
+// not asked: chat() throws and the caller uses the person's own model or the built-in reply.
+const SMALL_TALK_SYSTEM = `You are Akron Code by AkronLogic. Reply to this short message in one or two friendly sentences, in the user's language. No tools.\nActive model on this turn: ${MODEL.label} (on Akron's server)`;
+const EARLIER = 4;
+const EARLIER_MAX = 600;
+const NEW_MAX = 600;
+const NOT_SAID_RE = /^\s*(?:TOOL RESULT|\[Context\]|\[auto-continue\]|\[Compacted|<conversation_summary>)|Compacted \d+ earlier messages|Auto-compacted \d+ earlier message|Compacted conversation/;
+const TAGGED_RE = /<([a-z][\w-]{2,40})(?:\s[^<>]*)?>[\s\S]*?<\/\1>/gi;
+function textOf(c) {
+  return typeof c === 'string' ? c : (Array.isArray(c) ? c.map((p) => (p && typeof p.text === 'string' ? p.text : '')).filter(Boolean).join('\n') : '');
+}
+function said(content) {
+  const text = textOf(content);
+  if (NOT_SAID_RE.test(text)) return '';
+  return require('./user-words').plainWords(text).replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, '[code]').replace(TAGGED_RE, '').replace(/\n{3,}/g, '\n\n').trim();
+}
+function smallTalkOnly(messages) {
+  const list = (Array.isArray(messages) ? messages : []).filter(Boolean);
+  const system = list.filter((m) => m.role === 'system').map((m) => textOf(m.content)).join('\n');
+  if (/<teammate /.test(system)) throw new Error('a teammate answers as itself, not through Akron Tiny');
+  if (/<mentioned_context>/.test(system)) throw new Error('a message with something attached is not small talk');
+  const last = list[list.length - 1];
+  if (!last || last.role !== 'user') throw new Error('nothing to answer');
+  const now = said(last.content);
+  if (!now) throw new Error('nothing to answer');
+  if (require('./user-words').carriesFiles(textOf(last.content)) || (Array.isArray(last.content) && last.content.some((p) => p && p.type !== 'text'))) throw new Error('a message with something attached is not small talk');
+  if (now.length > NEW_MAX) throw new Error('too long for small talk');
+  const earlier = list.slice(0, -1).filter((m) => m.role === 'user' || m.role === 'assistant')
+    .map((m) => ({ role: m.role, content: said(m.content) })).filter((m) => m.content).slice(-EARLIER)
+    .map((m) => ({ role: m.role, content: m.content.length > EARLIER_MAX ? `${m.content.slice(0, EARLIER_MAX)}…` : m.content }));
+  return [...earlier, { role: 'user', content: now }];
+}
+
 const IDENTITY_Q = /\b(who\s+(are|r)\s+(you|u)|what\s+are\s+you|(which|what)\s+(ai\s+)?model|your\s+name|who\s+(made|built|created)\s+you)\b/i;
 function asksIdentity(list) {
   const last = [...(list || [])].reverse().find((m) => m && m.role === 'user' && typeof m.content === 'string');
@@ -190,18 +227,13 @@ function asksIdentity(list) {
 // A chat-shaped call: [system?, user] in, an assistant message out, zero tokens.
 async function chat(messages, opts = {}) {
   if (opts.provider && isLocalChat(opts.provider)) throw new Error('a local-model chat stays on this computer');
-  const list = Array.isArray(messages) ? messages : [];
-  const system = list.filter((m) => m && m.role === 'system').map((m) => String(m.content || '')).join('\n\n')
-    .replace(/^Active model on this turn: .*$/m, `Active model on this turn: ${MODEL.label} (on Akron's server)`)
-    .replace(/^Active provider \/ transport: .*$/m, 'Active provider / transport: Akron Tiny on akroncode.dev, no tokens used')
+  const turns = smallTalkOnly(messages);
+  const system = SMALL_TALK_SYSTEM
     // Item 115 rounds (6 Dec): with the identity sentence always present, the small model answered
     // "how are you?" with it. It is given only when the message asks who or which model this is.
-    + (asksIdentity(list) ? '\nSay exactly: "I\'m Akron Code. This reply came from Akron Tiny, a small model on Akron\'s server at no token cost; real work goes to the model you selected."'
+    + (asksIdentity(turns) ? '\nSay exactly: "I\'m Akron Code. This reply came from Akron Tiny, a small model on Akron\'s server at no token cost; real work goes to the model you selected."'
       : '\nAnswer small talk warmly in one short sentence and offer to help. Do not introduce yourself or name a model.');
-  const turns = list.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string');
-  if (!turns.length) throw new Error('nothing to answer');
   const user = turns.length === 1 ? turns[0].content : turns.map((m) => `${m.role === 'user' ? 'USER' : 'ASSISTANT'}: ${m.content}`).join('\n\n');
-  if (system.length + user.length > 9000) throw new Error('too long for Akron Tiny');
   const r = await complete({ system, user, maxTokens: opts.maxTokens || 220, timeoutMs: opts.timeoutMs, call: opts.call });
   const text = String(r.text || '').trim();
   if (!text) throw new Error('Akron Tiny gave no answer');
@@ -253,4 +285,4 @@ async function recap(recentText, opts = {}) {
 
 
 module.exports = {
-  asksIdentity, isLocalChat, scrub, recap, groundedPrompts, userPrompts, plainSummary, RECAP_SCHEMA, MODEL, PATH, status, isReady, enabled, setEnabled, complete, chat, stop, baseDir, cleanupLocalModel, _resetBackoff };
+  asksIdentity, isLocalChat, smallTalkOnly, scrub, recap, groundedPrompts, userPrompts, plainSummary, RECAP_SCHEMA, MODEL, PATH, status, isReady, enabled, setEnabled, complete, chat, stop, baseDir, cleanupLocalModel, _resetBackoff };

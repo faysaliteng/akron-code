@@ -1,5 +1,6 @@
 'use strict';
-// Tool definitions for the Example-parity surface implemented in parity.js.
+// Definitions of the tools that parity.js carries out. The names and arguments are
+// those of Claude Code, which models know; the descriptions are our own text.
 // Split out so `tools.js` stays readable: one array, spread into toolDefinitions.
 
 const S = (properties, required) => ({ type: 'object', properties, required });
@@ -117,8 +118,8 @@ module.exports = [
       script: { type: 'string', description: 'Inline workflow script (ESM export const meta …)' },
       scriptPath: { type: 'string', description: 'Path to a .js workflow script (takes precedence)' },
       name: { type: 'string', description: 'A previously saved named workflow' },
-      description: { type: 'string', description: 'Accepted for parity with Example (ignored by the engine)' },
-      title: { type: 'string', description: 'Accepted for parity with Example (ignored by the engine)' },
+      description: { type: 'string', description: 'May be given, has no effect here' },
+      title: { type: 'string', description: 'May be given, has no effect here' },
       args: { description: 'Value exposed to the script as `args` (string or object)' },
       resumeFromRunId: { type: 'string', description: 'Reuse completed agent() calls from an earlier run' },
     }),

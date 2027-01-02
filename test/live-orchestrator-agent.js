@@ -1,4 +1,6 @@
 'use strict';
+// Only by hand and with a key: without one it ends here, before anything is read or sent (a list of test files once started it).
+if (!process.env.NVIDIA_API_KEY) { console.log('not started: this live test needs NVIDIA_API_KEY'); process.exit(0); }
 // LIVE agent-driven cowork test (manual; needs network + a local Ollama).
 //   NVIDIA_API_KEY=<your key> node test/live-orchestrator-agent.js
 // The PARENT agent runs on NVIDIA NIM and — using nothing but its tool calls —

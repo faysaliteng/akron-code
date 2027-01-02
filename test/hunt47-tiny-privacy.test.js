@@ -110,7 +110,7 @@ test('1a llm lean turn on a local model: Tiny is not asked, the local model answ
   t.mock.method(tiny, 'chat', async () => { asked += 1; return { role: 'assistant', content: 'tiny', tool_calls: [], finish_reason: 'stop', model: 'Akron Tiny', usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, local: true } }; });
   try {
     const row = llm.normalizeProvider({ baseURL: fp.baseURL, apiKey: 'x', model: 'llama3.1' });
-    const out = await llm.chatWithFailover({ list: [row], getIndex: () => 0, setIndex: () => {}, messages: [{ role: 'system', content: 'short' }, { role: 'user', content: 'how are you?' }], emit: () => {}, leanTurn: true });
+    const out = await llm.chatWithFailover({ list: [row], getIndex: () => 0, setIndex: () => {}, messages: [{ role: 'system', content: 'short' }, { role: 'user', content: 'how are you?' }], emit: () => {}, leanTurn: true, localModel: true });
     assert.equal(asked, 0, 'Tiny was not asked');
     assert.equal(out.content, 'from the local model');
     assert.equal(fp.bodies.length, 1);
@@ -165,7 +165,11 @@ test('1a replyRecap: a local-model chat gets { ok: false } (its own model writes
   const cloud = featuresHandlers({ transport: 'anthropic', model: 'claude-sonnet-5' }).get('autobot:replyRecap');
   assert.deepEqual(await cloud({}, { recent: 'r', provider: { providerId: 'lmstudio', model: 'q' } }), { ok: false });
   assert.equal(asked, 0);
-  const r = await cloud({}, { recent: 'USER: x\n\nASSISTANT: y' });
+  // A window that does not say which model the chat has, or says that the reply was written on this computer: nothing goes.
+  assert.deepEqual(await cloud({}, { recent: 'USER: x\n\nASSISTANT: y' }), { ok: false });
+  assert.deepEqual(await cloud({}, { recent: 'r', provider: { transport: 'anthropic', model: 'claude-sonnet-5' }, ownComputer: true }), { ok: false });
+  assert.equal(asked, 0);
+  const r = await cloud({}, { recent: 'USER: x\n\nASSISTANT: y', provider: { transport: 'anthropic', model: 'claude-sonnet-5' } });
   assert.equal(r.ok, true);
   assert.equal(asked, 1);
 });

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Button - Tillowmere Seeds</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../base.css">
+  <link rel="stylesheet" href="button.css">
+  <style>
+    main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-l); max-width: 48rem; margin: 0 auto; padding: var(--space-l); }
+    .scroll { overflow-x: auto; padding: var(--space-s) 0; }
+    table { border-collapse: collapse; }
+    td { white-space: nowrap; }
+    th, td { padding: var(--space-s) var(--space-m) var(--space-s) 0; text-align: left; }
+    th { font-weight: var(--weight-normal); }
+  </style>
+</head>
+<body>
+<main>
+  <p><a href="../index.html">All of the design system</a></p>
+  <h1>Button</h1>
+  <p>Carries out an action on this page. The filled one marks the main step and stands alone; further actions use the
+     outlined one. The words name what will happen: "Order a catalogue", not "OK".</p>
+  <div class="scroll" role="region" aria-label="States of the button" tabindex="0">
+  <table>
+    <thead><tr><th scope="col">State</th><th scope="col">Main</th><th scope="col">Second</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">At rest</th><td><button class="button" type="button">Order a catalogue</button></td><td><button class="button button-second" type="button">Open the sowing calendar</button></td></tr>
+      <tr><th scope="row">Under the pointer</th><td><button class="button is-hover" type="button">Order a catalogue</button></td><td><button class="button button-second is-hover" type="button">Open the sowing calendar</button></td></tr>
+      <tr><th scope="row">Reached by keyboard</th><td><button class="button is-focus" type="button">Order a catalogue</button></td><td><button class="button button-second is-focus" type="button">Open the sowing calendar</button></td></tr>
+      <tr><th scope="row">Pressed</th><td><button class="button is-pressed" type="button">Order a catalogue</button></td><td><button class="button button-second is-pressed" type="button">Open the sowing calendar</button></td></tr>
+      <tr><th scope="row">Working</th><td><button class="button" type="button" aria-busy="true">Ordering ...</button></td><td></td></tr>
+      <tr><th scope="row">Not available</th><td><button class="button" type="button" disabled>Order a catalogue</button></td><td><button class="button button-second" type="button" disabled>Open the sowing calendar</button></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <h2>Keyboard</h2>
+  <p>Tab reaches it, Enter and Space press it. Use a real <code>&lt;button&gt;</code>; for going to another page use
+     <code>&lt;a class="button" href="..."&gt;</code>.</p>
+</main>
+</body>
+</html>

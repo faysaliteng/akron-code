@@ -36,6 +36,8 @@ function placeIn(snap) {
 
 function createGuides({ dir = path.join(__dirname, '..', 'guides'), platform = process.platform, read = (f) => fs.readFileSync(f, 'utf8'), names = (d) => fs.readdirSync(d) } = {}) {
   let all = null; const load = () => { if (all) return all; all = []; let files = []; try { files = names(dir).filter((f) => /^[a-z0-9-]+\.md$/.test(f)); } catch (_) {} for (const f of files) { try { const g = parse(read(path.join(dir, f))); if (g) all.push(g); } catch (_) {} } return all; };
+  /** The same ahead of the first job, a few at a time, so that nothing else waits meanwhile: a hundred small files take a third of a second. */
+  async function ahead(rest = () => new Promise((r) => { const t = setTimeout(r, 5); if (t.unref) t.unref(); })) { if (all) return; const mine = []; let files = []; try { files = names(dir).filter((f) => /^[a-z0-9-]+\.md$/.test(f)); } catch (_) {} for (const [i, f] of files.entries()) { if (i % 4 === 3) await rest(); if (all) return; try { const g = parse(read(path.join(dir, f))); if (g) mine.push(g); } catch (_) {} } if (!all) all = mine; }
   const here = (g) => (platform === 'win32' ? g.win : platform === 'darwin' ? g.mac : g.linux);
   const called = (g) => [...here(g), ...(platform === 'linux' && !g.linux.length ? [] : [g.name])]; // a guide that knows nothing of Linux is not told there: the calculator of GNOME is another one
   /** The guide of the program with this name, or of the page at this address. */
@@ -82,7 +84,7 @@ function createGuides({ dir = path.join(__dirname, '..', 'guides'), platform = p
     return { text: [...new Set(said)].join('\n\n'), only: n > 0 && n === steps.length && !a.task && !a.app };
   }
   const find = (name) => { const n = plain(name); return load().find((g) => plain(g.name) === n || g.id === n) || of(name); };
-  return { of, named, textOf, forJob, asked, find, list: () => load().map((g) => ({ id: g.id, name: g.name, about: g.about, parts: [...g.parts.keys()] })) };
+  return { of, named, textOf, forJob, asked, find, ahead, list: () => load().map((g) => ({ id: g.id, name: g.name, about: g.about, parts: [...g.parts.keys()] })) };
 }
 
 /** Whether a call of the tools opens or does something: from then on what is in front belongs to the job. */

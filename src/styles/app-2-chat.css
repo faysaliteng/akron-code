@@ -602,7 +602,7 @@ details.deepseek-how-box[open] > summary { margin-bottom: 6px; }
 .deepseek-source-badge { font-size: 10.5px; color: var(--accent-text); }
 .deepseek-quick-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 
-/* FreeLLMAPI Full Unlocked 1,575-Model Hub & Web Bot Assisted Setup */
+/* Free models by platform & Web Bot assisted setup */
 .freellm-detect-bar {
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
   font-size: 11.5px; color: var(--text-300);

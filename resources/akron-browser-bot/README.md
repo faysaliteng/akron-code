@@ -73,7 +73,7 @@ Akron Browser Bot checks [`faysaliteng/akron-browser-bot`](https://github.com/fa
 
 ## Add an API key
 
-**New to API keys?** [docs/API-KEYS.md](docs/API-KEYS.md) explains, provider by
+**New to API keys?** [docs/API-KEYS.md](https://github.com/faysaliteng/akron-browser-bot/blob/main/docs/API-KEYS.md) explains, provider by
 provider, where to get a key, how to enter it, how to use it, and what each
 provider is good for (including the free ones).
 
@@ -163,7 +163,7 @@ requires its unified `freellmapi-…` key. Its model list loads automatically fr
 | `save_result` | Save one thing the task was asked to collect, or note why it could not be collected |
 
 The model decides which to call, sees the results, and repeats until it has an
-answer — the same agent loop pattern the Claude extension uses, just provider-agnostic.
+answer. The loop is the same for every provider.
 
 ### Collected results (`save_result`)
 
@@ -208,18 +208,18 @@ automatically retries once without streaming.
 
 ## Tab groups and multi-tab work
 
-Akron behaves like Claude in Chrome's isolated workspace:
+Every chat works in its own group of tabs and leaves your other tabs alone:
 
-- The side panel belongs to the tab you opened it on (like Claude's
-  `sidepanel.html?tabId=…`). There is no window-wide panel: switch to another tab
+- The side panel belongs to the tab you opened it on
+  (`sidepanel.html?tabId=…`). There is no window-wide panel: switch to another tab
   and no panel shows there until you open one on it, and coming back shows the
   first tab's panel again. **Ctrl+E** opens the panel on the current tab and
   closes it if it is already open there.
 - Opening the panel on a tab puts that tab in its own tab group at once (default
-  title **Akron**, orange), like Claude. Every tab = its own session + its own
+  title **Akron**, orange). Every tab = its own session + its own
   group. A pinned tab, or a tab you already keep in a group of your own, is left
   alone until a task starts there.
-- Closing the panel takes that chat's tabs out of the group again, like Claude
+- Closing the panel takes that chat's tabs out of the group again
   (half a second later, in case the panel is only reloading). The chat itself is
   kept: open the panel on that tab again and it shows the same chat and groups
   the tab again. A task that is still running keeps its group until it ends,
@@ -237,7 +237,7 @@ Akron behaves like Claude in Chrome's isolated workspace:
   running tasks save (permission mode, approved sites, results of scheduled
   tasks, new skills) as it happens, and a save there writes only what you
   changed on the page.
-- A task starts on the tab its panel is on, like Claude. Before every step the
+- A task starts on the tab its panel is on. Before every step the
   model is told where it is: the current tab's id, title and address (without
   the query string), the other tabs of its group, and that your request is about
   the current tab unless you name another site. It is told not to jump to a
@@ -247,7 +247,7 @@ Akron behaves like Claude in Chrome's isolated workspace:
   opened with `open_tab` and link-opened tabs during a task join the group. Tabs
   in one group share one conversation and can be read/switched/worked across
   together.
-- The task's tools reach only its own tabs, like Claude: the current tab, the
+- The task's tools reach only its own tabs: the current tab, the
   tabs grouped with it, and the tabs it opened. `list_tabs` shows only those and
   `switch_tab` refuses any other tab, so your other open tabs are never read or
   taken over. To let Akron use a tab you already have open, drag it into the
@@ -289,7 +289,7 @@ Akron behaves like Claude in Chrome's isolated workspace:
 - Grouping is configurable in **Settings → Agent settings** (on/off + group name).
 - Conversation and group are restored after an MV3 worker restart.
 
-The interface uses a warm cream/coral **Claude-style light theme** across the side
+The interface uses a warm cream/coral **light theme** across the side
 panel, settings, and welcome pages.
 
 ## Orchestrator mode (multi-key failover)
@@ -611,8 +611,6 @@ The unit suite covers:
   onboarding element ID used by the scripts
 - every port message type the service worker or agent sends has a panel handler
 
-See [`PARITY.md`](PARITY.md) for the 1:1 feature comparison.
-
 ---
 
 ## Name and logo
@@ -662,22 +660,12 @@ signed Chrome Web Store package from a private repository is the real lock.
 
 ---
 
-## Relationship to the Claude extension
+## Not connected with Anthropic
 
-This project was built after studying the Claude in Chrome extension
-(`Claude`, v1.0.107, MV3). It borrows the same high-level architecture —
-service worker agent loop + accessibility-tree content script + side panel +
-options page — but is an independent implementation with a different goal:
-**any provider, any key, fully local**.
+Akron Browser Bot is a program of Akron Logic. It is not made, checked or
+supported by Anthropic. "Claude" and "Claude in Chrome" are names of Anthropic and
+stand here only to say what kind of tool this is and which provider you can use.
 
-Claude's tool registry (verified in its bundle): `read_page, find, form_input,
-computer, navigate, browser_batch, upload_image, read_console_messages,
-read_network_requests, resize_window, update_plan, gif_creator, shortcut, wait,
-screenshot, click, type, scroll, open_tab, file_upload, drag, hover`.
-
-Akron implements every one of those, plus `read_text`, `press_key`, `list_tabs`,
-`switch_tab`, `go_back`, `go_forward`, `group_tabs`, and `ungroup_tabs`.
-
-Account/OAuth, native MCP, Cowork, Meet, and telemetry are intentionally out of
-scope: they require a backend or a native host, which would break the
-“bring-your-own-key, no server” design.
+Some things are left out on purpose, because they need a server of their own:
+accounts and sign-in, tasks that run in a cloud, a bot for meetings, and
+telemetry. Akron works with your own keys and without a server.

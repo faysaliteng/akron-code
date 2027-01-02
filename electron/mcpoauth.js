@@ -2,7 +2,7 @@
 /**
  * Akron Code — MCP OAuth 2.1 sign-in for hosted connectors.
  *
- * Implements the flow the Desktop app runs for OAuth-gated MCP servers:
+ * The steps to sign in to an MCP server that asks for OAuth:
  *
  *   1. Protected-resource metadata   (RFC 9728)  → which AS issues tokens
  *   2. Authorization-server metadata (RFC 8414)  → authorize / token / register

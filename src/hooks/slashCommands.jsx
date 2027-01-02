@@ -340,7 +340,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       try { v = await window.autobot.getVersion(); } catch (_) {}
       let gi = null;
       try { gi = await window.autobot.gitInfo(activeCwd); } catch (_) {}
-      note('**Debug**\n- Provider: `' + activeProvider.baseURL + '`\n- Model: `' + (activeProvider.model || model) + '`\n- Tools: ' + (activeProvider.supportsTools ? 'on' : 'off') + '\n- Reasoning: `' + (reasoningLevel || 'auto') + '`\n- Swarm: ' + (activeSwarmEnabled ? 'on' : 'off') + '\n- Permission mode: `' + (permissions || 'auto') + '`\n- CWD: `' + (activeCwd || '~') + '`\n' + (gi && gi.isRepo ? '- Repo: `' + gi.root + '` on `' + gi.branch + '` (+' + gi.ahead + '/-' + gi.behind + ')' : '- Repo: none') + (v ? '\n- Build: ' + v.app + ' · Electron ' + v.electron : ''));
+      note('**Debug**\n- Provider: `' + activeProvider.baseURL + '`\n- Model: `' + (activeProvider.model || model) + '`\n- Tools: ' + (activeProvider.supportsTools ? 'on' : 'off') + '\n- Reasoning: `' + (reasoningLevel || 'auto') + '`\n- Swarm: ' + (activeSwarmEnabled ? 'on' : 'off') + '\n- Permission mode: `' + (permissions || 'auto') + '`\n- CWD: `' + (activeCwd || '~') + '`\n' + (gi && gi.isRepo ? '- Repo: `' + gi.root + '` on `' + gi.branch + '` (+' + gi.ahead + '/-' + gi.behind + ')' : '- Repo: none') + (v ? '\n- Build: ' + v.app + (v.electron ? ' · Electron ' + v.electron : ' · Node ' + v.node) : ''));
       break;
     }
     case 'doctor': {
@@ -735,7 +735,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     case 'feedback': {
       const fb = compliance && compliance.state ? compliance.state.feedback : null;
       if (fb && fb.allowed === false) {
-        note((compliance.state && compliance.state.feedbackLine) || 'Product feedback is turned off by your organization’s policy.');
+        note((compliance.state && compliance.state.feedbackLine) || 'Your organization has switched feedback off.');
         break;
       }
       note('Feedback goes to akronlogic.com. Include `/debug` and `/version` output so it is actionable.');
@@ -894,7 +894,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     }
     case 'privacy-settings': {
       setShowSettings(true);
-      note('Opened **Settings**. Your prompts go only to the providers you configure. Akron collects no usage telemetry; crash reports are off unless you turn them on. **Permissions & Privacy › Network & Privacy** lists every connection, with a switch for each optional one.');
+      note('Opened **Settings**. Your prompts go to the providers you configure. Two optional Akron services get short texts and do not store them: Akron Tiny and, on Pro, Auto routing; both can be switched off. Akron collects no usage telemetry; crash reports are off unless you turn them on. **Permissions & Privacy › Network & Privacy** lists the connections Akron itself makes, with a switch for each optional one.');
       break;
     }
     case 'rate-limit-options': {

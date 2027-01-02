@@ -1,6 +1,6 @@
 'use strict';
-// Where ffmpeg and ffprobe are: with the app, the ones fetched before (parts.js), or this computer's own. A program of
-// its own so that the start can ask without loading everything media-gen.js needs.
+// Where ffmpeg and ffprobe are: with the app (scripts/vendor-ffmpeg.js), the ones fetched before (parts.js), or this
+// computer's own. A program of its own so that the start can ask without loading everything media-gen.js needs.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -12,37 +12,36 @@ function isStandIn(file) {
   try { return fs.realpathSync(file).startsWith(fs.realpathSync(path.join(parts.root(), 'bin')) + path.sep); } catch (_) { return false; }
 }
 
-function unpackAsarPath(p) {
-  if (!p) return '';
-  return String(p).replace(/app\.asar([/\\])/g, 'app.asar.unpacked$1');
+/** The one in the app's package, or in vendor/ when it runs from source. */
+function packed(name) {
+  const paths = require('./paths');
+  const roots = [process.resourcesPath && path.join(process.resourcesPath, 'runtimes'), path.join(paths.sourceVendor(), 'runtimes')];
+  for (const r of roots) { const f = r && path.join(r, 'ffmpeg', name); try { if (f && fs.statSync(f).isFile()) return f; } catch (_) {} }
+  return '';
 }
 
 // Item 70: resolveFfmpeg/resolveFfprobe run at start-up and after every runtime
-// update; when the installer package has no binary for this platform the PATH
+// update; when the app's package has no such program the PATH
 // lookup ran `where`/`which` synchronously with no time limit each time. The
 // answer is kept for the session (a miss for 10 minutes) and `where` is capped.
 const _binCache = new Map();
 const BIN_MISS_TTL_MS = 10 * 60 * 1000;
-function resolveBinary(installerPkg, names = [], opts = {}) {
-  const key = installerPkg + '|' + names.join(',');
+function resolveBinary(names = [], opts = {}) {
+  const key = names.join(',');
   const now = Date.now();
   const hit = _binCache.get(key);
   if (hit && !opts.fresh) {
     if (hit.path && fs.existsSync(hit.path) && !isStandIn(hit.path)) return hit.path;
     if (!hit.path && now - hit.at < BIN_MISS_TTL_MS) return '';
   }
-  const found = resolveBinaryUncached(installerPkg, names, opts);
+  const found = resolveBinaryUncached(names, opts);
   _binCache.set(key, { path: found, at: now });
   return found;
 }
 
-function resolveBinaryUncached(installerPkg, names = [], opts = {}) {
+function resolveBinaryUncached(names = [], opts = {}) {
   const exec = opts.execFileSync || execFileSync;
-  try {
-    const mod = require(installerPkg);
-    const candidate = unpackAsarPath(mod && mod.path);
-    if (candidate && fs.existsSync(candidate)) return candidate;
-  } catch (_) {}
+  for (const n of names) { const f = packed(n); if (f) return f; }
   const home = os.homedir();
   const candidates = [];
   const part = parts.dirOf('ffmpeg');
@@ -73,11 +72,11 @@ function resolveBinaryUncached(installerPkg, names = [], opts = {}) {
 }
 
 function resolveFfmpeg() {
-  return resolveBinary('@ffmpeg-installer/ffmpeg', [process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg']);
+  return resolveBinary([process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg']);
 }
 
 function resolveFfprobe() {
-  return resolveBinary('@ffprobe-installer/ffprobe', [process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe']);
+  return resolveBinary([process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe']);
 }
 
 /** The same, fetched when it is not on this computer; the reason in plain words when that is not possible. */

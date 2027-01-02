@@ -120,7 +120,7 @@ test('a request that takes too long is given up on', async () => {
   assert.equal(tiny.status().pausedUntil, 0, 'one slow answer does not pause Tiny');
 });
 
-test('lean turns use Akron Tiny when it is ready, and fall through to the models when it fails', async (t) => {
+test('small talk uses Akron Tiny when it is ready, and falls through to the models when it fails', async (t) => {
   const cliRunner = require('../electron/cli-runner');
   let cloud = 0;
   t.mock.method(cliRunner, 'runCliTurn', async (o) => { cloud += 1; return { role: 'assistant', content: 'from the cloud', tool_calls: [], finish_reason: 'stop', model: o.provider.model, usage: {} }; });
@@ -130,18 +130,20 @@ test('lean turns use Akron Tiny when it is ready, and fall through to the models
   t.mock.method(tiny, 'isReady', () => true);
   t.mock.method(tiny, 'chat', async () => ({ role: 'assistant', content: 'local hello', tool_calls: [], finish_reason: 'stop', model: 'Akron Tiny', servedBy: 'Akron Tiny', usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 } }));
   let streamed = '';
-  const a = await llm.chatWithFailover({ ...base, leanTurn: true, onDelta: (x) => { streamed += x; } });
+  const a = await llm.chatWithFailover({ ...base, leanTurn: true, localModel: true, onDelta: (x) => { streamed += x; } });
   assert.equal(a.content, 'local hello');
   assert.equal(streamed, 'local hello');
   assert.equal(cloud, 0, 'no model call was made');
 
-  // Not a lean turn: never local.
+  // Not said to be small talk: never Tiny, lean or not.
   const b = await llm.chatWithFailover({ ...base });
   assert.equal(b.content, 'from the cloud');
+  const lean = await llm.chatWithFailover({ ...base, leanTurn: true });
+  assert.equal(lean.content, 'from the cloud');
 
   // Akron Tiny fails: the turn still gets answered.
   tiny.chat.mock.mockImplementation(async () => { throw new Error('helper crashed'); });
-  const c = await llm.chatWithFailover({ ...base, leanTurn: true });
+  const c = await llm.chatWithFailover({ ...base, leanTurn: true, localModel: true });
   assert.equal(c.content, 'from the cloud');
 });
 

@@ -21,9 +21,9 @@
 
 const BLOCKED = "Blocked by your organisation's policy";
 
-const PROVIDER_FAMILIES = ['anthropic', 'openai', 'google', 'deepseek', 'openrouter', 'xai', 'mistral', 'groq', 'moonshot', 'zai', 'cursor', 'github', 'local', 'akron', 'custom'];
+const PROVIDER_FAMILIES = ['anthropic', 'openai', 'google', 'deepseek', 'openrouter', 'perplexity', 'xai', 'mistral', 'groq', 'moonshot', 'zai', 'cursor', 'github', 'local', 'akron', 'custom'];
 const PROVIDER_LABEL = {
-  anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', deepseek: 'DeepSeek', openrouter: 'OpenRouter', xai: 'xAI', mistral: 'Mistral',
+  anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', deepseek: 'DeepSeek', openrouter: 'OpenRouter', perplexity: 'Perplexity', xai: 'xAI', mistral: 'Mistral',
   groq: 'Groq', moonshot: 'Moonshot', zai: 'Z.ai', cursor: 'Cursor', github: 'GitHub Copilot', local: 'local models', akron: 'Akron hosted models', custom: 'custom endpoints',
 };
 
@@ -115,12 +115,12 @@ const LOOPBACK = /^(localhost|127(?:\.\d{1,3}){3}|::1|0\.0\.0\.0|host\.docker\.i
 const BY_ID = [
   [/^(claude|anthropic)/, 'anthropic'], [/^(chatgpt|codex|openai)/, 'openai'], [/^(antigravity|gemini|google|cloudcode|vertex)/, 'google'],
   [/^cursor/, 'cursor'], [/^(copilot|github)/, 'github'], [/^(zai|glm|zhipu)/, 'zai'], [/^(akron|tiny|cyberhunt)/, 'akron'], [/^deepseek/, 'deepseek'],
-  [/^openrouter/, 'openrouter'], [/^(xai|grok)/, 'xai'], [/^mistral/, 'mistral'], [/^groq/, 'groq'], [/^(moonshot|kimi)/, 'moonshot'],
+  [/^openrouter/, 'openrouter'], [/^(perplexity|pplx)/, 'perplexity'], [/^(xai|grok)/, 'xai'], [/^mistral/, 'mistral'], [/^groq/, 'groq'], [/^(moonshot|kimi)/, 'moonshot'],
   [/^(ollama|lmstudio|lm-studio|local|llamacpp|llama\.cpp|vllm)/, 'local'],
 ];
 const BY_HOST = [
   [/(^|\.)anthropic\.com$/, 'anthropic'], [/(^|\.)openai\.com$/, 'openai'], [/(^|\.)(googleapis\.com|google\.com)$/, 'google'],
-  [/(^|\.)deepseek\.com$/, 'deepseek'], [/(^|\.)openrouter\.ai$/, 'openrouter'], [/(^|\.)x\.ai$/, 'xai'], [/(^|\.)mistral\.ai$/, 'mistral'],
+  [/(^|\.)deepseek\.com$/, 'deepseek'], [/(^|\.)openrouter\.ai$/, 'openrouter'], [/(^|\.)perplexity\.ai$/, 'perplexity'], [/(^|\.)x\.ai$/, 'xai'], [/(^|\.)mistral\.ai$/, 'mistral'],
   [/(^|\.)groq\.com$/, 'groq'], [/(^|\.)moonshot\.(ai|cn)$/, 'moonshot'], [/(^|\.)(z\.ai|bigmodel\.cn)$/, 'zai'], [/(^|\.)cursor\.(sh|com)$/, 'cursor'],
   [/(^|\.)githubcopilot\.com$/, 'github'], [/(^|\.)akroncode\.dev$/, 'akron'],
 ];

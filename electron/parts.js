@@ -45,7 +45,6 @@ const KINDS = {
   'lsp-web': { lang: 'HTML, CSS, JSON', name: 'the HTML, CSS and JSON language servers', servers: ['vscode-html-language-server', 'vscode-css-language-server', 'vscode-json-language-server'] },
   'lsp-bash': { lang: 'Shell', name: 'the shell script language server', servers: ['bash-language-server'] },
   'lsp-yaml': { lang: 'YAML', name: 'the YAML language server', servers: ['yaml-language-server'] },
-  'lsp-php': { lang: 'PHP', name: 'the PHP language server', servers: ['intelephense'] },
 };
 const COMMANDS = new Map(Object.entries(KINDS).flatMap(([id, k]) => Object.keys(k.commands || {}).map((c) => [c, id])));
 
@@ -652,6 +651,18 @@ function idOfScript(file) {
 /** The part this program file cannot run without and that is not here yet, or ''. */
 function lacks(file) { if (!standIns.size) return ''; const id = idOfScript(file); return id && missing(id) && !(id === 'node' && appNode()) ? id : ''; }
 
+/**
+ * The parts that starting this one program takes. A program that is there under its full path is asked for nothing, whatever
+ * its name: REA's daily upkeep started a Node of this computer, and the app's own was fetched for it as well (2 Jan 2027).
+ * Only a script beside which there is no Node (npm, npx) still needs one.
+ */
+function idsOf(file) {
+  const f = String(file || '');
+  const ids = idsIn(path.basename(f).replace(/\.cmd$/i, ''));
+  if (!ids.length || !path.isAbsolute(f) || path.dirname(path.dirname(f)) === at('bin') || !isFile(f)) return ids;
+  return lacks(f) && !isFile(path.join(path.dirname(f), isWin() ? 'node.exe' : 'node')) ? ids : [];
+}
+
 /** The part with this language server (lsp-registry id), or ''. */
 const idOfServer = (server) => Object.keys(KINDS).find((id) => (KINDS[id].servers || []).includes(server)) || '';
 /** Folders of the language servers fetched so far, each laid out like an npm install. */
@@ -676,5 +687,5 @@ async function tidy() {
 
 module.exports = {
   KINDS, events, root, list, entry, dirOf, canFetch, missing, failed, busy, need, needAll, forScripts, needForFolder, off: mayFetch, want, configure, install, standIn, standInFor, standInDir, listen, plan, gitWanted,
-  idsIn, idOfScript, lacks, quiet, idOfServer, serverRoots, nameOf, noteOf, tidy, needOwn, _load: load, _reset() { manifest = null; standIns.clear(); jobs.clear(); failedAt.clear(); if (watching) { clearInterval(watching.timer); if (watching.w) watching.w.close(); watching = null; } },
+  idsIn, idsOf, idOfScript, lacks, quiet, idOfServer, serverRoots, nameOf, noteOf, tidy, needOwn, _load: load, _reset() { manifest = null; standIns.clear(); jobs.clear(); failedAt.clear(); if (watching) { clearInterval(watching.timer); if (watching.w) watching.w.close(); watching = null; } },
 };

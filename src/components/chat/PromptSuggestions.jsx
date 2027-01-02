@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { recapFacts, factsBlock, groundSummary, dropEchoes, tidyChip } from '../../utils/recapFacts.js';
+import { stripEchoedTrace } from '../../utils/traceSummary.js';
 
 // Settings → Appearance → "Prompt suggestions" (Claude-app parity, off by
 // default because it costs a small extra model call): after a reply finishes,
@@ -46,16 +47,21 @@ export function PromptSuggestions({ messages, enabled, withSummary = false, busy
     const facts = recapFacts(last);
     let from = messages.length - 1;
     while (from > 0 && messages[from].role !== 'user') from -= 1;
-    const recent = messages.slice(Math.max(0, from)).slice(-3).map((m) => `${m.role === 'user' ? 'USER' : 'ASSISTANT'}: ${String(m.content || '').slice(0, 2500)}`).join('\n\n') + factsBlock(facts);
+    const said = messages.slice(Math.max(0, from)).slice(-3).map((m) => `${m.role === 'user' ? 'USER' : 'ASSISTANT'}: ${stripEchoedTrace(String(m.content || '')).slice(0, 2500)}`).join('\n\n');
+    const recent = said + factsBlock(facts);
+    // What leaves for Akron's server names the files and programs only, and says whose chat it is: the handler sends
+    // nothing when the chat's model, or the one that wrote this reply, runs on this computer.
+    const recentBrief = said + factsBlock(facts, { brief: true });
+    const ownComputer = Boolean(last && last.localModel);
     // A reply that is only a host action's report is summed up by that report, word for word.
     const grounded = (s) => (facts.hostSummary ? facts.hostSummary : groundSummary(s, facts, last && last.content));
     // A chip that only repeats the request just done is no next step (item 38b).
     const userAsked = from >= 0 && messages[from] && messages[from].role === 'user' ? String(messages[from].content || '') : '';
     const fresh = (list) => dropEchoes((Array.isArray(list) ? list : []).map(tidyChip).filter(Boolean), userAsked, facts.ran).slice(0, 3);
-    // Akron Tiny writes the recap on this computer when it is installed (no tokens);
-    // otherwise the selected model does, as before.
+    // Akron Tiny (on Akron's server) writes the recap when it is reachable (no tokens);
+    // otherwise the selected model does.
     const viaTiny = window.autobot.replyRecap
-      ? window.autobot.replyRecap({ recent, withSummary }).catch(() => null)
+      ? window.autobot.replyRecap({ recent: recentBrief, withSummary, provider, ownComputer }).catch(() => null)
       : Promise.resolve(null);
     viaTiny.then((local) => {
       if (local && local.ok) {
@@ -85,7 +91,7 @@ export function PromptSuggestions({ messages, enabled, withSummary = false, busy
       if (alive) setData(next);
       // A cloud model wrote this recap: an example for Akron Tiny to learn from
       // (saved only when collecting is switched on in Settings).
-      try { if (list.length >= 2 && window.autobot.tinySample) window.autobot.tinySample({ kind: 'recap', recent, summary, prompts: list }).catch(() => {}); } catch (_) {}
+      try { if (list.length >= 2 && !ownComputer && window.autobot.tinySample) window.autobot.tinySample({ kind: 'recap', recent: recentBrief, summary, prompts: list, provider }).catch(() => {}); } catch (_) {}
       }); // chatOnce
     }).catch(() => {});
     return () => { alive = false; };

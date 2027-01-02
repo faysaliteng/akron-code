@@ -56,7 +56,10 @@ test('pending records go out in batches, once each; new ones follow later', asyn
   assert.equal(again.sent, 0, 'nothing sent twice');
   ds.add({ kind: 'recap', recent: 'a', summary: 'b' }, { now: Date.UTC(2026, 11, 2, 11) });
   const more = await share.uploadNow({ call: srv.call, signedIn: () => true });
-  assert.equal(more.sent, 1);
+  assert.equal(more.sent, 0, 'a recap holds the reply too: it stays on this computer');
+  assert.equal(share.status().pending, 0);
+  ds.add({ kind: 'turn', prompt: 'and one more request' }, { now: Date.UTC(2026, 11, 2, 11, 1) });
+  assert.equal((await share.uploadNow({ call: srv.call, signedIn: () => true })).sent, 1);
 });
 
 test('a failed upload keeps the records for the next try; delete removes the shared ones and stops sharing', async () => {

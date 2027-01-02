@@ -62,7 +62,9 @@ test('46o: tracked files carry no public IPv4, private key or personal e-mail', 
     if (text == null) continue;
     const found = [];
     // SVG path data is full of dotted numbers; it holds no addresses.
-    if (!/\.svg$/i.test(rel)) for (const v of badIps(text)) found.push(['IPv4', v]);
+    // Nor do the versions in the list of what our ffmpeg is made of (second column): one of them has four numbers.
+    const versions = rel === 'scripts/ffmpeg/sources.txt' ? new Set(text.split('\n').map((l) => l.split('|')[1])) : new Set();
+    if (!/\.svg$/i.test(rel)) for (const v of badIps(text)) if (!versions.has(v)) found.push(['IPv4', v]);
     for (const v of privateKeys(text)) found.push(['private key', v]);
     for (const v of apiKeys(text)) found.push(['API key', v]);
     for (const v of packageKeys(text)) found.push(['package key', v]);

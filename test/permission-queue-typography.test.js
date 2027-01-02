@@ -33,7 +33,7 @@ function loadEsmModule(relPath) {
   const fn = new Function('require', 'module', 'exports', out.code);
   // Item 117: the docks ask whether their workbench is hidden; outside the app it never is.
   const keepAliveStub = { useWorkbenchHiddenRef: () => ({ current: false }), KeepAlive: () => null };
-  fn((id) => (id === 'react' ? reactStub : /KeepAlive(\.jsx)?$/.test(id) ? keepAliveStub : require(id)), mod, mod.exports);
+  fn((id) => (id === 'react' ? reactStub : /KeepAlive(\.jsx)?$/.test(id) ? keepAliveStub : /usePointerMoved\.js$/.test(id) ? { usePointerMoved: () => () => false } : require(id)), mod, mod.exports);
   return mod.exports;
 }
 

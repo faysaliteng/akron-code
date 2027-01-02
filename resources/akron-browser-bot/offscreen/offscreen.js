@@ -72,7 +72,7 @@ async function encodeGif({ frames, width, height, delayMs }) {
 
 // The speech model runs in whisper-worker.js, its own thread, so this page and
 // the side panel (which share a thread) stay responsive while it works.
-const SPEECH_FAILED = "Speech recognition stopped unexpectedly";
+const SPEECH_FAILED = "The speech model stopped before it was done. Click the microphone and say it once more.";
 let whisperWorker = null;
 let nextTranscriptionId = 1;
 const pendingTranscriptions = new Map();

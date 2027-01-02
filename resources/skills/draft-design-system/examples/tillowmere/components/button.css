@@ -1,0 +1,27 @@
+/* <button class="button"> or <a class="button">; add "button-second" for further actions.
+   .is-hover, .is-focus and .is-pressed only show a state on the sample page. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: var(--space-s) var(--space-l);
+  border: 2px solid var(--color-action);
+  border-radius: var(--radius-control);
+  background: var(--color-action);
+  color: var(--color-on-action);
+  font: inherit;
+  font-weight: var(--weight-strong);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--motion-quick) var(--motion-curve);
+}
+.button:hover, .button.is-hover { border-color: var(--color-action-hover); background: var(--color-action-hover); }
+.button:active, .button.is-pressed { transform: translateY(1px); }
+.button.is-focus { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+
+.button-second { background: transparent; color: var(--color-action); }
+.button-second:hover, .button-second.is-hover { color: var(--color-on-action); }
+
+.button:disabled { border-color: var(--color-surface-quiet); background: var(--color-surface-quiet); color: var(--color-text-quiet); cursor: not-allowed; transform: none; }
+.button[aria-busy="true"] { cursor: progress; }

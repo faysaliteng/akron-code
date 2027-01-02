@@ -218,7 +218,7 @@ function loadCatalogProviders() {
     }
     for (const [id, meta] of Object.entries(cat.platforms || {})) {
       if (PROVIDERS[id] || !meta || !meta.baseUrl) continue;
-      // OmniRoute-sourced platforms carry their free model ids on the platform row.
+      // The platforms from OmniRoute carry their free model ids on the platform row.
       const models = (byPlat[id] && byPlat[id].length) ? byPlat[id]
         : (Array.isArray(meta.models) ? meta.models.filter((m) => typeof m === 'string').slice(0, 40) : []);
       out[id] = {

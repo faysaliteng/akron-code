@@ -173,7 +173,9 @@ function turnRecorder({ messages = [], routingMode = '', swarm = false, trivial 
   const last = users[users.length - 1];
   // An automation's request carries a standing note for the model; it is not
   // part of what the user asked.
-  const prompt = clean(textOf(last && last.content).replace(/^\[Automation run — unattended[^\]]*\]\s*/, ''));
+  // Nor is the note of the last steps, or the text of an attached file (user-words.js).
+  const { plainWords } = require('./user-words');
+  const prompt = clean(plainWords(textOf(last && last.content).replace(/^\[Automation run — unattended[^\]]*\]\s*/, '')));
   const startedAt = now();
   const st = { model: '', route: null, dispatch: null, tools: [], toolIds: new Set(), toolCalls: 0, team: false, failovers: [], usage: null, written: false };
 
@@ -201,6 +203,7 @@ function turnRecorder({ messages = [], routingMode = '', swarm = false, trivial 
   return {
     see(evt) {
       if (!evt || st.written) return;
+      if (evt.type === 'model' && evt.ownComputer === true) local = true; // Auto or the Orchestrator picked a model on this computer
       if (evt.type === 'model' && evt.model) {
         st.model = String(evt.model).split('::').pop().slice(0, 80);
         const a = evt.autoRouted;
@@ -322,9 +325,9 @@ function importHistory(conversations, { isTrivial = () => false, isLocal = isLoc
       userTurns += 1;
       const a = ms.slice(i + 1).find((m) => m && m.role !== 'user');
       if (!a || a.role !== 'assistant') continue;
-      if (convLocal || isLocal(a.provider) || isLocal(a.providerId) || isLocal(a.baseURL)) { skipped += 1; continue; }
+      if (convLocal || a.localModel === true || isLocal(a.provider) || isLocal(a.providerId) || isLocal(a.baseURL)) { skipped += 1; continue; }
       const ref = `h:${c.id}:${a.id || i}`;
-      const raw = textOf(u.content).replace(/^\[Automation run — unattended[^\]]*\]\s*/, '');
+      const raw = require('./user-words').plainWords(textOf(u.content).replace(/^\[Automation run — unattended[^\]]*\]\s*/, ''));
       const prompt = clean(raw);
       if (!prompt || have.has(ref)) { skipped += 1; continue; }
       const calls = Array.isArray(a.tools) ? a.tools.filter((t) => t && t.name) : [];
@@ -352,7 +355,7 @@ function taskOf(messages) {
   try {
     if (!collecting()) return '';
     const lu = [...(messages || [])].reverse().find((m) => m && m.role === 'user');
-    return clean(textOf(lu && lu.content), 400);
+    return clean(require('./user-words').plainWords(textOf(lu && lu.content)), 400);
   } catch (_) { return ''; }
 }
 

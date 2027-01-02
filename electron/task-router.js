@@ -463,12 +463,14 @@ function extractLatestUserPrompt(messages) {
     const m = arr[i];
     if (!m || m.role !== 'user' || m._syntheticImageRead) continue;
     const c = m.content;
-    if (typeof c === 'string') return c;
+    // The person's words: after real work the note of its steps stands in front of them (user-words.js).
+    const words = require('./user-words').userWordsOnly;
+    if (typeof c === 'string') return words(c);
     if (Array.isArray(c)) {
-      return c
+      return words(c
         .filter((p) => p && (p.type === 'text' || typeof p.text === 'string'))
         .map((p) => String(p.text || ''))
-        .join('\n')
+        .join('\n'))
         .trim();
     }
   }

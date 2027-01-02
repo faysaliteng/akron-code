@@ -48,6 +48,7 @@ function cannot() {
   look(path.join(root, 'src'));
   if (newest > built) return `dist is older than ${path.relative(root, which)} (npm run build)`;
   if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return 'no display';
+  if (!process.env.CI && process.env.AKRON_TEST_ELECTRON !== '1') return 'Electron is started on nobody\'s own computer (AKRON_TEST_ELECTRON=1 asks for it)';
   let bin = ''; try { bin = require('electron'); } catch (_) { return 'electron is not installed'; }
   return typeof bin === 'string' && fs.existsSync(bin) ? '' : 'electron is not installed';
 }

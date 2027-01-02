@@ -367,8 +367,9 @@ async function expand(cmd, argString, { cwd = process.cwd(), runBash = null } = 
 }
 
 // All built-in commands the GUI exposes, so the picker can merge filesystem
-// commands with the native ones. Mirrors Claude Code 2.1.x's registry: every
-// real, GUI-implementable command is listed here; terminal-only ones are not.
+// commands with the native ones. Who comes from Claude Code 2.1.x finds its
+// commands under the same names, as far as they make sense in a window; the
+// descriptions are our own.
 const BUILTIN = [
   // session
   { name: 'help', description: 'Show help' },
@@ -410,7 +411,7 @@ const BUILTIN = [
   { name: 'security-review', description: 'Security review of the diff' },
   { name: 'simplify', description: 'Simplify the changed code' },
   { name: 'advisor', description: 'Second opinion from the model' },
-  { name: 'btw', description: 'Ask a quick question without interrupting the main conversation.' },
+  { name: 'btw', description: 'Ask something on the side; the task in this chat goes on' },
   { name: 'recap', description: 'Recap this conversation' },
   { name: 'brief', description: 'Short brief of this conversation' },
   { name: 'goal', description: 'Run until the specified goal is completely finished.' },
@@ -445,7 +446,7 @@ const BUILTIN = [
   { name: 'automation', description: 'Guide me through creating an automated recurring or event-driven task', aliases: ['automations'], guiEquivalent: true },
   { name: 'workflows', description: 'Browse workflow history' },
   { name: 'toggle-memory', description: 'Toggle auto-memory for this session' },
-  { name: 'autocompact', description: 'Configure the auto-compact window' },
+  { name: 'autocompact', description: 'Choose when older messages are shortened' },
   { name: 'fast', description: 'Fast mode (lower reasoning effort)' },
   { name: 'code-review', description: 'Review a pull request or the diff' },
   { name: 'usage-credits', description: 'Session usage and credits', aliases: ['extra-usage'] },
