@@ -627,6 +627,7 @@ function createPhoneLink({ siteUrl = 'https://akroncode.dev', requestRenderer = 
     let opened = false;
     try { sock = legacy ? makeWs(relayUrl(siteUrl, s.roomId, room.auth)) : makeWs(relayUrl(siteUrl, s.roomId, room.auth, { header: true }), relayProtocols(room.auth)); } catch (e) { lastError = e.message; scheduleRetry(); return; }
     ws = sock;
+    require('./line-watch').watchLine(sock, { timers }); // a line that died without a word is ended, and made again
     // Bug 4: a frame queued before stop(), reset() or the kill switch is dropped when its turn comes. (Deliberately
     // shadows the outer handler: only this socket's frames pass, and only while the link is wanted.)
     const handle = (msg) => (ws === sock && wantOn ? handleRequest(msg) : false);

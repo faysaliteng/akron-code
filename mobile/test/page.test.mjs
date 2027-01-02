@@ -14,6 +14,21 @@ test('the page starts, connects, lists the chats and opens one', async () => {
   assert.equal(p.$('title').textContent, 'First');
 });
 
+// A phone that changes its network, or wakes, can begin a connection that nobody ever answers: no "open", no "close". Seen in
+// the iPhone walk of 2 Jan: back in the app, "Connecting…" for more than 25 s.
+test('a connection that is begun and never answered is given up, and the next one connects', async () => {
+  const p = await openPage(); await connected(p); const n = p.sockets.length;
+  p.net.hang = true; p.sockets.at(-1).end(1006); await until(() => p.sockets.length === n + 1, 'the next try', 4000); p.net.hang = false; await wait(300);
+  assert.equal(p.sockets.at(-1).readyState, 0, 'it hangs'); assert.match(p.$('sub').textContent, /Connecting/);
+  await until(() => p.$('dot').classList.contains('on'), 'connected again without anybody doing anything', 14000); assert.equal(p.sockets.length, n + 2, 'one try at a time');
+});
+
+test('a slow answer is waited for: nine seconds are not given up', async () => {
+  const p = await openPage(); await connected(p); const n = p.sockets.length;
+  p.net.hang = true; p.sockets.at(-1).end(1006); await until(() => p.sockets.length === n + 1, 'the next try', 4000); p.net.hang = false; await wait(9000);
+  const ws = p.sockets.at(-1); ws.readyState = 1; ws.onopen(); ws.hear(JSON.stringify({ t: 'peer', host: true, phones: 1 })); await connected(p); await wait(2000); assert.equal(p.sockets.length, n + 1); assert.equal(ws.readyState, 1, 'and it stays');
+});
+
 // ---------- the keyboard ----------
 // An iPhone (and a phone's browser) lays its keyboard over the page and pushes the page up so that the box is seen: seen in
 // the walk of 2 Jan, the chat's name, the connection and the menu were gone while typing, and the chat ran under the clock.

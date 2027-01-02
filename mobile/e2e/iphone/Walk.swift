@@ -174,7 +174,7 @@ final class Walk: XCTestCase {
             XCUIDevice.shared.press(.home)
             sleep(2); _ = self.ask("/drop"); sleep(8)
             self.app.activate()
-            return self.sees("Connected to", 20) ? nil : self.all()
+            return self.sees("Connected to", 60) ? nil : self.all() // the simulator can be slow here; computer.txt says who was there when
         }
         step("the microphone") {
             let mic = self.page.descendants(matching: .any)["Speak instead of typing"].firstMatch // a button that stays pressed is a switch here

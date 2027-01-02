@@ -38,6 +38,8 @@ async function main([relayPort, askPort]) {
     if (q.op === 'stop') { const r = runs.get(q.convId); if (r) r.stop(); return { ok: true }; }
     return { ok: true };
   };
+  const say = (t) => console.log(`${new Date().toISOString().slice(11, 23)} ${t}`); let was = Date.now(); let who = '';
+  setInterval(() => { const t = Date.now(); if (t - was > 1200) say(`this program stood still for ${t - was} ms`); was = t; const w = `computer ${relay.hosted() ? 'there' : 'away'}, phones ${relay.phones()}`; if (w !== who) say(who = w); }, 200).unref(); // a red step can then tell the machine from the app
   link = createPhoneLink({ siteUrl: relay.site, permGate, version: '1.9.1', requestRenderer }); link.start();
   const invites = createInvites({ siteUrl: relay.site, readPairing: () => readState() });
   const says = { '/invite': async () => { const i = invites.link(); await sleep(500); return i.url; }, '/count': () => relay.phones(), '/drop': () => relay.drop(), '/shut': () => relay.shut(true), '/open': () => relay.shut(false), '/ran': () => ran.length, '/sealed': () => (relay.seen.open.length ? `not sealed: ${relay.seen.open[0]}` : `sealed ${relay.seen.frames}`) };

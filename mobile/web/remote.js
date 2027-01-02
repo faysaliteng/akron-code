@@ -203,6 +203,8 @@ function setDot() {
 // the desktop (hunt 43), the delay is reset only once a socket has stayed open STABLE_MS; otherwise it keeps doubling to
 // RETRY_MAX, and the relay's rate limit gets at least RATE_LIMIT_WAIT.
 export const RETRY_MIN = 1000, RETRY_MAX = 30000, STABLE_MS = 30000, RATE_LIMIT_WAIT = 5000;
+/** So long an answer to a new connection is waited for; twice and four times as long after one and two failures. */
+export const CONNECT_MS = 10000;
 /** After a close with `code`: the { delay } before the next connect and the { retry } that follows it. */
 export function retryAfterClose(retry, code) {
   let delay = Math.min(RETRY_MAX, Math.max(RETRY_MIN, Number(retry) || RETRY_MIN));
@@ -265,6 +267,13 @@ function connect() {
     clearTimeout(state.retryTimer); state.retryTimer = setTimeout(connect, state.retry); state.retry = next.retry;
   };
   ws.onerror = () => {};
+  // A phone that wakes or changes its network can begin a connection that nobody ever answers: neither "open" nor "close" comes,
+  // and the page stood at "Connecting…". It is given up; each time it gets longer, so a slow network is not shut out.
+  setTimeout(() => {
+    if (state.ws !== ws || ws.readyState !== 0) return;
+    const closed = ws.onclose; ws.onopen = ws.onmessage = ws.onclose = null; try { ws.close(); } catch (_) {}
+    closed({ code: 1006 });
+  }, CONNECT_MS * 2 ** Math.min(2, state.failed || 0));
 }
 
 // Coming back to the app, or the phone changing networks: a phone freezes an app it does not show and drops its connection,
