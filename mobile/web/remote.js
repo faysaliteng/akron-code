@@ -233,7 +233,7 @@ function connect() {
   // merely offline (a WebSocket cannot tell a 404 from a refused header), and the relay has taken the header since hunt 43.
   const ws = state.room.demo ? new NATIVE.demo.Socket() : new WebSocket(`${base}/v1/relay?room=${state.room.roomId}&role=phone`, [RELAY_PROTOCOL, `auth.${state.auth}`]);
   state.ws = ws;
-  ws.onopen = () => { state.up = true; state.failed = 0; setDot(); pushRegister(ws); clearTimeout(state.stableTimer); state.stableTimer = setTimeout(() => { state.stableTimer = null; if (state.ws === ws && state.up) state.retry = RETRY_MIN; }, STABLE_MS); };
+  ws.onopen = () => { state.up = true; state.failed = 0; turnsOver.clear(); /* what began while this page was away was not heard */ setDot(); pushRegister(ws); clearTimeout(state.stableTimer); state.stableTimer = setTimeout(() => { state.stableTimer = null; if (state.ws === ws && state.up) state.retry = RETRY_MIN; }, STABLE_MS); };
   // Item 82 F45: each frame's opening was awaited on its own, so live events could be handled out of
   // order (text pieces swapped, a "✗" before its row). Frames are opened one after another.
   let openChain = Promise.resolve();
@@ -248,7 +248,7 @@ function connect() {
     openChain = openChain.then(() => open(state.key, text, { guard })).then((msg) => {
       if (!msg) return;
       if (msg.re && state.pending.has(msg.re)) { const p = state.pending.get(msg.re); state.pending.delete(msg.re); clearTimeout(p.t); msg.ok ? p.resolve(msg.result) : p.reject(new Error(msg.error === 'unknown request' ? OLD_DESKTOP : (msg.error || 'failed'))); return; }
-      if (msg.ev) onEvent(msg);
+      if (msg.ev) { noteTurn(msg); onEvent(msg); }
     }).catch(() => {});
   };
   ws.onclose = (e) => {
@@ -335,7 +335,8 @@ function localNotify(title, body, extra) {
 // new send with a new rid, so a deliberate repeat is never swallowed as a duplicate.
 function sendRid(scope, text, field = null) {
   const t = state.sendTry;
-  if (t && t.scope === scope && t.text === text && t.field === field && Date.now() - t.at < 9 * 60000) return t.rid;
+  if (t && t.scope === scope && t.text === text && t.field === field && Date.now() - t.at < 9 * 60000) { t.again = true; return t.rid; }
+  if (t) t.again = false;
   const rid = `${SESSION_ID}.s${state.nextId++}`;
   const attempt = { scope, text, rid, at: Date.now(), field };
   state.sendTry = attempt;
@@ -528,7 +529,7 @@ function drawChats() {
   for (const c of state.chats) {
     const li = document.createElement('li');
     const asks = [...state.perms.values(), ...state.asks.values()].some((p) => p.convId === c.id);
-    li.innerHTML = `<button type="button"><span class="t">${esc(c.title)}</span><span class="m">${c.running ? '<span class="badge">working</span>' : ''}${asks ? '<span class="badge ask">needs you</span>' : ''}${esc(ago(c.updatedAt))} · ${c.messages} messages</span></button>`;
+    li.innerHTML = `<button type="button"><span class="t">${esc(c.title)}</span><span class="m">${c.running && !turnsOver.has(c.id) ? '<span class="badge">working</span>' : ''}${asks ? '<span class="badge ask">needs you</span>' : ''}${esc(ago(c.updatedAt))} · ${c.messages} messages</span></button>`;
     li.firstChild.onclick = () => openChat(c.id);
     ul.appendChild(li);
   }
@@ -557,6 +558,10 @@ function renderMsg(m) {
 // away and the chat ended at the question. A copy taken right after a turn now counts only when it has
 // the answer; until then the page keeps what it showed and asks again, a few times.
 export const ANSWER_WAITS = [300, 700, 1500, 3000];
+// The chats whose turn is over, as the computer said. It says "done" a moment before it has put the turn away: its copy (and its
+// list) still reads "running" then, without the question and the answer. Drawn, that stood at "Akron is working…" for good.
+const turnsOver = new Set();
+function noteTurn(e) { if (e.ev === 'done' || e.ev === 'error') turnsOver.add(e.convId); else if (e.ev === 'user' || e.ev === 'delta' || e.ev === 'tool') turnsOver.delete(e.convId); }
 /** Whether the computer's copy of a chat has the end of its last turn (the newest message is not the question). */
 export function answerKept(c) {
   if (!c || c.running) return true; // a turn running again: draw it as it is
@@ -575,9 +580,10 @@ async function openChat(convId, { afterTurn = 0 } = {}) {
     // Another chat (or the list) was opened while this one was on its way: it must not be drawn over it.
     if (state.view !== 'chat' || state.convId !== convId) return;
     if (afterTurn && movedOn()) return;
-    if (afterTurn && afterTurn <= ANSWER_WAITS.length && !answerKept(c)) {
-      setTimeout(() => openChat(convId, { afterTurn: afterTurn + 1 }), ANSWER_WAITS[afterTurn - 1]);
-      return;
+    const early = Boolean(c.running) && turnsOver.has(convId); // the finished turn is not put away yet: asked again until it is, less and less often
+    if (early || (afterTurn && afterTurn <= ANSWER_WAITS.length && !answerKept(c))) {
+      const k = Math.max(1, afterTurn); setTimeout(() => openChat(convId, { afterTurn: k + 1 }), ANSWER_WAITS[k - 1] || Math.min(30000, 3000 * 2 ** (k - ANSWER_WAITS.length)));
+      if (afterTurn) return;
     }
     $('title').textContent = c.title;
     const box = $('msgs');
@@ -591,8 +597,10 @@ async function openChat(convId, { afterTurn = 0 } = {}) {
       for (const tl of (m.tools || []).filter((x) => !OWN_LIST.test(x.name || ''))) box.appendChild(toolRow(tl.name, tl.arg, '', tl.failed, tl.declined));
       if (m.text || (m.files || []).length || m.stopped) box.appendChild(renderMsg(m));
     }
+    // An order of this phone that waits for its turn is not in the copy yet: it is drawn when its turn begins.
+    if (state.ownSend) { const last = c.messages.filter((m) => m.role === 'user').pop(); state.ownSend.drawn = Boolean(last) && sameUserText(last.text, state.ownSend.text); }
     state.live = null;
-    setRunning(Boolean(c.running));
+    setRunning(Boolean(c.running) && !early);
     refreshSetLabel();
     for (const p of state.perms.values()) if (p.convId === convId) showPerm(p);
     for (const q of state.asks.values()) if (q.convId === convId) showAsk(q);
@@ -868,14 +876,14 @@ function onEvent(e) {
   if (e.ev === 'user') {
     const text = String(e.text || '').trim();
     // Hunt 46: the computer sends at most USER_TEXT_MAX characters of it, so both sides are compared at that cut.
-    const own = state.ownSend && sameUserText(state.ownSend.text, text) && Date.now() - state.ownSend.at < 60000;
+    const own = state.ownSend && sameUserText(state.ownSend.text, text) && Date.now() - state.ownSend.at < 60000 ? state.ownSend : null;
     const users = document.querySelectorAll('#msgs .msg.user');
     const lastMsg = [...document.querySelectorAll('#msgs .msg')].pop();
     const shown = lastMsg && lastMsg.classList.contains('user') && users.length && sameUserText(users[users.length - 1].dataset.text, text);
     if (own) state.ownSend = null;
-    if (text && !own && !shown) {
-      state.live = null;
-      $('msgs').insertBefore(renderMsg({ role: 'user', text }), document.querySelector('.working'));
+    if (text && (own ? !own.drawn : !shown)) { // one's own, too, when the turn began before the computer's yes to it was here
+      state.live = null; if (own) own.drawn = true;
+      $('msgs').insertBefore(renderMsg({ role: 'user', text: own ? own.text : text }), document.querySelector('.working'));
     }
     setRunning(true); scrollDown();
     return;
@@ -1246,13 +1254,16 @@ $('composer').onsubmit = async (ev) => {
   if (text.length > MESSAGE_MAX) { toast(TOO_LONG); return; } // hunt 53 (2): refused here, with the counter saying by how much
   $('sendBtn').disabled = true;
   if (state.choosing) try { await state.choosing; } catch (_) { $('sendBtn').disabled = showCount().over; return; } // refused: it said why, the message stays in the box
-  state.ownSend = { text, at: Date.now() }; // the computer's word that the turn started does not draw it twice
+  const tried = state.sendTry;
+  state.ownSend = { text, at: Date.now() }; const own = state.ownSend; // the computer's word that the turn started does not draw it twice
   try {
     await request('send', { convId, text, rid: sendRid(convId, text, $('input')) });
     state.sendTry = null;
     if ($('input').value.trim() === text) { $('input').value = ''; autoGrow(); }
-    if (state.convId === convId) { // another chat may have been opened while this was on its way
-      state.live = null;
+    // Sent before, and the line broke before the yes: the computer may have answered it long ago. The chat as it is there.
+    if (tried && tried.again && !own.drawn && state.convId === convId) openChat(convId, { afterTurn: 1 });
+    else if (state.convId === convId && !own.drawn) { // (not drawn when its turn began first) another chat may have been opened while this was on its way
+      state.live = null; own.drawn = true;
       $('msgs').insertBefore(renderMsg({ role: 'user', text }), document.querySelector('.working'));
       setRunning(true); scrollDown();
     }

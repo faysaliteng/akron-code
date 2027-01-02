@@ -134,6 +134,71 @@ test('a turn that fails ends on the phone: no "working", no Stop, and the reason
   await until(() => /This reply failed: the key is not right/.test(p.$('msgs').textContent), 'the reason in the chat');
 });
 
+// The Chrome walk of 2 Jan: a turn's "done" comes a moment before the computer has put the turn away. Its copy of the chat then
+// still says "running" and has neither the question nor the answer; the page drew it, and stood at "Akron is working…" for good.
+const turn1 = [{ role: 'user', text: 'Hello', ts: 1 }, { role: 'assistant', text: 'Hi.', ts: 2 }]; const turn2 = [...turn1, { role: 'user', text: 'And in autumn?', ts: 3 }, { role: 'assistant', text: 'Less sun.', ts: 4, model: 'made-up-1' }];
+test('a copy taken before the computer has put the turn away is not drawn: question and answer stay, and nothing "works" for good', async () => {
+  let copy = { running: false, messages: turn1 }; const p = await openPage({ open: () => ({ id: 'c1', title: 'First', ...copy }) }); await connected(p); await p.openChat();
+  p.$('input').value = 'And in autumn?'; await p.$('composer').onsubmit({ preventDefault() {} }); await p.say({ ev: 'user', convId: 'c1', text: 'And in autumn?' }); await p.say({ ev: 'delta', convId: 'c1', text: 'Less sun.' });
+  copy = { running: true, messages: turn1 }; await p.say({ ev: 'done', convId: 'c1' }); await wait(150);
+  assert.match(p.$('msgs').textContent, /And in autumn\?.*Less sun\./s, 'both stay'); assert.equal(p.$('stopBtn').hidden, true); assert.ok(!p.doc.querySelector('.working'));
+  copy = { running: false, messages: turn2 }; await until(() => /made-up-1/.test(p.$('msgs').textContent), 'the finished copy, with who answered', 3000); assert.equal(p.$('msgs').querySelectorAll('.msg').length, 4); assert.equal(p.$('stopBtn').hidden, true);
+});
+test('a computer that needs long to put the turn away: the page asks less and less often, and then has it', async () => {
+  let copy = { running: false, messages: turn1 }; const p = await openPage({ open: () => ({ id: 'c1', title: 'First', ...copy }) }); await connected(p); await p.openChat();
+  await p.say({ ev: 'user', convId: 'c1', text: 'And in autumn?' }); await p.say({ ev: 'delta', convId: 'c1', text: 'Less sun.' }); copy = { running: true, messages: turn1 }; const before = p.ops().filter((o) => o === 'open').length;
+  await p.say({ ev: 'done', convId: 'c1' }); await wait(6500); assert.ok(!p.doc.querySelector('.working')); assert.match(p.$('msgs').textContent, /Less sun/); assert.ok(p.ops().filter((o) => o === 'open').length - before <= 6, 'not a flood of questions');
+  copy = { running: false, messages: turn2 }; await until(() => /made-up-1/.test(p.$('msgs').textContent), 'the finished copy', 8000);
+});
+test('a next turn that starts at once is shown as working, and its words stay', async () => {
+  let copy = { running: false, messages: turn1 }; const p = await openPage({ open: () => ({ id: 'c1', title: 'First', ...copy }) }); await connected(p); await p.openChat();
+  await p.say({ ev: 'user', convId: 'c1', text: 'One' }); await p.say({ ev: 'delta', convId: 'c1', text: 'First answer' }); copy = { running: true, messages: turn1 }; await p.say({ ev: 'done', convId: 'c1' });
+  await p.say({ ev: 'user', convId: 'c1', text: 'Two' }); await p.say({ ev: 'delta', convId: 'c1', text: 'Second answer' }); await wait(1300);
+  assert.match(p.$('msgs').textContent, /First answer.*Two.*Second answer/s); assert.equal(p.$('stopBtn').hidden, false); assert.ok(Boolean(p.doc.querySelector('.working')));
+});
+test('a chat opened by hand while it works shows that it works', async () => {
+  const p = await openPage({ open: () => ({ id: 'c1', title: 'First', running: true, messages: turn1 }) }); await connected(p); await p.openChat(); await wait(50); assert.equal(p.$('stopBtn').hidden, false); assert.ok(Boolean(p.doc.querySelector('.working')));
+});
+// The computer's word that it took the order can come after the turn itself is over: a turn that fails at once, or the same
+// order sent again after the line broke (the computer knows it and only says yes).
+for (const end of ['done', 'error']) test(`the turn is over (${end}) before the computer's yes to the order arrives: nothing "works" for good`, async () => {
+  let yes; let copy = { running: false, messages: turn1 }; const p = await openPage({ computer: (m) => (m.op === 'send' ? new Promise((r) => { yes = () => r({ ok: true }); }) : undefined), open: () => ({ id: 'c1', title: 'First', ...copy }) }); await connected(p); await p.openChat();
+  p.$('input').value = 'And in autumn?'; const sent = p.$('composer').onsubmit({ preventDefault() {} }); await until(() => yes, 'the order at the computer'); await p.say({ ev: 'user', convId: 'c1', text: 'And in autumn?' });
+  copy = { running: false, messages: turn2 }; await p.say({ ev: end, convId: 'c1', message: 'no model' }); await wait(60); yes(); await sent; await wait(1200);
+  assert.ok(!p.doc.querySelector('.working')); assert.equal(p.$('stopBtn').hidden, true); assert.equal(p.$('msgs').textContent.split('And in autumn?').length - 1, 1, 'the question stands there once'); assert.equal(p.$('input').value, '');
+});
+
+test('the words of an answer that come before the yes stand under their question', async () => {
+  let yes; const p = await openPage({ computer: (m) => (m.op === 'send' ? new Promise((r) => { yes = () => r({ ok: true }); }) : undefined), open: () => ({ id: 'c1', title: 'First', running: false, messages: turn1 }) }); await connected(p); await p.openChat();
+  p.$('input').value = 'And in autumn?'; const sent = p.$('composer').onsubmit({ preventDefault() {} }); await until(() => yes, 'the order at the computer');
+  await p.say({ ev: 'user', convId: 'c1', text: 'And in autumn?' }); await p.say({ ev: 'delta', convId: 'c1', text: 'Less ' }); yes(); await sent; await p.say({ ev: 'delta', convId: 'c1', text: 'sun.' });
+  assert.match(p.$('msgs').textContent, /Hi\.And in autumn\?Less sun\.Akron is working/);
+});
+test('the same order sent again after the line broke: the computer knows it, and the phone shows the chat as it is there', async () => {
+  let copy = { running: false, messages: turn1 }; let n = 0; const p = await openPage({ computer: (m) => (m.op === 'send' ? (++n === 1 ? null : { ok: true }) : undefined), open: () => ({ id: 'c1', title: 'First', ...copy }) }); await connected(p); await p.openChat();
+  p.$('input').value = 'And in autumn?'; const first = p.$('composer').onsubmit({ preventDefault() {} }); await until(() => n === 1, 'the order at the computer'); p.sockets.at(-1).end(1006); await first; assert.equal(p.$('input').value, 'And in autumn?', 'it stays in the box');
+  copy = { running: false, messages: turn2 }; await connected(p); await until(() => /Less sun/.test(p.$('msgs').textContent), 'the chat after the break', 5000);
+  await p.$('composer').onsubmit({ preventDefault() {} }); await wait(200); const [a, b] = p.heard.filter((m) => m.op === 'send'); assert.equal(a.rid, b.rid);
+  assert.ok(!p.doc.querySelector('.working')); assert.equal(p.$('msgs').textContent.split('And in autumn?').length - 1, 1); assert.equal(p.$('input').value, '');
+});
+test('the same order sent again that never reached the computer: it begins now, stands there once, and works', async () => {
+  let n = 0; const p = await openPage({ computer: (m) => (m.op === 'send' ? (++n === 1 ? null : { ok: true }) : undefined), open: () => ({ id: 'c1', title: 'First', running: false, messages: turn1 }) }); await connected(p); await p.openChat();
+  p.$('input').value = 'And in autumn?'; const first = p.$('composer').onsubmit({ preventDefault() {} }); await until(() => n === 1, 'the order'); p.sockets.at(-1).end(1006); await first; await connected(p);
+  await p.$('composer').onsubmit({ preventDefault() {} }); await wait(100); await p.say({ ev: 'user', convId: 'c1', text: 'And in autumn?' }); await p.say({ ev: 'delta', convId: 'c1', text: 'Less sun.' }); await wait(500);
+  assert.match(p.$('msgs').textContent, /^HelloHi\.And in autumn\?Less sun\.Akron is working…$/);
+});
+for (const ms of [0, 150]) test(`an order sent while the first turn works keeps its place when its own turn comes (${ms} ms later)`, async () => {
+  let copy = { running: false, messages: turn1 }; const p = await openPage({ open: () => ({ id: 'c1', title: 'First', ...copy }) }); await connected(p); await p.openChat();
+  await p.say({ ev: 'user', convId: 'c1', text: 'And in autumn?' }); await p.say({ ev: 'delta', convId: 'c1', text: 'Less sun.' }); p.$('input').value = 'And in winter?'; await p.$('composer').onsubmit({ preventDefault() {} });
+  copy = { running: false, messages: turn2 }; await p.say({ ev: 'done', convId: 'c1' }); await wait(ms); await p.say({ ev: 'user', convId: 'c1', text: 'And in winter?' }); await p.say({ ev: 'delta', convId: 'c1', text: 'None.' }); await wait(500);
+  const text = p.$('msgs').textContent; assert.match(text, /And in autumn\?.*Less sun\..*And in winter\?None\./s); assert.equal(text.split('And in winter?').length - 1, 1);
+});
+test('the chat list does not say "working" for a turn whose end was heard, and does for one that works', async () => {
+  const chats = [{ id: 'c1', title: 'First', updatedAt: 1, running: true, messages: 2 }]; const p = await openPage({ chats }); await connected(p); await until(() => /working/.test(p.$('chatList').textContent), 'it works');
+  await p.say({ ev: 'done', convId: 'c1' }); await until(() => !/working/.test(p.$('chatList').textContent), 'the end', 1500);
+  await p.say({ ev: 'user', convId: 'c1', text: 'Next' }); await until(() => /working/.test(p.$('chatList').textContent), 'the next turn', 1500);
+});
+
 // ---------- reading while an answer grows ----------
 test('a reader who scrolled up is not pulled down by a growing answer; one at the end is', async () => {
   const p = await openPage(); await connected(p); await p.openChat();
