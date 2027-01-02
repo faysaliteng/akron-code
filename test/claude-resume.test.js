@@ -37,6 +37,12 @@ test('no resume when the cache is cold, settings changed, history was edited or 
   assert.equal(cr.planResume('c1', { key: 'k', incoming: next, now: 2000 }).reason, 'no_session');
 });
 
+test('a deleted chat leaves neither of its two sessions behind, and what was said in it goes with them', () => {
+  cr.record('gone', { sessionId: 'sess-full', key: 'k', history: hist, now: 1000 }); cr.record('gone#solo', { sessionId: 'sess-solo', key: 'k', history: hist, now: 2000 }); cr.record('gone2#solo', { sessionId: 'sess-2', key: 'k', history: hist, now: 2000 });
+  assert.equal(cr.forgetChat('gone'), true); assert.equal(cr.forgetChat('gone'), false);
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(cr.file(), 'utf8')).entries).filter((k) => k.startsWith('gone')), ['gone2#solo']);
+});
+
 test('Akron-made sessions are owned and the Claude Code import skips them', () => {
   cr.record('c2', { sessionId: 'akron-made-1', key: 'k', history: hist, now: 5000 });
   assert.equal(cr.isOwned('akron-made-1'), true);

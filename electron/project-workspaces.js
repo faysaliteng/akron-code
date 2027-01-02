@@ -27,7 +27,7 @@ function run(cmd, args, { cwd, timeout = 60000 } = {}) {
     });
   });
 }
-const git = (args, cwd, timeout) => run('git', args, { cwd, timeout });
+const git = (args, cwd, timeout) => require('./git-turns').inTurn(args, cwd, (a) => run('git', a, { cwd, timeout }), (r) => (r.ok ? '' : r.stderr || 'failed'));
 const firstError = (r) => (r.stderr.split('\n').find((l) => /fatal|error/i.test(l)) || r.stderr.split('\n').pop() || '').replace(/^(fatal|error):\s*/i, '');
 
 /** `gh` installed and signed in? Cached for a minute. `runner` stands in for the CLI in tests. */

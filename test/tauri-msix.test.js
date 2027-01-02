@@ -46,9 +46,9 @@ test('AppxManifest: Partner Center identity, full trust, the shell as entry poin
 test('the package holds the app, its seal and everything that lies beside the program', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-msix-'));
   const put = (rel) => { const f = path.join(dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, rel); };
-  for (const f of ['target/release/akron-code.exe', 'target/release/akron-node.exe', 'stage/app/electron/main.js', 'stage/res/app.seal', 'stage/res/runtimes/node/node.exe']) put(f);
+  for (const f of ['target/release/akron-code.exe', 'target/release/akron-node.exe', 'stage/app/electron/main.js', 'stage/res/app.seal', 'stage/res/licenses/README.txt', 'stage/res/runtimes/node/node.exe']) put(f);
   const made = layout({ targetDir: path.join(dir, 'target'), out: path.join(dir, 'out'), arch: 'x64', identity: storeIdentity({}), version: '1.0.0', stage: path.join(dir, 'stage') });
-  for (const f of ['akron-code.exe', 'akron-node.exe', 'app/electron/main.js', 'app.seal', 'runtimes/node/node.exe', 'AppxManifest.xml', 'Assets/StoreLogo.png']) assert.ok(fs.existsSync(path.join(made, f)), f);
+  for (const f of ['akron-code.exe', 'akron-node.exe', 'app/electron/main.js', 'app.seal', 'licenses/README.txt', 'runtimes/node/node.exe', 'AppxManifest.xml', 'Assets/StoreLogo.png']) assert.ok(fs.existsSync(path.join(made, f)), f);
 });
 
 test('makeappx comes from the newest Windows SDK, compared by number', () => {

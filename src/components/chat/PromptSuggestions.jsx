@@ -52,8 +52,8 @@ export function PromptSuggestions({ messages, enabled, withSummary = false, busy
     // A chip that only repeats the request just done is no next step (item 38b).
     const userAsked = from >= 0 && messages[from] && messages[from].role === 'user' ? String(messages[from].content || '') : '';
     const fresh = (list) => dropEchoes((Array.isArray(list) ? list : []).map(tidyChip).filter(Boolean), userAsked, facts.ran).slice(0, 3);
-    // Akron Tiny writes the recap on this computer when it is installed (no tokens);
-    // otherwise the selected model does, as before.
+    // Akron Tiny (on Akron's server) writes the recap when it is reachable (no tokens);
+    // otherwise the selected model does.
     const viaTiny = window.autobot.replyRecap
       ? window.autobot.replyRecap({ recent, withSummary }).catch(() => null)
       : Promise.resolve(null);

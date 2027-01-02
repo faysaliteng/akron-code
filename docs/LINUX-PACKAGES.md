@@ -1,10 +1,14 @@
 # Linux packages and repositories
 
-Akron Code ships for Linux as **AppImage**, **tar.gz**, **.deb** and **.rpm** (x64 and arm64), each
-with a detached GPG signature once the release key is set (`docs/SIGNING.md`), and through signed
-**apt** and **rpm** repositories on akroncode.dev, so `apt upgrade` / `dnf upgrade` keep it current.
+> **A plan, not online yet.** Today Akron Code comes for Linux as **AppImage** and **tar.gz** (x64 and arm64) from
+> https://akroncode.dev/download. The repositories and signatures below do not exist yet, so the commands in this
+> document do not work.
 
-## Install (for users)
+Akron Code will also come as **.deb** and **.rpm**, each file with a detached GPG signature once the release key is set
+(`docs/SIGNING.md`), and through signed **apt** and **rpm** repositories on akroncode.dev, so that `apt upgrade` and
+`dnf upgrade` keep it current.
+
+## Install (for users, once the repositories are online)
 
 Debian, Ubuntu, Kali, Mint:
 

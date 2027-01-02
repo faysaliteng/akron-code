@@ -40,10 +40,10 @@ whose request is fixed by the caller; they are recorded in the same ledger.
 | `commit-message` | Source Control > Generate | user presses Generate | cheap lane | 24,000 / 300; diff 20 KB, fair share per file |
 | `pr-summary` | Source Control > PR summary | user presses Generate | cheap lane | 32,000 / 900; diff 20 KB, fair share per file |
 | `terminal-command` | IDE terminal, Cmd-K | user asks for a command in plain English | cheap lane | 8,000 / 300; last output 3,000 chars, credential-looking lines removed |
-| `reply-summary` | chat, under a reply | after a reply, only with "Summary and next steps" on (off by default) | Akron Tiny when installed, else cheap lane | 8,000 / 360 |
-| `reply-suggestions` | chat, under a reply | after a reply, only with "Prompt suggestions" on (off by default) | Akron Tiny when installed, else cheap lane | 8,000 / 200 |
-| `memory-curate` | Memory > Curate | user presses Curate | Akron Tiny when installed, else cheap lane | 24,000 / 1,600 |
-| `attention-gate` | scheduler | before a scheduled task that has the attention gate on | Akron Tiny when installed, else cheap lane | 6,000 / 180 |
+| `reply-summary` | chat, under a reply | after a reply, only with "Summary and next steps" on (off by default) | Akron Tiny writes the recap when it can be reached, else cheap lane | 8,000 / 360 |
+| `reply-suggestions` | chat, under a reply | after a reply, only with "Prompt suggestions" on (off by default) | Akron Tiny writes the recap when it can be reached, else cheap lane | 8,000 / 200 |
+| `memory-curate` | Memory > Curate | user presses Curate | cheap lane | 24,000 / 1,600 |
+| `attention-gate` | scheduler | before a scheduled task that has the attention gate on | cheap lane | 6,000 / 180 |
 | `next-edit` | IDE editor | after an edit, only when a key or local model is set | cheap lane | 8,000 / 160 |
 | `inline-complete` | IDE ghost text (chat endpoint) | while typing in the IDE, cached and debounced | cheap lane (it used to be the chat model when no orchestrator was set) | 3,000 / 96 |
 | `fim-complete` | IDE ghost text (FIM endpoint) | while typing, when a FIM model is configured | the FIM model you set | metered only |
@@ -53,23 +53,25 @@ whose request is fixed by the caller; they are recorded in the same ledger.
 | `auto-review` | Auto permission mode | a risky tool call the rules cannot decide | small fast row, or Claude Haiku on a Claude subscription | 16,000 / 300 |
 | `route-classifier` | Smart Auto routing | an Auto turn the local rules cannot place | the router model you set (DeepSeek by default) | 8,000 / 60 through chatOnce; metered only on the DeepSeek HTTP path |
 | `prompt-enhance` | composer wand | you press the wand | the wand's own rows (DeepSeek, Gemini Flash, Sonnet) | 14,000 / 900 |
-| `compact` | `/compact` | you run `/compact` (automatic compaction writes a local digest, no call) | Akron Tiny when installed, else chat lane | 130,000 / 4,000 |
-| `side-question` | side chat pane | you ask a side question | Akron Tiny when installed, else chat lane | 60,000 / 1,200 |
-| `slash-command` | `/btw`, `/advisor`, `/recap`, `/brief` | you run the command | Akron Tiny when installed, else chat lane | 60,000 / 1,200 |
-| `history-answer` | History > Ask | you ask across past chats | Akron Tiny when installed, else chat lane | 40,000 / 1,600 |
-| `skill-extract` | Learn skill | you save a chat as a skill | Akron Tiny when installed, else chat lane | 40,000 / 1,200 |
+| `compact` | `/compact` | you run `/compact` (automatic compaction writes a local digest, no call) | chat lane | 130,000 / 4,000 |
+| `side-question` | side chat pane | you ask a side question | chat lane | 60,000 / 1,200 |
+| `slash-command` | `/btw`, `/advisor`, `/recap`, `/brief` | you run the command | chat lane | 60,000 / 1,200 |
+| `history-answer` | History > Ask | you ask across past chats | chat lane | 40,000 / 1,600 |
+| `skill-extract` | Learn skill | you save a chat as a skill | chat lane | 40,000 / 1,200 |
 | `verify-ui` | `verify_ui` tool | the agent calls `verify_ui` | the cheapest vision model of the account (never Akron Tiny: it cannot see images) | 20,000 / 700; images never cut |
-| `duet-review` | Duet review, PR webhook | you start a review, or a configured webhook fires | Akron Tiny when installed, else chat lane | 60,000 / 2,000 |
+| `duet-review` | Duet review, PR webhook | you start a review, or a configured webhook fires | chat lane | 60,000 / 2,000 |
 | `provider-test` | Settings > Providers > Test, Auto-pick ping, router key test | you press Test or Auto-pick | the model being tested | metered only (16 tokens out) |
 | `model-autopick` | Settings > Orchestrator > Auto-pick | you press Auto-pick (DeepSeek key only) | DeepSeek | metered only (1,500 out) |
 | `swoopdive-note` | a chat that works with SwoopDive | after a job on the screen that you corrected, or that followed another one within 15 minutes; each job is looked at once, and never with Memory off | cheap lane | 24,000 / 200; only what you typed, and the first words of its answers |
-| `chat-once` | any other one-shot call | on request | Akron Tiny when installed, else chat lane | 120,000 / 4,000 |
+| `chat-once` | any other one-shot call | on request | chat lane | 120,000 / 4,000 |
 
 ## Not side calls (no model, or part of your turn)
 
 - **Chat titles**: the first words of the first prompt, no model (`src/App.jsx`).
 - **Automatic compaction**: a local digest; only `/compact` asks a model.
-- **Akron Tiny**: runs on Akron's own Tiny server (since 1.7.78), zero tokens for the user.
+- **Akron Tiny**: runs on Akron's own Tiny server (since 1.7.78), zero tokens for the user. It gets small talk with the
+  last few chat lines, and your last message with the reply to it for the recap, and no other text: no side call in the
+  table above goes there.
 - **Turn-limit summary**, **Swarm fast path** and **Browser Bot extension turns**: part of the
   turn you started, metered with it.
 

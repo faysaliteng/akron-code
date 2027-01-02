@@ -11,6 +11,11 @@ const AdmZip = require('adm-zip');
 
 const EXTENSION_FOLDER_NAME = 'Akron Browser Bot';
 const BUNDLE_IGNORE_NAMES = new Set(['.gitattributes', '.gitignore', '.DS_Store', 'node_modules', 'package-lock.json']);
+// What only its makers need, left out of the app's package as well (package.json "build", extraResources).
+// tools/update.mjs stays: native/host.mjs loads it.
+const BUNDLE_LEFT_OUT = new Set(['.github', 'docs', 'screenshots', 'tests', 'tools/build-release.mjs', 'tools/seal-brand.mjs']);
+// Files that older versions wrote into the folder and that are no part of the extension any more.
+const BUNDLE_GONE = ['PARITY.md', 'docs/PARITY-VERIFICATION.md', 'docs/REVERSE_ENGINEERING.md'];
 
 function uint32LE(n) {
   const b = Buffer.alloc(4);
@@ -137,6 +142,7 @@ function collectExtensionFiles(dir, relBase = '', fsMod = fs) {
     if (/\.crx$/i.test(ent.name) || ent.name === 'HOW_TO_INSTALL.txt') continue;
     const abs = path.join(dir, ent.name);
     const rel = relBase ? `${relBase}/${ent.name}` : ent.name;
+    if (BUNDLE_LEFT_OUT.has(rel)) continue;
     if (ent.isDirectory()) {
       out.push(...collectExtensionFiles(abs, rel, fsMod));
     } else if (ent.isFile()) {
@@ -364,6 +370,7 @@ function writeExtensionBundleToDir(sourceDir, targetDir, crxRes, fsMod = fs) {
     fsMod.mkdirSync(path.dirname(targetFile), { recursive: true });
     fsMod.copyFileSync(f.abs, targetFile);
   }
+  for (const rel of BUNDLE_GONE) { try { fsMod.unlinkSync(path.join(targetDir, rel)); } catch (_) {} }
   fsMod.writeFileSync(path.join(targetDir, 'manifest.json'), crxRes.patchedManifestBuffer);
   fsMod.writeFileSync(path.join(targetDir, 'HOW_TO_INSTALL.txt'), buildHowToInstallText(targetDir, crxRes.extensionId), 'utf8');
 }
@@ -930,6 +937,7 @@ module.exports = {
   resolveStandaloneExtensionDir,
   profileExtensionDir,
   getBundledSourceExtensionDir,
+  collectExtensionFiles,
   loadOrCreateSigningKey,
   computeExtensionIdFromPublicKeyDer,
   buildCrx3Package,

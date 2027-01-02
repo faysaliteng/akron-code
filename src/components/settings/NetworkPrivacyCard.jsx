@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { policyChanged } from '../../utils/connectorIcons.js';
 import '../../styles/settings-wells.css'; // each group is a boxed sub-block (a carbon inset in Emerald Carbon)
 
 // Settings › Permissions & Privacy › Network & Privacy: every outbound connection
@@ -24,6 +25,7 @@ export function NetworkPrivacyCard({ Icon }) {
     try {
       const s = await api.netPolicySet(patch);
       if (!s || s.ok === false || !Array.isArray(s.optional)) { setErr((s && s.error) || 'The change was not saved.'); load(); return; }
+      policyChanged(s);
       if (mine === seqRef.current) setState(s);
     } catch (e) {
       setErr((e && e.message) || String(e));
@@ -35,7 +37,7 @@ export function NetworkPrivacyCard({ Icon }) {
   return (
     <div className="settings-card" data-testid="network-privacy-card">
       <h3>{Icon ? <Icon name="Globe" size={14} /> : null} Network &amp; Privacy</h3>
-      <p className="muted" style={{ marginTop: 0 }}>Every connection Akron itself makes. Your model providers are always used when you send a message; everything below can be turned off. Akron collects no usage telemetry; crash reports are sent only if you turn them on, and a problem report only when you click Send.</p>
+      <p className="muted" style={{ marginTop: 0 }}>The connections Akron itself makes. Your model providers are always used when you send a message. Everything below that has a checkbox can be turned off. Akron collects no usage telemetry; crash reports are sent only if you turn them on, and a problem report only when you click Send.</p>
       <label className="check" style={{ fontWeight: 600 }}>
         <input type="checkbox" checked={!!state.localOnly} onChange={(e) => set({ localOnly: e.target.checked })} data-testid="net-local-only" />
         {' '}Local-only — turn off every optional connection (updates, model-list refresh, web search, link previews, keyless images, connector auto-connect, Remote Control, push alerts, crash and problem reports, settings sync, light-installer downloads)

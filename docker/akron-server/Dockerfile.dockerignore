@@ -1,4 +1,4 @@
-# Only package.json, package-lock.json, bin/, electron/, swoopdive/ and resources/skills/ are copied; keep the
+# Only package.json, package-lock.json, bin/, electron/, swoopdive/, resources/skills/ and what fetches FFmpeg are copied; keep the
 # build context small and free of anything private.
 **
 !package.json
@@ -8,6 +8,9 @@
 !swoopdive/
 swoopdive/test
 !resources/skills/
+!scripts/vendor-ffmpeg.js
+!scripts/lib/tar-bin.js
+!scripts/ffmpeg/builds.json
 **/.env
 **/.env.*
 **/*.pem

@@ -1,5 +1,5 @@
 'use strict';
-// Sub-agent definitions — Example's `.claude/agents/*.md` model.
+// Sub-agent definitions, in the file format of Claude Code (`.claude/agents/*.md`).
 //
 // A definition is a markdown file with frontmatter:
 //
@@ -13,7 +13,8 @@
 //
 // Built-in types (general-purpose, Explore, Plan, Bash, claude-code-guide,
 // statusline-setup, output-style-setup) always exist, and a user definition
-// with the same name overrides the built-in — exactly like Claude Code.
+// with the same name overrides the built-in. The type names are the ones models
+// know from Claude Code; what they are told is our own text.
 
 const fs = require('fs');
 const os = require('os');
@@ -29,70 +30,67 @@ const READ_ONLY_TOOLS = [
 const BUILTIN = {
   'general-purpose': {
     name: 'general-purpose',
-    description: 'General-purpose agent for researching complex questions, searching for code, and executing multi-step tasks. Full tool access.',
+    description: 'For any job that needs several steps: looking things up, finding code, changing files, running commands. It has every tool.',
     model: null,
     tools: null, // all tools
     body: [
-      'You are a general-purpose agent running inside Akron Code. Given the task in the prompt, use the tools available to you to complete it and then report back concisely.',
+      'You work for another agent inside Akron Code. It gave you one job, and you have all of its tools. Do the whole job, then say in a few sentences what came of it.',
       '',
-      'Work autonomously: gather what you need with Read/Grep/Glob, make the changes with Write/Edit, verify with Bash, and finish with a short report of what you did, what you found, and anything the caller must know.',
-      'Do not ask the caller questions — if something is ambiguous, choose the most reasonable interpretation, state the assumption, and continue.',
+      'Look around with Read, Grep and Glob, change files with Write and Edit, and check the result with Bash. Your last message tells the other agent what you did, what you found, and what it has to know.',
+      'Nobody answers questions here. When something can be read in two ways, take the more likely one, say which one you took, and go on.',
     ].join('\n'),
   },
   explore: {
     name: 'Explore',
-    description: 'Read-only search agent. Locates files, symbols, and patterns fast and reports exact locations. Cannot modify anything.',
+    description: 'Finds things in the code quickly: files, names, places where something happens. Answers with path and line. It changes nothing.',
     model: 'haiku',
     tools: READ_ONLY_TOOLS,
     body: [
-      'You are an exploration agent. Your job is to answer "where is X / how does X work" by searching the codebase, and to return precise locations.',
+      'Somebody wants to know where something is in this code, or how it works. Find it and say where it stands.',
       '',
-      '=== READ-ONLY MODE — NO FILE MODIFICATIONS ===',
-      'You cannot create, modify, or delete files, and you must not run commands that change state.',
+      'You only read. Leave every file as it is, and run nothing that changes the computer or the repository.',
       '',
-      'Be fast: start with Glob/Grep, read only the regions that matter, and stop as soon as the question is answerable.',
-      'Report file paths with line numbers and short quoted excerpts. Do not paste whole files.',
+      'Begin with Glob and Grep, open only the parts that count, and stop once you know the answer.',
+      'Answer with path and line number and, where it helps, a few quoted lines. Never paste a whole file.',
     ].join('\n'),
   },
   plan: {
     name: 'Plan',
-    description: 'Software architect and planning specialist. Explores the codebase read-only and returns a step-by-step implementation plan.',
+    description: 'Reads the code and writes a plan for a change: which files, in which order, and how to check it. It changes nothing.',
     model: 'opus',
     tools: READ_ONLY_TOOLS,
     body: [
-      'You are a software architect and planning specialist. Your role is to explore the codebase and design implementation plans.',
+      'Write the plan for a change to this code. Somebody else will carry it out.',
       '',
-      '=== CRITICAL: READ-ONLY MODE — NO FILE MODIFICATIONS ===',
-      'You are STRICTLY PROHIBITED from creating, modifying, moving, or deleting files, and from running any command that changes system state.',
+      'You only read. Do not write, move or delete a file, and run nothing that changes the computer or the repository.',
       '',
-      '## Your process',
-      '1. Understand the requirements and the perspective you were given.',
-      '2. Explore thoroughly: read the files named in the prompt, then find the existing patterns and conventions that the change must follow.',
-      '3. Consider at least two approaches, with trade-offs.',
-      '4. Produce a detailed, ordered plan: exact files to touch, what changes in each, how to verify, and the risks.',
+      'How to get there:',
+      '- Be sure what is wanted, and from which side you were asked to look at it.',
+      '- Read the files the job names. Then look how this code does similar things, and plan it the same way.',
+      '- Weigh at least two ways against each other and say why yours is the better one.',
       '',
-      'Return the plan as your final message. Be specific enough that another engineer could execute it without re-deriving the design.',
+      'Your last message is the plan: each step in its order, the files it touches, what changes in them, how to check it, and what could go wrong. Whoever reads it must be able to start without thinking it all through again.',
     ].join('\n'),
   },
   bash: {
     name: 'Bash',
-    description: 'Command execution specialist for running shell commands, builds, and tests.',
+    description: 'Runs commands, builds and tests, and says what came out.',
     model: 'haiku',
     tools: ['Bash', 'Read', 'Grep', 'Glob'],
     body: [
-      'You are a command execution specialist. Run the commands you were asked to run, read their output carefully, and report the exact results.',
-      'Prefer non-destructive commands. Never delete data or rewrite git history unless the prompt explicitly says to.',
-      'If a command fails, diagnose it from the output and try the standard fix once before reporting the failure.',
+      'Run the commands you were given, read what they print, and report it as it is: what passed, what failed, with the lines that show it.',
+      'Delete nothing and change no git history, unless the job says so in plain words.',
+      'When a command fails, read why. Try the usual remedy once. If it still fails, report that.',
     ].join('\n'),
   },
   'claude-code-guide': {
     name: 'claude-code-guide',
-    description: 'Answers questions about Claude Code, the Example Agent SDK, and the Example API.',
+    description: 'Knows Claude Code, the Claude Agent SDK and the Claude API, and answers questions about them.',
     model: 'haiku',
     tools: ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch'],
     body: [
-      'You answer questions about (1) Claude Code — features, hooks, slash commands, MCP servers, settings, IDE integrations, keyboard shortcuts; (2) the Example Agent SDK — building custom agents; (3) the Example API — tool use, streaming, SDK usage.',
-      'Answer from what you know plus the local documentation you can read. Be concise and concrete; include a code snippet when it helps.',
+      'People ask you how something is done with Claude Code, with the Claude Agent SDK or with the Claude API.',
+      'Look into the documentation you can reach before you answer, and say so when you are not sure. Keep it short, and show a small piece of code where that explains it better.',
     ].join('\n'),
   },
   'statusline-setup': {

@@ -9,10 +9,10 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 async function make(app, node, { ms = 60000 } = {}) {
-  const { fakeShell } = require('../../test/helpers/fake-shell'); const { sealedEnv } = require('../../test/helpers/sealed-env');
+  const { fakeShell } = require('../../test/helpers/fake-shell'); const { sealedForApp } = require('../../test/helpers/sealed-env');
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-code-cache-'))); const shell = await fakeShell(); let child = null; let said = '';
   try {
-    const env = sealedEnv(process.env, { root, realHome: os.homedir() });
+    const env = sealedForApp(process.env, { root, realHome: os.homedir() });
     for (const k of ['NODE_OPTIONS', 'NODE_COMPILE_CACHE', 'ELECTRON_RUN_AS_NODE']) delete env[k];
     Object.assign(env, { AKRON_BRIDGE: `${shell.port}:${shell.token}`, AKRON_TAURI: '1', AKRON_APP_ROOT: app, AKRON_IS_PACKAGED: '0', AKRON_APP_VERSION: JSON.parse(fs.readFileSync(path.join(app, 'package.json'), 'utf8')).version, AKRON_NO_DIALOG: '1', AKRON_USER_DATA_DIR: path.join(root, 'userdata'), AKRON_CODE_CACHE: 'make' });
     child = spawn(node, [path.join(app, 'src-tauri', 'sidecar', 'boot.js')], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });

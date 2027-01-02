@@ -75,7 +75,7 @@ async function whole(list) {
       const s = await fs.promises.stat(p); const dir = s.isDirectory(); const fits = s.isFile() && s.size <= room;
       const data = fits ? await fs.promises.readFile(p) : null; if (data) room -= data.length;
       out.push({ path: p, name: path.basename(p), size: dir ? 0 : s.size, at: Math.round(s.mtimeMs), dir, data });
-    } catch (e) { console.warn(`[tauri-bridge] a dropped file could not be read: ${e.code || e.message}`); }
+    } catch (e) { console.warn(`[tauri-bridge] cannot read a dropped file: ${e.code || e.message}`); }
   }
   return out;
 }

@@ -25,6 +25,16 @@ test('live: a button may still be called by a longer name, twice in a row too, a
   x = await run({ late: 1e9, steps: [{ action: 'click', name: 'Job' }, { action: 'wait', ms: 1600 }, { action: 'click', name: 'the Job button' }] }); assert.ok(x.r.ok, x.r.reason); assert.deepStrictEqual(x.at, [50, 50]);
 });
 
+test('live: "Post text" asks for a place to write in: never the button "Post" beside it, also while the field is still on its way', async () => {
+  for (const [late, kind] of [[0, 'text area'], [300, 'text area'], [900, 'text area'], [300, 'text field']]) {
+    const post = button('Post', 50, 200, { id: 'e9' }); const link = { kind: 'link', role: 'AXLink', label: '14 hours ago', x: 50, y: 100 }; const area = { kind, role: kind === 'text area' ? 'AXTextArea' : 'AXTextField', id: 'e2', label: 'Post text', value: '', x: 400, y: 200, w: 300, h: 60 }; let opens = 0; let pc = null;
+    const look = (t) => { if (opens && t >= opens && !pc.controls.includes(area)) pc.controls = [post, area]; }; pc = computer({ controls: [post, link], focus: onButton(post), onSleep: (_, t) => look(t) });
+    pc.after = (name, o) => { if (name !== 'click') return; if (o.y === 100) opens = opens || pc.now() + late; else if (o.x === 400) pc.focus = { ...inField, role: area.role, kind, label: 'Post text' }; look(pc.now()); };
+    await pc.begin('write a reply and do not post it'); const r = await pc.do('do', { steps: [{ action: 'click', name: '14 hours ago' }, { action: 'click', name: 'Post text' }] }); await pc.end();
+    assert.ok(r.ok, `${kind}, ${late} ms: ${r.reason}`); assert.deepStrictEqual(pc.calls.filter((c) => c[0] === 'click').map((c) => c[1].x), [50, 400], `${kind}, ${late} ms`); assert.strictEqual(pc.events.filter((e) => e.kind === 'confirm_pill').length, 0, `${kind}, ${late} ms: a field is no send button`);
+  }
+});
+
 test('live: a clicked field that did not take the keyboard: nothing is typed when the page itself has it; one that takes it late is waited for', async () => {
   const lost = await run({ takes: -1 }); assert.strictEqual(lost.r.ok, false); assert.match(lost.r.reason, /step 3 of 4 was not done.*the page itself has the keyboard, not the field that was clicked; nothing was typed/); assert.deepStrictEqual([lost.typed, lost.keys], [0, 0]);
   const late = await run({ takes: 500 }); assert.ok(late.r.ok, late.r.reason); assert.ok(late.typed > 0);

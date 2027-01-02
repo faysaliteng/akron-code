@@ -811,7 +811,7 @@ test('one-shot helpers without tools reach a CLI lean; explicit choices and tool
   } finally { if (prev !== undefined) process.env.AKRON_DISABLE_LEAN_TURNS = prev; }
   assert.deepStrictEqual(seen.map((o) => o.leanTurn), [true, true, false, false, false]);
   const llmSrc = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'electron', 'llm.js'), 'utf8');
-  assert.match(llmSrc, /if \(opts\.leanTurn === true && !\(Array\.isArray\(opts\.tools\) && opts\.tools\.length\) && opts\.localModel !== false\)/, 'only an explicit leanTurn goes to Akron Tiny');
+  assert.match(llmSrc, /if \(opts\.localModel === true && opts\.leanTurn === true && !\(Array\.isArray\(opts\.tools\) && opts\.tools\.length\)\)/, 'only what its caller calls small talk goes to Akron Tiny');
 });
 
 test('a prompt over 400 KB goes to Claude Code through stdin, not the command line (item 44)', async () => {

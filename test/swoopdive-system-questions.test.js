@@ -22,6 +22,7 @@ test('the switch reaches the native layer and the agent, is on by default, and a
     });
     require('../electron/swoopdive-chat').set('c1', true); const got = await tool.executeStep('mcp__computer__swoopdive_start', { task: 'look at the page' }, { convId: 'c1' }).catch((e) => String(e && e.stack));
     assert.ok(natives.length > 0 && made.length > 0, `the engine was made: ${JSON.stringify(got)}`);
+    assert.ok(made.every((o) => o.givesWay() === true), 'it waits while the person uses the computer');
     const now = () => [natives.every((n) => n.leaveAsks()), made.every((o) => o.systemQuestions() === false)];
     assert.deepStrictEqual(now(), [false, false], 'by default SwoopDive answers');
     saved.deepdiveSystemQuestions = false; assert.deepStrictEqual(now(), [true, true], 'off: nothing is pressed there, without a restart');
@@ -33,7 +34,7 @@ test('the switch reaches the native layer and the agent, is on by default, and a
 });
 
 test('both agents of the service get it, and the tick stands in the settings in every language', () => {
-  const src = read('electron', 'ipc', 'ipc-swoopdive.js'); assert.strictEqual(src.split('systemQuestions: answersSystem').length - 1, 2);
+  const src = read('electron', 'ipc', 'ipc-swoopdive.js'); assert.strictEqual(src.split('systemQuestions: answersSystem, givesWay').length - 1, 2);
   const panel = read('src', 'components', 'swoopdive', 'SwoopDivePanel.jsx'); const label = 'Let SwoopDive answer what the computer itself asks';
   assert.ok(panel.includes(label) && panel.includes('setSettings({ deepdiveSystemQuestions: on })'));
   for (const l of ['de', 'fr', 'es', 'hi', 'bn', 'ar', 'zh-CN']) { const t = JSON.parse(read('src', 'locales', `${l}.json`))[label]; assert.ok(t && t !== label, l); }

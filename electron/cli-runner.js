@@ -1515,6 +1515,9 @@ function parseNdjsonEvent(ev, state, emitEvt, onDelta, onToolDelta) {
     }
     return;
   }
+  // `--max-turns 1`, and a tool took that step (1 Jan 2027: a question with a picture ended with nothing said). one-step.js asks again.
+  if (t === 'max_turns_reached') { state.stepUsedUp = true; return; }
+  if (t === 'end' && ev.stopReason === 'max_turn_requests') { state.stepUsedUp = true; state.turnComplete = true; }
   if ((t === 'usage' || t === 'end') && ev.usage && typeof ev.usage === 'object' && !ev.message) {
     const u = ev.usage;
     const inTok = Number(u.input_tokens) || 0;
@@ -1680,7 +1683,10 @@ function parseNdjsonEvent(ev, state, emitEvt, onDelta, onToolDelta) {
 
   if (t === 'result') {
     state.resultSeen = true; // the CLI's own end of turn (onChildClose: a stop before it is a failure)
-    if (ev.is_error) {
+    if (ev.subtype === 'error_max_turns' && state.oneStep) { // the same of Claude Code: not a failure of the program
+      state.stepUsedUp = true;
+      state.turnComplete = true;
+    } else if (ev.is_error) {
       // Say why: older code showed only "CLI returned an error" when the CLI put
       // the reason in subtype / errors / permission_denials instead of result.
       const denied = Array.isArray(ev.permission_denials) && ev.permission_denials.length
@@ -2390,7 +2396,7 @@ const CLI_SESSION_BUSY_WAIT_MS = 8000;
 const CLI_SESSION_PROTOCOLS = new Set(['claude-stream-json', 'agy-stream-json']);
 // Plan item 38: a Claude chat keeps a second session for its ordinary ("solo") coding turns, which
 // run with Akron's short instructions and the coding tools only.
-const CLI_SOLO_SLOT = '#solo';
+const CLI_SOLO_SLOT = require('./claude-resume').SOLO_SLOT;
 const _cliSessions = new Map(); // conversation id -> session
 let _lastCliSessionDispose = null;
 
@@ -2619,6 +2625,7 @@ async function runCliTurn({
   permissions = 'auto',
   singleTurn = false,
   fastTurn = false,
+  oneStep = false,
   leanTurn = false,
   workerTurn = false,
   soloRead = false,
@@ -2829,6 +2836,7 @@ async function runCliTurn({
       rateLimitError: '',
       limitNotice: null,
       account: String((provider && (provider.oauthProvider || provider.id)) || ''), // for plan-usage.js
+      oneStep: oneStep === true && singleTurn === true,
     };
 
     let child;
@@ -2993,6 +3001,7 @@ async function runCliTurn({
     // What this CLI got done before it stopped, for the model that takes over.
     let toolCount = 0;
     const lastTools = [];
+    const steps = new Map(); // of a one-step turn: what its step did (one-step.js); id -> { name, args }
     const withProgress = (err) => {
       if (toolCount || editedFiles.size) err.cliProgress = { tools: toolCount, lastTools: lastTools.slice(), files: [...editedFiles].slice(0, 40) };
       return err;
@@ -3002,6 +3011,7 @@ async function runCliTurn({
       try {
         if (e && e.type === 'file_edit' && e.written && e.path) editedFiles.add(path.isAbsolute(e.path) ? e.path : path.resolve(cwd, e.path));
         if (e && e.type === 'tool_use') { toolCount += 1; if (e.name) lastTools.push(String(e.name)); if (lastTools.length > 6) lastTools.shift(); }
+        if (singleTurn && e && (e.type === 'tool_use' || e.type === 'tool') && steps.size < 50) { const k = e.id || steps.size; const was = steps.get(k); steps.set(k, { name: String(e.name || (was && was.name) || ''), args: e.args && Object.keys(e.args).length ? e.args : was && was.args }); }
         if (watchdog && e) {
           if (e.type === 'tool_use' || e.type === 'tool') watchdog.toolStart(e.id);
           else if (e.type === 'toolResult') watchdog.toolEnd(e.id);
@@ -3093,6 +3103,7 @@ async function runCliTurn({
         tool_calls: [],
         cliHandledTools: !singleTurn,
         cliEditedFiles: [...editedFiles],
+        ...(singleTurn ? { cliSteps: [...steps.values()], stepUsedUp: state.stepUsedUp === true } : {}),
         finish_reason: 'stop',
         model: state.model,
         usage: turnUsageOf(state),
@@ -3226,6 +3237,7 @@ async function runCliTurn({
                 tool_calls: [],
                 cliHandledTools: !singleTurn,
                 cliEditedFiles: [...editedFiles],
+                ...(singleTurn ? { cliSteps: [...steps.values()] } : {}),
                 finish_reason: 'stop',
                 model: state.model,
                 usage: turnUsageOf(state),

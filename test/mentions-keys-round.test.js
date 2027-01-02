@@ -88,7 +88,8 @@ test('@docs: a crawl interrupted by quitting resumes from where it stopped (on s
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const mod = JSON.stringify(path.join(__dirname, '..', 'electron', 'docs-index.js'));
-  const child = (code) => spawn(process.execPath, ['-e', code], { env: process.env, stdio: ['ignore', 'pipe', 'inherit'] });
+  const home = tmp('akron-round-resume-'); // a data folder of its own: in the whole run the other test files share one
+  const child = (code) => spawn(process.execPath, ['-e', code], { env: { ...process.env, AUTOBOT_HOME: home }, stdio: ['ignore', 'pipe', 'inherit'] });
   try {
     // A separate Akron process crawls, and is killed (like a quit) after a few pages.
     const c1 = child(`require(${mod}).addSource({ name: 'resume', url: ${JSON.stringify(base + '/docs/')}, wait: true, delayMs: 0 });`);
@@ -111,7 +112,40 @@ test('@docs: a crawl interrupted by quitting resumes from where it stopped (on s
     const fetchedBefore = new Set(log.slice(0, before - 1)); // the last one was in flight when the process died
     const again = log.slice(before).filter((u) => u !== '/robots.txt' && fetchedBefore.has(u));
     assert.deepEqual(again, [], 'pages indexed before the quit are not fetched again');
-  } finally { server.close(); }
+  } finally { server.close(); fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('@docs: a crawl that another Akron is working on stays its own: not called interrupted, not fetched twice', { timeout: 30000 }, async () => {
+  // The app and the `akron` command share one index. Opening it marked every running crawl as interrupted, and an
+  // @docs use then crawled the same site a second time beside the first.
+  const http = require('http');
+  const { spawn } = require('child_process');
+  const log = [];
+  const server = http.createServer((req, res) => {
+    log.push(req.url);
+    if (req.url === '/robots.txt') { res.writeHead(404); return res.end(); }
+    const k = Number((/p(\d+)/.exec(req.url) || [0, 0])[1]);
+    setTimeout(() => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(docsPage(k, k < 19 ? [`p${k + 1}`] : [])); }, 60);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const mod = JSON.stringify(path.join(__dirname, '..', 'electron', 'docs-index.js'));
+  const home = tmp('akron-round-two-');
+  const child = (code) => { const c = spawn(process.execPath, ['-e', code], { env: { ...process.env, AUTOBOT_HOME: home }, stdio: ['ignore', 'pipe', 'inherit'] }); c.out = ''; c.stdout.on('data', (b) => { c.out += b; }); c.done = new Promise((r) => c.on('exit', r)); return c; };
+  try {
+    const c1 = child(`const d = require(${mod}); d.addSource({ name: 'two', url: ${JSON.stringify(base + '/docs/')}, wait: true, delayMs: 0 }).then(() => { const s = d.getSource('two'); console.log('FIRST ' + s.status + ' ' + s.pages); d.closeDb(); });`);
+    await new Promise((r) => { const t = setInterval(() => { if (log.length >= 5) { clearInterval(t); r(); } }, 5); });
+    const c2 = child(`const d = require(${mod});
+      console.log('SEES ' + d.getSource('two').status);
+      console.log('CTX ' + /resumed in the background/.test(d.contextFor('two', 'pageword1').text));
+      (async () => { const r = await d.resumeInterrupted(); console.log('RESUMED ' + r.resumed.length);
+        const again = await d.reindexSource('two', { wait: true }); console.log('AGAIN ' + again.error);
+        console.log('LIST ' + d.listSources().map((s) => s.status).join()); d.closeDb(); })();`);
+    await c2.done; await c1.done;
+    assert.equal(c2.out, 'SEES indexing\nCTX false\nRESUMED 0\nAGAIN Already indexing.\nLIST indexing\n');
+    assert.equal(c1.out, 'FIRST ready 20\n');
+    assert.equal(log.length, new Set(log).size, 'every page was fetched once');
+  } finally { server.close(); fs.rmSync(home, { recursive: true, force: true }); }
 });
 
 test('@docs: resumeInterrupted carries on every interrupted source; a stopped one is left alone; scheduleResume makes no database', async () => {

@@ -141,7 +141,9 @@ unsafe fn on_event(view: &ICoreWebView2, name: &str, f: impl Fn(Value) + 'static
     view.GetDevToolsProtocolEventReceiver(&HSTRING::from(name))?.add_DevToolsProtocolEventReceived(&on, &mut token)
 }
 
-pub fn begin() {}
+pub fn begin() {
+    spelling::begin();
+}
 
 pub fn attach(w: &Webview<Wry>) {
     let (app, label) = (w.app_handle().clone(), w.label().to_string());
@@ -313,25 +315,65 @@ fn chromium(s: COREWEBVIEW2_WEB_ERROR_STATUS) -> Option<i32> {
 }
 
 /// WebView2 tells nobody which words it finds misspelt, so Windows' own spell checker is asked, as WebView2 does itself.
-/// `None`: right in one of the languages, or there is no dictionary.
-pub fn misspelt(word: &str) -> Option<Vec<String>> {
-    let all = spelling::checkers();
-    if all.is_empty() || all.iter().any(|c| spelling::right(c, word)) {
-        return None;
-    }
-    let mut out: Vec<String> = vec![];
-    for g in all.iter().flat_map(|c| spelling::guesses(c, word)) {
-        if !out.contains(&g) {
-            out.push(g);
-        }
-    }
-    out.truncate(5);
-    Some(out)
+/// `None`: right in one of the languages, or there is no dictionary. `tell` is called on the thread of the dictionaries.
+pub fn misspelt(word: &str, tell: impl FnOnce(Option<Vec<String>>) + Send + 'static) {
+    spelling::ask(word.to_string(), Box::new(tell));
 }
 mod spelling {
+    use std::sync::{mpsc, OnceLock};
+    use std::time::Duration;
+
     use windows::core::{HSTRING, PWSTR};
     use windows::Win32::Globalization::{GetUserPreferredUILanguages, ISpellChecker, ISpellCheckerFactory, SpellCheckerFactory, MUI_LANGUAGE_NAME};
-    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+
+    type Tell = Box<dyn FnOnce(Option<Vec<String>>) + Send>;
+    static WORDS: OnceLock<mpsc::Sender<(String, Tell)>> = OnceLock::new();
+
+    /// The dictionaries have a thread of their own: on the main one the whole app stands still while Windows loads them for the
+    /// first word (on 1 January 2027 that word's menu came more than 2 s late on GitHub's Windows). They are loaded a little
+    /// after the start, or when a word is asked for before that.
+    pub fn begin() {
+        let (tx, rx) = mpsc::channel::<(String, Tell)>();
+        let run = move || {
+            // SAFETY: the first use of COM on this thread. Where it fails there are no dictionaries, and no word is wrong.
+            let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            let mut early = rx.recv_timeout(Duration::from_secs(3)).ok();
+            let all = checkers();
+            while let Some((word, tell)) = early.take().or_else(|| rx.recv().ok()) {
+                #[cfg(feature = "drive")]
+                std::thread::sleep(Duration::from_millis(super::HOLD.load(std::sync::atomic::Ordering::SeqCst)));
+                tell(look_up(&all, &word));
+                #[cfg(feature = "drive")]
+                super::OPEN.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        };
+        if std::thread::Builder::new().name("akron-spelling".into()).spawn(run).is_ok() {
+            drop(WORDS.set(tx));
+        }
+    }
+    pub fn ask(word: String, tell: Tell) {
+        #[cfg(feature = "drive")]
+        super::OPEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        // Without that thread the menu comes all the same, only without guesses.
+        let Some(to) = WORDS.get() else { return tell(None) };
+        if let Err(mpsc::SendError((_, tell))) = to.send((word, tell)) {
+            tell(None);
+        }
+    }
+    fn look_up(all: &[ISpellChecker], word: &str) -> Option<Vec<String>> {
+        if all.is_empty() || all.iter().any(|c| right(c, word)) {
+            return None;
+        }
+        let mut out: Vec<String> = vec![];
+        for g in all.iter().flat_map(|c| guesses(c, word)) {
+            if !out.contains(&g) {
+                out.push(g);
+            }
+        }
+        out.truncate(5);
+        Some(out)
+    }
 
     /// The languages of the person's Windows, the first one first; English where there is a dictionary for none of them.
     fn languages() -> Vec<String> {
@@ -348,25 +390,21 @@ mod spelling {
             String::from_utf16_lossy(&b).split('\0').filter(|l| !l.is_empty()).map(String::from).collect()
         }
     }
-    pub fn checkers() -> Vec<ISpellChecker> {
-        thread_local! { static ALL: std::cell::OnceCell<Vec<ISpellChecker>> = const { std::cell::OnceCell::new() }; }
-        // SAFETY: COM runs on this thread, the main one, which alone has these objects.
-        ALL.with(|a| {
-            a.get_or_init(|| unsafe {
-                let Ok(f) = CoCreateInstance::<_, ISpellCheckerFactory>(&SpellCheckerFactory, None, CLSCTX_INPROC_SERVER) else { return vec![] };
-                let of = |l: &str| Some(HSTRING::from(l)).filter(|l| f.IsSupported(l).is_ok_and(|y| y.as_bool())).and_then(|l| f.CreateSpellChecker(&l).ok());
-                let own: Vec<_> = languages().iter().filter_map(|l| of(l)).collect();
-                if own.is_empty() { of("en-US").into_iter().collect() } else { own }
-            })
-            .clone()
-        })
+    fn checkers() -> Vec<ISpellChecker> {
+        // SAFETY: COM runs on this thread, which alone has these objects.
+        unsafe {
+            let Ok(f) = CoCreateInstance::<_, ISpellCheckerFactory>(&SpellCheckerFactory, None, CLSCTX_INPROC_SERVER) else { return vec![] };
+            let of = |l: &str| Some(HSTRING::from(l)).filter(|l| f.IsSupported(l).is_ok_and(|y| y.as_bool())).and_then(|l| f.CreateSpellChecker(&l).ok());
+            let own: Vec<_> = languages().iter().filter_map(|l| of(l)).collect();
+            if own.is_empty() { of("en-US").into_iter().collect() } else { own }
+        }
     }
-    pub fn right(c: &ISpellChecker, word: &str) -> bool {
+    fn right(c: &ISpellChecker, word: &str) -> bool {
         let mut one = None;
         // SAFETY: a live object of this thread. No first fault, or no answer: the word counts as right.
         unsafe { c.Check(&HSTRING::from(word)).map_or(true, |faults| faults.Next(&mut one).0 != 0 || one.is_none()) }
     }
-    pub fn guesses(c: &ISpellChecker, word: &str) -> Vec<String> {
+    fn guesses(c: &ISpellChecker, word: &str) -> Vec<String> {
         // SAFETY: as above; each word is ours to free, which take_pwstr does.
         unsafe {
             let Ok(list) = c.Suggest(&HSTRING::from(word)) else { return vec![] };
@@ -709,9 +747,22 @@ pub fn close_dialog(_: &AppHandle, id: u64) -> Answer<()> {
     Ok(())
 }
 
+/// For the tests: how long each word is held up (ms), and how many words wait for their answer.
+#[cfg(feature = "drive")]
+static HOLD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+#[cfg(feature = "drive")]
+static OPEN: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
 #[cfg(feature = "drive")]
 pub fn test(app: &AppHandle, label: &str, a: &Value) -> Answer<Value> {
     match text(a, "do") {
+        "spelling" => {
+            use std::sync::atomic::Ordering::SeqCst;
+            if let Some(ms) = number(a, "hold") {
+                HOLD.store(ms as u64, SeqCst);
+            }
+            Ok(json!({ "open": OPEN.load(SeqCst) }))
+        }
         "rightClick" => {
             for kind in ["mousePressed", "mouseReleased"] {
                 ask(app, label, "Input.dispatchMouseEvent", json!({ "type": kind, "x": number(a, "x"), "y": number(a, "y"), "button": "right", "clickCount": 1 }))?;
@@ -819,5 +870,24 @@ mod drive {
             None => key(0x1b)?,
         }
         Ok(json!(all))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// On the main thread it would hold up the whole app while Windows loads its dictionaries.
+    #[test]
+    fn a_word_is_looked_up_on_another_thread() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        super::spelling::begin();
+        for word in ["recieve", "receive"] {
+            let tx = tx.clone();
+            super::misspelt(word, move |guesses| drop(tx.send((std::thread::current().id(), guesses))));
+        }
+        let next = || rx.recv_timeout(std::time::Duration::from_secs(60)).expect("an answer");
+        let (there, wrong) = next();
+        assert_ne!(there, std::thread::current().id());
+        assert!(wrong.expect("misspelt").contains(&"receive".to_string()));
+        assert_eq!(next().1, None);
     }
 }

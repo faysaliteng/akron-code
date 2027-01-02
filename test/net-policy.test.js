@@ -30,6 +30,7 @@ test('every switch is enforced at the place the connection is made', () => {
     webFetch: ['tools.js'],
     linkPreviews: ['ipc/ipc-windows-extensions.js'],
     keylessMedia: ['media-gen.js'],
+    connectorIcons: ['mcpregistry.js'], // the icons themselves are loaded by the window: test/connector-icons-switch.test.js
     mcpAutoConnect: ['mcp-autoconnect.js'], // moved out of main.js on 11 Dec (first chat no longer waits on start-up)
     managedRouter: ['ipc/ipc-features.js', 'ipc/ipc-features-2.js'],
     tinyShare: ['ipc/ipc-features.js'], // Akron Tiny sharing (item 11)

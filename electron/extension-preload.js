@@ -1,8 +1,8 @@
 'use strict';
-// Preload for hosted Chrome extension pages — Akron Bot's equivalent of
-// Chromium's extension bindings (Desktop's `extensionWindow.js`).
+// Preload for hosted Chrome extension pages: gives them the `chrome.*` objects
+// that Chromium gives an extension.
 //
-// Two modes, both fed by the same 11 `extension-host:*` channels:
+// Two modes, both fed by the channels of extensionhost.js:
 //
 //   hosted  the page came from `helio-extension://<id>/…` because Electron
 //           refused to load the unpacked extension. Nothing native exists, so
@@ -19,16 +19,16 @@
 const { ipcRenderer, contextBridge, webFrame } = require('electron');
 
 const CH = {
-  invoke: 'extension-host:invoke',
-  listen: 'extension-host:listen',
-  event: 'extension-host:event',
-  eventAck: 'extension-host:event-ack',
-  installed: 'extension-host:installed',
-  reportAgain: 'extension-host:report-again',
-  portToHost: 'extension-host:port-to-host',
-  portToContext: 'extension-host:port-to-context',
-  agenticCall: 'extension-host:agentic-call',
-  agenticReply: 'extension-host:agentic-reply',
+  call: 'akron-ext:call',
+  hear: 'akron-ext:hear',
+  news: 'akron-ext:news',
+  heard: 'akron-ext:heard',
+  about: 'akron-ext:about',
+  greet: 'akron-ext:greet',
+  portOpen: 'akron-ext:port-open',
+  portSay: 'akron-ext:port-say',
+  agentAsk: 'akron-ext:agent-ask',
+  agentAnswer: 'akron-ext:agent-answer',
 };
 
 const EXT_ID_RE = /^[a-p]{32}$/;
@@ -82,11 +82,11 @@ function emitLocal(key, args) {
   return failed ? 'listener-error' : null;
 }
 
-ipcRenderer.on(CH.event, (_e, frame) => {
+ipcRenderer.on(CH.news, (_e, frame) => {
   if (!frame || typeof frame !== 'object') return;
   if (frame.messageId) { hearMessage(frame); return; }
   const errorClass = emitLocal(String(frame.eventName || ''), Array.isArray(frame.args) ? frame.args : []);
-  try { ipcRenderer.send(CH.eventAck, frame.ackId, errorClass); } catch (_) {}
+  try { ipcRenderer.send(CH.heard, frame.ackId, errorClass); } catch (_) {}
 });
 
 // ---------------------------------------------------------------------------
@@ -95,7 +95,7 @@ ipcRenderer.on(CH.event, (_e, frame) => {
 // ---------------------------------------------------------------------------
 const ports = new Map(); // portId -> handlers[]
 
-ipcRenderer.on(CH.portToContext, (_e, frame) => {
+ipcRenderer.on(CH.portSay, (_e, frame) => {
   if (!frame || typeof frame !== 'object') return;
   const handlers = ports.get(String(frame.portId));
   if (!handlers) return;
@@ -107,7 +107,7 @@ ipcRenderer.on(CH.portToContext, (_e, frame) => {
 });
 
 // chrome.runtime.connect() of another page of this extension: here it is onConnect with the port's other end.
-ipcRenderer.on(CH.portToHost, (_e, frame) => {
+ipcRenderer.on(CH.portOpen, (_e, frame) => {
   if (!frame || typeof frame !== 'object' || frame.extensionId !== extensionId || frame.contextId === PAGE_ID) return;
   const heard = listeners.get('runtime.onConnect'); if (!heard || !heard.size) return;
   const port = connect({ name: frame.portName }, String(frame.portId));
@@ -147,7 +147,7 @@ function makeEvent(namespace, eventName) {
 async function call(api, args) {
   let res = null;
   try {
-    res = await ipcRenderer.invoke(CH.invoke, api, args === undefined ? [] : args, { extensionId });
+    res = await ipcRenderer.invoke(CH.call, api, args === undefined ? [] : args, { extensionId });
   } catch (_) {
     res = null;
   }
@@ -209,7 +209,7 @@ function connect(info, opened) {
     postMessage(message) {
       if (closed) throw new Error('Attempting to use a disconnected port object');
       if (!portId) { if (pending.length < PORT_QUEUE_MAX) pending.push(message); return; }
-      try { ipcRenderer.send(CH.portToContext, portId, message); } catch (_) {}
+      try { ipcRenderer.send(CH.portSay, portId, message); } catch (_) {}
     },
     disconnect() {
       // Chrome fires onDisconnect on the other end only, never on the port that called disconnect().
@@ -223,13 +223,13 @@ function connect(info, opened) {
   handlers.over = () => { if (closed) return; closed = true; portId = null; pending = []; fireDisconnect(); };
   handlers.end = opened ? 'guest' : 'owner';
   if (opened) { portId = opened; ports.set(portId, handlers); return port; }
-  ipcRenderer.invoke(CH.portToHost, extensionId, port.name, PAGE_ID).then((res) => {
+  ipcRenderer.invoke(CH.portOpen, extensionId, port.name, PAGE_ID).then((res) => {
     if (closed) return;
     if (res && res.ok) {
       portId = String(res.portId);
       ports.set(portId, handlers);
       const queued = pending; pending = [];
-      for (const m of queued) { try { ipcRenderer.send(CH.portToContext, portId, m); } catch (_) {} }
+      for (const m of queued) { try { ipcRenderer.send(CH.portSay, portId, m); } catch (_) {} }
       return;
     }
     // No receiving end: the port is dead, as in Chrome ("Could not establish connection").
@@ -251,8 +251,8 @@ const bridge = {
     const s = listeners.get(String(key));
     if (s) s.delete(fn);
   },
-  agentic: (op, payload) => ipcRenderer.invoke(CH.agenticCall, op, payload, { extensionId }),
-  reportAgain: (reason) => ipcRenderer.invoke(CH.reportAgain, extensionId, reason),
+  agentic: (op, payload) => ipcRenderer.invoke(CH.agentAsk, op, payload, { extensionId }),
+  reportAgain: (reason) => ipcRenderer.invoke(CH.greet, extensionId, reason),
 };
 
 // ---------------------------------------------------------------------------
@@ -451,7 +451,7 @@ const PATCH_SCRIPT = `
     report.filled.push('runtime.sendMessage(fallback)');
   }
 
-  // The host delivers messages as extension-host events, which Chromium's own
+  // The host delivers messages as events of its own, which Chromium's own
   // onMessage never sees, so bridge that event in native mode as well.
   if (chrome.runtime) {
     chrome.runtime.onMessage = eventObject('runtime.onMessage', null);
@@ -509,7 +509,7 @@ if (along && !nativeMode) {
   installHosted(info.namespaces || [], info.manifest || {}, info);
 } else (async () => {
   let info = null;
-  try { info = await ipcRenderer.invoke(CH.installed, extensionId); } catch (_) { info = null; }
+  try { info = await ipcRenderer.invoke(CH.about, extensionId); } catch (_) { info = null; }
   if (!info || !info.ok) return;
   if (nativeMode) return installNative(info);
   return installHosted(info.namespaces || [], info.manifest || {}, info);

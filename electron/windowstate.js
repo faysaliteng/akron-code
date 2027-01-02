@@ -1,6 +1,5 @@
-// Window geometry persistence (parity with Desktop's mainWindow.js, which
-// restores size + position per display and never restores a window onto a
-// monitor that is no longer attached).
+// Window geometry persistence: size and position are kept per display, and a
+// window is never put back onto a monitor that is no longer attached.
 //
 // Stored next to the rest of our state in ~/.autobot/window-state.json. Only
 // plain numbers are kept, and the file is read defensively: a corrupt or

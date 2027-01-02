@@ -1,7 +1,7 @@
 'use strict';
 // Atomic capability audit: Claude Code's authoritative tool surface vs Akron Bot.
 //
-// Ground truth is /opt/homebrew/lib/node_modules/@anthropic-ai/example-code/sdk-tools.d.ts
+// The list to compare with is /opt/homebrew/lib/node_modules/@anthropic-ai/example-code/sdk-tools.d.ts
 // (43 input schemas) plus the tool names recovered from the binary by REA. For
 // each tool we prove it is DEFINED (toolDefinitions) and HANDLED (a dispatch
 // path exists: runTool special case, executorsByTool, or parity.handle).

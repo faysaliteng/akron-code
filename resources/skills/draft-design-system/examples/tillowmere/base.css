@@ -1,0 +1,22 @@
+/* What every page of the brand shares. Load tokens.css before this file. */
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: var(--weight-normal) var(--size-body)/var(--line-text) var(--font-text);
+}
+
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3 { line-height: var(--line-title); text-wrap: balance; }
+h1 { font-size: var(--size-title); }
+h2 { font-size: var(--size-heading); }
+h3 { font-size: var(--size-lead); }
+a { color: var(--color-text-link); }
+
+:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
+}

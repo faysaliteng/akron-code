@@ -344,18 +344,18 @@ test('9. agentic calls take the extension id from the calling webContents, and a
   const agent = h.AGENT_EXTENSION_IDS[0];
   const sender = (url) => ({ send() {}, getURL: () => url });
   // a web page claiming the agent id is refused
-  const evil = await handlers[h.CHANNELS.agenticCall]({ sender: sender('https://evil.example/') }, 'agenticMode.enable', {}, { extensionId: agent });
+  const evil = await handlers[h.CHANNELS.agentAsk]({ sender: sender('https://evil.example/') }, 'agenticMode.enable', {}, { extensionId: agent });
   assert.equal(evil.reason, 'extension');
   // another extension claiming the agent id is refused
-  const other = await handlers[h.CHANNELS.agenticCall]({ sender: sender('helio-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/p.html') }, 'agenticMode.enable', {}, { extensionId: agent });
+  const other = await handlers[h.CHANNELS.agentAsk]({ sender: sender('helio-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/p.html') }, 'agenticMode.enable', {}, { extensionId: agent });
   assert.equal(other.reason, 'extension');
   // the agent extension's own page passes the allowlist (then fails only for the missing bridge)
-  const own = await handlers[h.CHANNELS.agenticCall]({ sender: sender(`helio-extension://${agent}/p.html`) }, 'agenticMode.enable', {}, {});
+  const own = await handlers[h.CHANNELS.agentAsk]({ sender: sender(`helio-extension://${agent}/p.html`) }, 'agenticMode.enable', {}, {});
   assert.equal(own.reason, 'unavailable');
   // a window main bound to the agent id passes too
   const bound = sender('chrome-extension://zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz/p.html');
   host.bindSender(bound, agent);
-  assert.equal((await handlers[h.CHANNELS.agenticCall]({ sender: bound }, 'agenticMode.enable', {}, {})).reason, 'unavailable');
+  assert.equal((await handlers[h.CHANNELS.agentAsk]({ sender: bound }, 'agenticMode.enable', {}, {})).reason, 'unavailable');
   // an explicit empty id no longer skips the allowlist
   assert.equal((await host.agenticCall('agenticMode.enable', {}, { extensionId: '' })).reason, 'extension');
   assert.equal((await host.agenticCall('agenticMode.enable', {}, { extensionId: 'not-an-id' })).reason, 'extension');

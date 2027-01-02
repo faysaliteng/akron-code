@@ -29,6 +29,7 @@ const CHUNK_CHARS = 1500;
 const DEFAULT_DELAY_MS = 400;
 const MAX_CRAWL_DELAY_MS = 10000;
 const REQUEST_TIMEOUT_MS = 15000;
+const BEAT_OLD_MS = 30 * 60 * 1000; // far longer than one page can take (five hops, each with its delay and timeout)
 const SKIP_EXT = /\.(png|jpe?g|gif|svg|webp|ico|bmp|pdf|zip|gz|tgz|tar|bz2|7z|dmg|exe|msi|mp4|mp3|wav|webm|mov|woff2?|ttf|otf|eot|css|js|mjs|map|json|xml|rss|atom|wasm)$/i;
 
 const docsDir = () => path.join(process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot'), 'docs-index');
@@ -324,14 +325,37 @@ function db() {
     CREATE TABLE IF NOT EXISTS vecs (id INTEGER PRIMARY KEY, source TEXT NOT NULL, vec BLOB);
     CREATE INDEX IF NOT EXISTS vecs_source ON vecs(source);
   `);
-  // Where an unfinished crawl stopped (the pages still to fetch), so it can resume after a quit.
-  if (!d.prepare('PRAGMA table_info(sources)').all().some((c) => c.name === 'frontier')) d.exec('ALTER TABLE sources ADD COLUMN frontier TEXT');
-  // A crawl that was running when Akron quit is marked interrupted; resumeInterrupted() (shortly after
-  // start, and on the next @docs use) carries on from its saved frontier.
-  d.prepare("UPDATE sources SET status = 'interrupted' WHERE status IN ('indexing', 'queued')").run();
+  // frontier: where an unfinished crawl stopped (the pages still to fetch), so it can resume after a quit.
+  // crawler, beat_at: the process that crawls, and when it last wrote.
+  const there = new Set(d.prepare('PRAGMA table_info(sources)').all().map((c) => c.name));
+  for (const [col, type] of [['frontier', 'TEXT'], ['crawler', 'INTEGER'], ['beat_at', 'INTEGER']]) {
+    if (!there.has(col)) try { d.exec(`ALTER TABLE sources ADD COLUMN ${col} ${type}`); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; } // another Akron was first
+  }
+  markInterrupted(d);
   dbInst = d;
   dbFile = file;
   return d;
+}
+
+/** Does somebody still crawl this row? Another Akron (the app, the `akron` command, a server) may be at it. */
+function beingCrawled(r) {
+  const pid = Number(r.crawler) || 0;
+  if (!pid) return false;
+  if (pid === process.pid) return running.has(r.name);
+  if (Date.now() - (Number(r.beat_at) || 0) > BEAT_OLD_MS) return false; // a later program with the same number
+  try { process.kill(pid, 0); return true; } catch (e) { return Boolean(e && e.code === 'EPERM'); }
+}
+/** A crawl whose Akron has quit is marked interrupted; resumeInterrupted() (shortly after start, and on the next
+ *  @docs use) carries on from its saved frontier. One that another Akron is working on is left alone: it was
+ *  marked too, and then the same site was fetched twice. */
+function markInterrupted(d) {
+  const mark = d.prepare("UPDATE sources SET status = 'interrupted' WHERE name = ? AND status IN ('indexing', 'queued')");
+  for (const r of d.prepare("SELECT name, crawler, beat_at FROM sources WHERE status IN ('indexing', 'queued')").all()) if (!beingCrawled(r)) mark.run(r.name);
+}
+/** True while another Akron crawls this source. */
+function crawledElsewhere(d, name) {
+  const r = d.prepare("SELECT name, crawler, beat_at FROM sources WHERE name = ? AND status IN ('indexing', 'queued')").get(name);
+  return Boolean(r && Number(r.crawler) !== process.pid && beingCrawled(r));
 }
 
 function closeDb() { if (dbInst) { try { dbInst.close(); } catch (_) {} } dbInst = null; dbFile = ''; }
@@ -343,6 +367,7 @@ const rowToSource = (r) => r && ({
 });
 
 function listSources() {
+  markInterrupted(db());
   return db().prepare('SELECT * FROM sources ORDER BY name').all().map(rowToSource);
 }
 
@@ -407,14 +432,15 @@ async function crawlSource(name, opts = {}) {
   const src = getSource(name);
   if (!src) return { ok: false, error: 'No docs source named ' + name };
   const np = require('./net-policy');
-  const setStatus = (patch) => {
+  if (running.has(src.name) || crawledElsewhere(d, src.name)) return { ok: false, error: 'Already indexing.' };
+  const setStatus = (change) => {
+    const patch = { ...change, crawler: process.pid, beat_at: Date.now() };
     const keys = Object.keys(patch);
     d.prepare(`UPDATE sources SET ${keys.map((k) => k + ' = ?').join(', ')} WHERE name = ?`).run(...keys.map((k) => patch[k]), src.name);
   };
   if (!netAllowed()) { setStatus({ status: 'error', error: np.offMessage('docsIndexing') }); return { ok: false, error: np.offMessage('docsIndexing') }; }
   const scope = crawlScope(src.url);
   if (!scope) { setStatus({ status: 'error', error: 'Not an http(s) URL.' }); return { ok: false, error: 'Not an http(s) URL.' }; }
-  if (running.has(src.name)) return { ok: false, error: 'Already indexing.' };
   const ctl = new AbortController();
   running.set(src.name, ctl);
   const signal = ctl.signal;
@@ -543,7 +569,7 @@ async function addSource({ name, url, maxPages, wait = false, fetchImpl, delayMs
   const d = db();
   if (d.prepare('SELECT 1 FROM sources WHERE name = ?').get(slug)) return { ok: false, error: `Docs named "${slug}" already exist. Pick another name or re-index them.` };
   const mp = Math.min(HARD_MAX_PAGES, Math.max(1, Number(maxPages) || DEFAULT_MAX_PAGES));
-  d.prepare('INSERT INTO sources (name, url, prefix, status, max_pages, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(slug, scope.start, scope.prefix, 'queued', mp, Date.now());
+  d.prepare('INSERT INTO sources (name, url, prefix, status, max_pages, created_at, crawler, beat_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(slug, scope.start, scope.prefix, 'queued', mp, Date.now(), process.pid, Date.now());
   const job = crawlSource(slug, { fetchImpl, delayMs, lookup });
   if (wait) { const r = await job; return { ...r, ok: r.ok, name: slug, source: getSource(slug) }; }
   job.catch(() => {});
@@ -553,7 +579,7 @@ async function addSource({ name, url, maxPages, wait = false, fetchImpl, delayMs
 async function reindexSource(name, { wait = false, fetchImpl, delayMs, lookup } = {}) {
   const src = getSource(name);
   if (!src) return { ok: false, error: 'No docs source named ' + name };
-  if (running.has(src.name)) return { ok: false, error: 'Already indexing.' };
+  if (running.has(src.name) || crawledElsewhere(db(), src.name)) return { ok: false, error: 'Already indexing.' };
   const job = crawlSource(src.name, { fetchImpl, delayMs, lookup });
   if (wait) return job;
   job.catch(() => {});
@@ -572,6 +598,7 @@ function resumeInterrupted(opts = {}) {
     const done = [];
     try {
       if (!netAllowed()) return { ok: false, resumed: done, error: require('./net-policy').offMessage('docsIndexing') };
+      markInterrupted(db());
       const names = db().prepare("SELECT name FROM sources WHERE status = 'interrupted' ORDER BY name").all().map((r) => r.name);
       for (const n of names) {
         if (opts.only && n !== slugName(opts.only)) continue;
@@ -659,7 +686,7 @@ function search(name, query, { k = 6 } = {}) {
 function contextFor(name, query, opts = {}) {
   const { maxChars = 6000, k = 6 } = opts;
   let r;
-  try { r = search(name, query, { k }); } catch (e) { return { ok: false, text: String((e && e.message) || e) }; }
+  try { markInterrupted(db()); r = search(name, query, { k }); } catch (e) { return { ok: false, text: String((e && e.message) || e) }; }
   if (!r.ok) return { ok: false, text: r.error };
   const s = r.source;
   let resumedNote = '';

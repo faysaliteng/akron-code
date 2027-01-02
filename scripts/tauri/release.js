@@ -138,9 +138,15 @@ function collect(dir, { platform = process.platform, arch = process.arch } = {})
   return mine;
 }
 
+/** A published package has every licence page; a test build may lack those of tools that were not fetched for it (scripts/licenses.js). */
+function licences(stage = path.join(ROOT, '.tauri-stage'), platform = process.platform) {
+  const missing = require('../licenses').faults(path.join(stage, 'res', 'licenses'), platform);
+  if (missing.length) throw said(`These licence pages are missing in the package: ${missing.join(', ')}. Fetch what belongs in vendor/ (scripts/vendor-*.js) and run prep.js --release again.`);
+}
+
 async function main([what, ...rest]) {
   const tauri = require.resolve('@tauri-apps/cli/tauri.js'); const conf = configs(); const [a, b] = rest;
-  if (what === 'build') run(process.execPath, [tauri, 'build', '--ci', ...conf, '--no-bundle', ...rest]);
+  if (what === 'build') { licences(); run(process.execPath, [tauri, 'build', '--ci', ...conf, '--no-bundle', ...rest]); }
   else if (what === 'bundle' && a === 'msix') run(process.execPath, [path.join(__dirname, 'msix.js'), ...conf, ...rest.slice(1)]);
   else if (what === 'bundle' && a === 'appimage') run(process.execPath, [path.join(__dirname, 'appimage.js'), '--ci', ...conf, ...rest.slice(1)]);
   else if (what === 'bundle' && a) run(process.execPath, [tauri, 'bundle', '--ci', ...conf, '--bundles', a, ...rest.slice(1)]);
@@ -151,7 +157,7 @@ async function main([what, ...rest]) {
   else throw said('usage: node scripts/tauri/release.js build | bundle <app|nsis|msix|deb|appimage> | program | collect <folder> | finish <folder> | signed <folder> <apple folder>');
 }
 
-module.exports = { VERSION, configs, names, LISTS, yml, notes, sums, finish, signed, maps, tarball, collect };
+module.exports = { VERSION, configs, names, LISTS, yml, notes, sums, finish, signed, maps, tarball, collect, licences };
 if (require.main === module) {
   main(process.argv.slice(2)).catch((e) => { console.error(e.said ? `[release] ${e.message}` : e.stack); process.exit(1); });
 }

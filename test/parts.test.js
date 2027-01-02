@@ -500,6 +500,24 @@ test('which programs a command line starts', () => {
   assert.equal(t('ffmpeg -i a.mov b.mp4'), 'ffmpeg');
 });
 
+test('a program that is there under its full path fetches nothing, whatever its name', onlyPosix, async () => {
+  const s = await setup({ node: FAKE.node, python: FAKE.python });
+  const on = (id) => parts.standIn(id, true); const own = [on('node'), on('python')];
+  const d = temp('other-node');
+  for (const n of ['node', 'python3']) fs.writeFileSync(path.join(d, n), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const script = (dir) => { const p = path.join(dir, 'npx'); fs.writeFileSync(p, '#!/usr/bin/env node\n', { mode: 0o755 }); return p; };
+  assert.deepEqual([parts.idsOf(path.join(d, 'node')), parts.idsOf(path.join(d, 'python3')), parts.idsOf(script(d))], [[], [], []], 'this computer has them');
+  assert.deepEqual([parts.idsOf('node'), parts.idsOf('npx.cmd'), parts.idsOf(path.join(own[0], 'node')), parts.idsOf(path.join(d, 'gone', 'node')), parts.idsOf(script(temp('lone-npx')))], Array(5).fill(['node']), 'this computer has not');
+  assert.deepEqual([parts.idsOf('uvx'), parts.idsOf(''), parts.idsOf(undefined)], [[], [], []]);
+  // REA's daily upkeep starts it like this, with the Node it found.
+  const { MCPClient } = require('../electron/mcp');
+  const client = new MCPClient();
+  await client.connect({ name: 'rea', transport: 'stdio', command: path.join(d, 'node'), args: ['mcp'], initTimeoutMs: 3000 }).catch(() => {});
+  assert.deepEqual(s.asked.map((x) => x.url), [], 'the Node of this computer runs it');
+  await client.connect({ name: 'two', transport: 'stdio', command: 'node', args: ['mcp'], initTimeoutMs: 3000 }).catch(() => {});
+  assert.deepEqual(s.asked.map((x) => x.url), ['/node.tar.zst'], 'a connector that names only "node" still gets it');
+});
+
 test('which script needs Node', () => {
   const d = temp('scripts');
   const f = (text) => { const p = path.join(d, crypto.randomUUID()); fs.writeFileSync(p, text); return parts.idOfScript(p); };
@@ -539,19 +557,19 @@ test('only what can be fetched for this platform is left out of the package', as
   const build = async (platform, arch, config, env = {}) => {
     const own = config[{ darwin: 'mac', win32: 'win', linux: 'linux' }[platform]];
     await beforePack({ electronPlatformName: platform, arch, packager: { config, platformSpecificBuildOptions: own } }, { list, env });
-    return { rt: (own.extraResources.find((r) => r.from === 'vendor/runtimes') || {}).filter, servers: config.extraResources.some((r) => /lsp-servers/.test(r.from)), noVideo: config.files.flatMap((f) => (f && f.filter && !f.from ? f.filter : [f])).some((f) => /^!.*ffmpeg-installer/.test(f)) };
+    return { rt: (own.extraResources.find((r) => r.from === 'vendor/runtimes') || {}).filter, servers: config.extraResources.some((r) => /lsp-servers/.test(r.from)) };
   };
-  assert.deepEqual(await build('darwin', 3, pkg()), { rt: undefined, servers: false, noVideo: true });
-  assert.deepEqual(await build('linux', 1, pkg()), { rt: ['node/**/*', 'git/**/*', 'python/**/*'], servers: true, noVideo: false }, 'no parts made for it yet: everything as before');
+  assert.deepEqual(await build('darwin', 3, pkg()), { rt: undefined, servers: false });
+  assert.deepEqual(await build('linux', 1, pkg()), { rt: ['node/**/*', 'git/**/*', 'python/**/*', 'ffmpeg/**/*'], servers: true }, 'no parts made for it yet: everything as before');
   const both = pkg();
-  assert.deepEqual((await build('win32', 1, both)).rt, ['node/**/*', 'python/**/*']);
-  assert.deepEqual((await build('win32', 3, both)).rt, ['node/**/*', 'git/**/*', 'python/**/*'], 'the second processor of one build gets its own answer');
-  assert.deepEqual(await build('darwin', 3, pkg(), { AKRON_PARTS_INSIDE: '1' }), { rt: ['node/**/*', 'git/**/*', 'python/**/*'], servers: true, noVideo: false }, 'a package for a computer without internet');
+  assert.deepEqual((await build('win32', 1, both)).rt, ['node/**/*', 'python/**/*', 'ffmpeg/**/*']);
+  assert.deepEqual((await build('win32', 3, both)).rt, ['node/**/*', 'git/**/*', 'python/**/*', 'ffmpeg/**/*'], 'the second processor of one build gets its own answer');
+  assert.deepEqual(await build('darwin', 3, pkg(), { AKRON_PARTS_INSIDE: '1' }), { rt: ['node/**/*', 'git/**/*', 'python/**/*', 'ffmpeg/**/*'], servers: true }, 'a package for a computer without internet');
   // What the packager really gets: it has made sets out of the strings by then, and a set that only leaves out packs everything.
   const { getConfig } = require('app-builder-lib/out/util/config/config');
   const config = await getConfig(ROOT, path.join(ROOT, 'build', 'electron-builder.signed.cjs'), null);
   const whole = JSON.stringify(config.files);
-  assert.equal((await build('darwin', 3, config)).noVideo, true);
+  assert.deepEqual(await build('darwin', 3, config), { rt: undefined, servers: false });
   for (const f of config.files) assert.ok(typeof f === 'object' && f.filter.some((p) => !p.startsWith('!')), `packs the whole folder: ${JSON.stringify(f)}`);
   assert.ok(whole.length < JSON.stringify(config.files).length);
   const light = require('../build/light/electron-builder.light.cjs');
@@ -586,7 +604,7 @@ test('what the window shows while a part comes', async () => {
   assert.equal(partLine({ ...ev, state: 'fetching', received: 12.2e6 }), 'Python: fetching 12 of 53 MB');
   assert.equal(partLine({ ...ev, state: 'unpacking' }), 'Python: unpacking');
   assert.equal(partLine({ ...ev, state: 'ready' }), '');
-  assert.equal(partLine({ type: 'part', id: 'lsp-php', lang: 'PHP', name: 'the PHP language server', size: 8.7e6, state: 'failed', code: 'offline' }), 'Language server (PHP) is missing, and there is no internet connection to fetch it (9 MB).');
+  assert.equal(partLine({ type: 'part', id: 'lsp-yaml', lang: 'YAML', name: 'the YAML language server', size: 8.7e6, state: 'failed', code: 'offline' }), 'Language server (YAML) is missing, and there is no internet connection to fetch it (9 MB).');
 });
 
 test('the parts are the versions the vendor scripts name', () => {
