@@ -328,6 +328,7 @@ async function fetchPart(id) {
 
 /** One download per part, however many ask. `quietly`: an older version is in use meanwhile, so a failure is no news. */
 function start(id, quietly) {
+  if (process.env.AKRON_WHO) { try { fs.appendFileSync(process.env.AKRON_WHO, `${Date.now()} START ${id} ${root()} ${new Error().stack.split('\n').slice(2, 14).join(' <')}\n`); } catch (_) {} }
   if (!jobs.has(id)) {
     jobs.set(id, fetchPart(id).then((dir) => { failedAt.delete(id); return { ok: true, dir }; }, (err) => { const r = { ok: false, code: err.code || 'failed', error: failure(id, err) }; failedAt.set(id, { at: Date.now(), ...r }); return r; })
       .then((r) => { jobs.delete(id); tell(id, r.ok || quietly ? { state: 'ready' } : { state: 'failed', code: r.code, error: r.error }); return r; }));
@@ -418,6 +419,7 @@ function shText(id, command, windows) {
     '  if [ -n "$AKRON_PARTS_NOREPO" ]; then echo "fatal: not a git repository (or any of the parent directories): .git" >&2; exit 128; fi',
     `  if [ -n "$AKRON_PARTS_NEVER" ]; then echo "${name} is not on this computer." >&2; exit 127; fi`,
     ...(id === 'git' ? NO_REPO : []),
+    '  if [ -n "$AKRON_WHO" ]; then echo "$(date +%s) STAND $0 $* | home $P | cwd $PWD | parent $PPID: $(ps -o args= -p $PPID 2>/dev/null) | grand: $(ps -o args= -p $(ps -o ppid= -p $PPID 2>/dev/null) 2>/dev/null | cut -c1-200) | vars $(env | grep AKRON_PARTS | cut -c1-60 | tr \'\\n\' \' \')" >> "$AKRON_WHO"; fi',
     `  if ! echo "$$" > "$A" 2>/dev/null; then echo "${name} is not on this computer, and it cannot be fetched from here." >&2; exit 127; fi`,
     `  if [ -n "$AKRON_PARTS_NOWAIT" ]; then echo "Akron Code is fetching ${nameOf(id)}." >&2; exit 127; fi`,
     '  trap \'rm -f "$A" "$A.no" "$A.by"; exit 130\' INT TERM HUP',

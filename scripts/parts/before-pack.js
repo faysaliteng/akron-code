@@ -29,7 +29,7 @@ function without({ files = [], extra = [] }, covered, nativeServers = false, key
   const has = (id) => covered.includes(id);
   const noServers = SERVERS.every(has) && !nativeServers;
   return {
-    files: andNot(files, [...(key ? [`!**/node_modules/node-pty/prebuilds/!(${key})/**`] : []), ...(speechOnce ? ['!dist/whisper/**'] : []), ...(has('ffmpeg') ? ['!**/node_modules/@ffmpeg-installer/*-*/**', '!**/node_modules/@ffprobe-installer/*-*/**'] : [])]),
+    files: andNot(files, [...(key ? [`!**/node_modules/node-pty/prebuilds/!(${key})/**`] : []), ...(speechOnce ? ['!dist/whisper/**'] : [])]),
     extra: extra.filter((r) => !(noServers && /^vendor\/lsp-servers(\/|$)/.test(String(r && r.from))))
       .map((r) => (r && r.from === 'vendor/runtimes' && Array.isArray(r.filter) ? { ...r, filter: r.filter.filter((f) => !has(f.split('/')[0])) } : r))
       .filter((r) => !(r && r.from === 'vendor/runtimes' && r.filter && !r.filter.length)),

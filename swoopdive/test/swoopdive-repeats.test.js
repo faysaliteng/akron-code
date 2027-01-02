@@ -1,4 +1,4 @@
-'use strict'; require('./helpers/seal');
+'use strict';
 require('./helpers/seal');
 /** Two faults seen in the race against ZeroDive and MiniSkydive on 25 December 2026, each kept as the case that showed it. */
 const test = require('node:test'); const assert = require('node:assert'); const { ui, B: Bx } = require('./helpers/screen'); const { readLine } = require('../src/hand-lines');

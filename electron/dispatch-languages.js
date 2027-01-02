@@ -109,6 +109,26 @@ const OTHER = {
   },
 };
 
+// The words for a file and a folder: "Welche Dateien sind hier?" cannot be answered without looking. Here the start of a word counts
+// in every script but the Chinese one: "প্রোফাইল" (a profile) ends with the word for a file. Arabic: also its end ("ملفوف" is a cabbage).
+const W = '(?<![\\p{L}\\p{M}])';
+const FR_BEFORE = '(?:ce|ces|le|les|un|des|du|de|au|aux|mon|mes|ton|tes|son|ses|votre|vos|notre|nos|quels?|sous)'; // "dossier" is English, too
+const FILES = {
+  de: '\\p{L}*datei(?:en)?|\\p{L}*ordner[ns]?|(?:unter|haupt|projekt|arbeits|quell|stamm|wurzel)?verzeichnis(?:se[ns]?|ses)?',
+  pl: 'plik(?:i|u|ów|ow|om|ami|ach|iem|owi)?|(?:pod)?folder(?:y|u|ów|ow|om|ami|ach|em|owi|ze)?|(?:pod)?katalog(?:i|u|ów|ow|om|ami|ach|iem|owi)?',
+  es: 'archivos?|ficheros?|(?:sub)?carpetas?|(?:sub)?directorios?',
+  fr: `fichiers?|(?:sous-)?répertoires?|${FR_BEFORE}[\\s-]+(?:\\p{L}+\\s+)?(?:dossiers?|repertoires?)`,
+};
+const FILES_OTHER = {
+  ar: `${W}[وف]?(?:ال|بال|لل|كال|[بلك])?(?:ملف|مجلد)\\p{M}*(?:ات|ين|ان|ا|ي|ك|ه|ها|نا|اتي|اتك|اتنا)?\\p{M}*(?![\\p{L}\\p{M}])`,
+  bn: `${W}(?:সাব)?(?:ফাইল|ফোল্ডার|ডিরেক্টর[িী])`,
+  hi: `${W}(?:सब)?(?:फ\\u093c?ाइल|फ\\u093c?ोल्डर|डायरेक्टरी|डायरेक्ट्री|निर्देशिका)`, // \u093c: the dot that not everybody writes
+  zh: '文件|目录',
+};
+const FILES_RE = new RegExp(`${B}(?:${Object.values(FILES).join('|')})${E}|${Object.values(FILES_OTHER).join('|')}`, 'iu');
+/** Whether the text speaks of files or folders in one of the languages above (the English words: QUICK_TOOL_INTENT_RE in llm.js). */
+function namesFiles(text) { return FILES_RE.test(String(text || '').normalize('NFC')); }
+
 const join = (key, src) => Object.values(src).map((l) => l[key]).filter(Boolean).join('|');
 const latinWords = (key) => `${B}(?:${join(key, LATIN)})${E}`;
 const any = (key) => `(?:${latinWords(key)}|${join(key, OTHER)})`;
@@ -201,4 +221,4 @@ function read(text) {
   return { build, scale, single: SINGLE_RE.test(s), fix, howTo, question, request };
 }
 
-module.exports = { read, isForeign, wordUnits, sentences };
+module.exports = { read, isForeign, wordUnits, sentences, namesFiles };

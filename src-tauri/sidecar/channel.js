@@ -31,12 +31,25 @@ function host(op, a) {
 
 /** Fire-and-forget host request; failures are logged once per op. */
 const loggedOps = new Set();
-function hostQuiet(op, a) {
-  host(op, a).catch((e) => {
-    if (loggedOps.has(op)) return;
-    loggedOps.add(op);
-    console.warn(`[tauri-bridge] ${op}: ${e && e.message ? e.message : e}`);
-  });
+const logged = (op) => (e) => {
+  if (loggedOps.has(op)) return;
+  loggedOps.add(op);
+  console.warn(`[tauri-bridge] ${op}: ${e && e.message ? e.message : e}`);
+};
+function hostQuiet(op, a) { host(op, a).catch(logged(op)); }
+
+/**
+ * The same for requests that build on each other (one sign beside the clock, the app's menu). The shell works on every
+ * request in a thread of its own, so the name and the menu of a sign could come before the sign and were lost (Windows,
+ * 1 Jan 2027): the next one with this `key` is sent when the one before is done.
+ */
+const turns = new Map();
+function hostInTurn(key, op, a) {
+  const before = turns.get(key);
+  const ask = () => Promise.resolve(module.exports.host(op, a));
+  const now = (before ? before.then(ask) : ask()).catch(logged(op));
+  turns.set(key, now);
+  now.then(() => { if (turns.get(key) === now) turns.delete(key); });
 }
 
 /**
@@ -105,4 +118,4 @@ function connect() {
   });
 }
 
-module.exports = { connect, host, hostQuiet, area, setFilter: (f) => { const old = filter; filter = f; return old; }, write, bus, hello: () => helloInfo };
+module.exports = { connect, host, hostQuiet, hostInTurn, area, setFilter: (f) => { const old = filter; filter = f; return old; }, write, bus, hello: () => helloInfo };

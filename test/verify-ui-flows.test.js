@@ -74,7 +74,8 @@ test('the tool definition offers steps', () => {
 
 // The real thing: a hidden Electron window signs in on a local test page.
 // Electron 42+ downloads its binary on first require, so CI is checked before requiring it.
-const electronBin = process.env.CI ? '' : (() => { try { return require('electron'); } catch (_) { return ''; } })();
+// The app is written in Rust and nobody's computer starts Electron for a test: only who asks for it by name gets it.
+const electronBin = process.env.CI || process.env.AKRON_TEST_ELECTRON !== '1' ? '' : (() => { try { return require('electron'); } catch (_) { return ''; } })();
 const skip = process.env.CI ? 'CI: no display for Electron' : (!electronBin || typeof electronBin !== 'string' || !fs.existsSync(electronBin) ? 'Electron binary not available' : false);
 
 test('in a real hidden window: a sign-in flow passes, a broken API is caught, the close-up is cropped', { skip, timeout: 90000 }, () => {

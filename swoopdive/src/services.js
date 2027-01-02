@@ -10,6 +10,8 @@ const SERVICES = [
   { id: 'openai-chat', name: 'OpenAI (chat models)', url: 'https://api.openai.com/v1', get: 'https://platform.openai.com/api-keys' },
   { id: 'gemini-chat', name: 'Google Gemini (chat models)', url: 'https://generativelanguage.googleapis.com/v1beta/openai', get: 'https://aistudio.google.com/apikey' },
   { id: 'openrouter', name: 'OpenRouter', url: 'https://openrouter.ai/api/v1', key: /^sk-or-/, get: 'https://openrouter.ai/settings/keys' },
+  // How long a model thinks is said there in one way for all makers (`effort`), and a field that it does not know is refused.
+  { id: 'perplexity', name: 'Perplexity', url: 'https://api.perplexity.ai/orchestrator/v1', key: /^pplx-/, effort: true, get: 'https://console.perplexity.ai' },
   { id: 'vercel', name: 'Vercel AI Gateway', url: 'https://ai-gateway.vercel.sh/v1', key: /^vck[_-]/, get: 'https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys' },
   { id: 'trustedrouter', name: 'TrustedRouter', url: 'https://api.trustedrouter.com/v1', key: /^sk-tr-/, get: 'https://trustedrouter.com/console/api-keys' },
   { id: 'xai', name: 'xAI', url: 'https://api.x.ai/v1', key: /^xai-/, get: 'https://console.x.ai' },
@@ -67,6 +69,9 @@ function runsAt(url, model) { const w = where(url); return w && cloudy(model) ? 
 /** What it is called, for a person. */
 function nameOf(url) { let u; try { u = new URL(baseOf(url)); } catch (_) { return ''; } const s = SERVICES.find((x) => x.url && new URL(x.url).host === u.host); return s ? s.name : u.host; }
 
+/** Does this service take `reasoning_effort` for the models of every maker, and nothing else for it? */
+const byEffort = (base) => SERVICES.some((s) => s.effort && s.url === base);
+
 /**
  * Where an address may answer, the likely place first: [{ format, base }]. The question goes to base + /chat/completions
  * or base + /messages. All of them are at the same address, so the key never goes anywhere else.
@@ -96,4 +101,4 @@ async function findLocal({ fetchFn = (...a) => fetch(...a), ms = 1500, services 
   }));
   return all.filter(Boolean);
 }
-module.exports = { SERVICES, byId, whose, baseOf, where, runsAt, nameOf, doors, findLocal };
+module.exports = { SERVICES, byId, whose, baseOf, where, runsAt, nameOf, byEffort, doors, findLocal };

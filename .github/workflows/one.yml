@@ -1,0 +1,36 @@
+name: one test often
+on:
+  push:
+    branches: ['alltests-one*']
+permissions:
+  contents: read
+jobs:
+  often:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        run: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix mobile --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+      - name: Part 4 of all tests
+        run: |
+          node -e '
+            const { collectTests } = require("./scripts/run-tests.js"); const path = require("path");
+            const all = [["test"], ["swoopdive", "test"], ["mobile", "test"]].flatMap((d) => collectTests(path.join(process.cwd(), ...d), path.join(...d)));
+            require("fs").writeFileSync("part.txt", all.filter((f, i) => i % 8 === 4).join("\n") + "\n");'
+          set +e
+          AKRON_WHO=$PWD/who.txt node scripts/run-tests.js $(cat part.txt) > out.txt 2>&1
+          grep -E '^(not ok|# fail)' out.txt
+          echo "== who"; grep akron-start- who.txt | cut -c1-1600

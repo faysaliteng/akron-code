@@ -1,10 +1,10 @@
 # Akron Code Source-Available & Open Ecosystem License
 
-Copyright (c) 2026 AkronLogic (https://akronlogic.com). All rights reserved.
+Copyright (c) 2026 Akron Logic (https://akronlogic.com). All rights reserved.
 
 ## 1. Open Use & Open Ecosystem Grant
 
-Subject to the Brand & Identity terms in Section 2, AkronLogic hereby grants you a worldwide, royalty-free, non-exclusive license to:
+Subject to the Brand & Identity terms in Section 2, Akron Logic hereby grants you a worldwide, royalty-free, non-exclusive license to:
 
 1. **Use Akron Code** free of charge for personal, educational, internal business, and commercial software development.
 2. **Build & Distribute Open Extensions**: You are explicitly encouraged to author, publish, monetize, or open-source **Skills**, **Plugins**, **Extensions**, **MCP Servers**, **Custom Agent Tools**, **Agent Notes**, and **Remote Server adapters** that integrate with or extend Akron Code under any license of your choice (MIT, Apache-2.0, GPL, or proprietary).
@@ -18,7 +18,7 @@ Subject to the Brand & Identity terms in Section 2, AkronLogic hereby grants you
 
 ## 3. Trademarks
 
-All trademarks and brand assets remain the exclusive property of AkronLogic as set forth in [TRADEMARKS.md](./TRADEMARKS.md).
+All trademarks and brand assets remain the exclusive property of Akron Logic as set forth in [TRADEMARKS.md](./TRADEMARKS.md).
 
 ## 4. Disclaimer of Warranty & Limitation of Liability
 
