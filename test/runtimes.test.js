@@ -647,6 +647,30 @@ aok('rollback() repoints current to the previous version', async () => {
   } finally { await reg.close(); }
 });
 
+aok('a folder that was put aside and is still held by the system is no version: the one before stays', async () => {
+  const reg = await startRegistry(); let held = '';
+  try {
+    const mgr = createRuntimes(reg.opts());
+    await mgr.install('grok');
+    // What a Reinstall leaves on Windows while the old program still runs: some files are gone (so the folder is the newest one), the program is not.
+    held = path.join(mgr._paths.root, 'grok', '9.9.9.old-0a1b2c3d'); fs.mkdirSync(path.join(held, 'bin'), { recursive: true }); fs.writeFileSync(path.join(held, 'bin', 'grok'), 'held');
+    const soon = new Date(Date.now() + 60000); fs.utimesSync(held, soon, soon); fs.chmodSync(path.join(held, 'bin'), 0o555);
+    const NEW = '10.0.0';
+    reg.routes.set('/cli/stable', (req, res) => { res.writeHead(200); res.end(NEW + '\n'); });
+    const name = '/cli/grok-' + NEW + '-' + (process.platform === 'darwin'
+      ? (process.arch === 'arm64' ? 'macos-aarch64' : 'macos-x86_64')
+      : (process.platform === 'linux' ? (process.arch === 'arm64' ? 'linux-aarch64' : 'linux-x86_64') : 'windows-x86_64.exe'));
+    const body = sh('echo "grok ' + NEW + '"');
+    reg.routes.set(name, (req, res) => { res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': Buffer.byteLength(body) }); res.end(body); });
+    await mgr.install('grok');
+    assert.strictEqual((await mgr.status('grok')).hasRollback, true);
+    const back = await mgr.rollback('grok');
+    assert.strictEqual(back.ok, true, back.error); assert.strictEqual(back.version, GROK_V2);
+    fs.chmodSync(path.join(held, 'bin'), 0o755); await mgr.pruneAll();
+    assert.strictEqual(fs.existsSync(held), false, 'the next clean-up gets it');
+  } finally { try { fs.chmodSync(path.join(held, 'bin'), 0o755); } catch (_) { /* gone */ } await reg.close(); }
+});
+
 aok('auto-update preference persists to state.json', async () => {
   const reg = await startRegistry();
   try {

@@ -7,7 +7,7 @@ const FALLBACK_LICENSE = `# Akron Code Source-Available & Open Ecosystem License
 Copyright (c) 2026 AkronLogic (https://akronlogic.com). All rights reserved.
 
 1. Open Use & Open Ecosystem Grant: Free for personal, educational, internal business, and commercial software development. You are encouraged to build, publish, monetize, or open-source Skills, Plugins, Extensions, MCP Servers, Custom Agent Tools, Agent Notes, and Remote Server adapters under any license (MIT, Apache-2.0, GPL, or proprietary).
-2. Brand, Attribution & Anti-Tamper Restrictions: Retain Akron Code, Akron Browser Bot, "by Akronlogic.com" attribution, AkronLogic copyright notices, LICENSE.md, TRADEMARKS.md, the About panel, brand logos, brand-seal verification, and Electron security fuses. White-labeling or rebranded redistribution is prohibited.
+2. Brand, Attribution & Anti-Tamper Restrictions: Retain Akron Code, Akron Browser Bot, "by Akronlogic.com" attribution, AkronLogic copyright notices, LICENSE.md, TRADEMARKS.md, the About panel, brand logos, brand-seal verification, and the seal over the app's files. White-labeling or rebranded redistribution is prohibited.
 3. Warranty Disclaimer: Provided "AS IS" without warranty of any kind.`;
 
 const FALLBACK_TRADEMARKS = `# AkronLogic Trademark Policy
@@ -95,6 +95,12 @@ export function AboutSection({ theme, setNotice }) {
   const copyLegalText = async () => {
     const ok = await copyTextToClipboard(activeText).catch(() => false);
     if (setNotice) setNotice(!ok ? 'Copy failed' : (activeDoc === 'trademarks' ? 'TRADEMARKS.md copied' : 'LICENSE.md copied'));
+  };
+
+  // The folder with the licences of all the open-source software in the app. A copy run from its source has none.
+  const openLicences = async () => {
+    const r = await Promise.resolve(window.autobot?.openLegalDoc?.('licenses')).catch((e) => ({ ok: false, error: e && e.message }));
+    if (setNotice && !(r && r.ok)) setNotice((r && r.error) || 'The licences could not be opened');
   };
 
   const wordStart = isLight ? '#334155' : '#f8fafc';
@@ -248,7 +254,7 @@ export function AboutSection({ theme, setNotice }) {
             <ul>
               <li>Preserve <strong>Akron Code</strong>, <strong>Akron Browser Bot</strong>, <strong>by Akronlogic.com</strong> attribution, logos, and license/trademark notices.</li>
               <li>White-labeling or redistributing modified binaries under a different product name or icon set is not permitted.</li>
-              <li>Do not bypass brand-seal verification or Electron security fuses in distributed builds.</li>
+              <li>Do not disable, bypass, or strip the brand-seal verification or the seal over the app’s files in distributed builds.</li>
             </ul>
           </div>
         </div>
@@ -280,6 +286,9 @@ export function AboutSection({ theme, setNotice }) {
             </button>
             <button type="button" className="btn-mini" onClick={() => window.autobot?.openLegalDoc?.(activeDoc)}>
               Open File
+            </button>
+            <button type="button" className="btn-mini" onClick={openLicences}>
+              Open-source licences
             </button>
           </div>
         </div>

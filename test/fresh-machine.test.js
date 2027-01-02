@@ -53,7 +53,7 @@ test('every installer build ships Node and the language servers', () => {
   }
   assert.ok(pkg.build.extraResources.some((r) => r.from === 'vendor/lsp-servers' && r.to === 'lsp-servers'));
   for (const k of ['predist', 'predist:mac', 'predist:win', 'predist:linux']) {
-    assert.match(pkg.scripts[k], /node scripts\/vendor-node\.js && node scripts\/vendor-git\.js && node scripts\/vendor-python\.js && node scripts\/vendor-lsp\.js/, k);
+    assert.match(pkg.scripts[k], /node scripts\/vendor-node\.js && node scripts\/vendor-git\.js && node scripts\/vendor-python\.js && node scripts\/vendor-ffmpeg\.js && node scripts\/vendor-lsp\.js/, k);
   }
   const ci = read('.github', 'workflows', 'build-desktop.yml');
   assert.match(ci, /node scripts\/vendor-node\.js --check/);

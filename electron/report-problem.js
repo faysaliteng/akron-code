@@ -6,7 +6,8 @@
 //   Send       → uploaded to akroncode.dev/api/crash (kind 'report'); the reply reference is shown, and
 //                the contact page can open with it filled in.
 //   Don't Send → nothing leaves the computer: the bundle is shown in Finder/Explorer and the contact page
-//                opens pre-filled, as before; the user decides there whether to submit anything.
+//                opens with the details filled in. They stand behind the # of its address, the part a browser
+//                keeps to itself, so the server never gets them; the user decides there whether to email anything.
 
 const fs = require('fs');
 const os = require('os');
@@ -37,7 +38,7 @@ function issueUrl({ version = '', platform = process.platform, arch = process.ar
       : '_A diagnostics file was saved on this computer; drag it into this issue if you want to share it. It contains no prompts, code or keys._',
   ].join('\n');
   const q = new URLSearchParams({ title: `[${version}] ${ref ? ref + ' ' : ''}`, body: body.slice(0, 6000), labels: 'bug' });
-  return `${REPO_ISSUES}?${q.toString()}`;
+  return `${REPO_ISSUES}#${q.toString()}`; // never after a ?: that part of an address goes to the server
 }
 
 /** Remove keys, home paths and emails from a log line (pure; tested). */

@@ -193,8 +193,8 @@ test('item 7: frames go only to the owning extension\'s pages and the app window
   const port = host.portToHost(extA, 'side');
   assert.equal(b.sent.length, 1, 'B did not get A\'s port');
   host.portToContext(port.portId, { msg: 'hi' });
-  assert.ok(a.sent.some((s) => s.channel === h.CHANNELS.portToContext && s.payload.message.msg === 'hi'));
-  assert.ok(!b.sent.some((s) => s.channel === h.CHANNELS.portToContext));
+  assert.ok(a.sent.some((s) => s.channel === h.CHANNELS.portSay && s.payload.message.msg === 'hi'));
+  assert.ok(!b.sent.some((s) => s.channel === h.CHANNELS.portSay));
   // Destroyed webContents: dropped on the next emit, and on the 'destroyed' event.
   let dead = false;
   const d = { id: 4, send: () => {}, isDestroyed: () => dead };
@@ -217,29 +217,29 @@ test('item 6: port messages, event acks and agentic replies over IPC count only 
   const a = sink(1, extPage(extA)); const a2 = sink(7, extPage(extA)); const b = sink(2, extPage(extB));
   const ev = (s) => ({ sender: s });
   return (async () => {
-    const port = await handlers[h.CHANNELS.portToHost](ev(a), extA, 'side');
+    const port = await handlers[h.CHANNELS.portOpen](ev(a), extA, 'side');
     assert.ok(port.ok);
-    listeners[h.CHANNELS.portToContext](ev(b), port.portId, { spoof: true });
-    listeners[h.CHANNELS.portToContext](ev(a2), port.portId, { spoof: 'same extension, other window' });
-    assert.ok(!a.sent.some((s) => s.channel === h.CHANNELS.portToContext), 'another webContents cannot post into the port');
-    listeners[h.CHANNELS.portToContext](ev(a), port.portId, { real: true });
-    assert.ok(a.sent.some((s) => s.channel === h.CHANNELS.portToContext && s.payload.message.real === true), 'the owner can');
+    listeners[h.CHANNELS.portSay](ev(b), port.portId, { spoof: true });
+    listeners[h.CHANNELS.portSay](ev(a2), port.portId, { spoof: 'same extension, other window' });
+    assert.ok(!a.sent.some((s) => s.channel === h.CHANNELS.portSay), 'another webContents cannot post into the port');
+    listeners[h.CHANNELS.portSay](ev(a), port.portId, { real: true });
+    assert.ok(a.sent.some((s) => s.channel === h.CHANNELS.portSay && s.payload.message.real === true), 'the owner can');
     // Acks: the frame went to A's pages only, so B's ack (a guessable sequential id) is ignored.
     host.attachSink(b);
     const ackId = host.deliverEvent('runtime.onMessage', [1], { extensionId: extA });
-    listeners[h.CHANNELS.eventAck](ev(b), ackId, null);
+    listeners[h.CHANNELS.heard](ev(b), ackId, null);
     assert.ok(!(host.lastAcks && host.lastAcks.has(ackId)), 'ack from a non-receiver is dropped');
-    listeners[h.CHANNELS.eventAck](ev(a), ackId, null);
+    listeners[h.CHANNELS.heard](ev(a), ackId, null);
     assert.ok(host.lastAcks.has(ackId), 'ack from a receiver is taken');
-    for (let i = 0; i < 3000; i++) listeners[h.CHANNELS.eventAck](ev(b), 'a' + (100000 + i), null);
+    for (let i = 0; i < 3000; i++) listeners[h.CHANNELS.heard](ev(b), 'a' + (100000 + i), null);
     assert.ok(host.lastAcks.size <= 1024, 'unknown ack ids never grow the maps');
     // Agentic replies: only the agent extension's own page may answer a pending call.
     let resolved = null;
     host.bridgePending.set('c1', { resolve: (v) => { resolved = v; }, reject: () => {}, timer: null });
-    listeners[h.CHANNELS.agenticReply](ev(a), 'c1', { value: 'spoofed' });
+    listeners[h.CHANNELS.agentAnswer](ev(a), 'c1', { value: 'spoofed' });
     assert.equal(resolved, null, 'a non-agent page cannot resolve the call');
     assert.ok(host.bridgePending.has('c1'));
-    listeners[h.CHANNELS.agenticReply](ev(sink(8, extPage(h.AGENT_EXTENSION_IDS[0]))), 'c1', { value: 'real' });
+    listeners[h.CHANNELS.agentAnswer](ev(sink(8, extPage(h.AGENT_EXTENSION_IDS[0]))), 'c1', { value: 'real' });
     assert.equal(resolved, 'real');
     // Direct main-process calls (no sender) keep working as before.
     assert.equal(host.portToContext(port.portId, { x: 1 }).ok, true);

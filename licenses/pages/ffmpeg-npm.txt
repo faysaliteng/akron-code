@@ -1,0 +1,51 @@
+FFmpeg and FFprobe
+https://ffmpeg.org
+
+Akron Code records and cuts video with FFmpeg. ffmpeg and ffprobe are programs of their own. Akron Code only starts them;
+none of their code is in Akron Code, and you may put other builds of them in their place.
+FFmpeg itself is under LGPL-2.1 or later. Parts of it, and some libraries that are compiled into the builds below, are under
+the GPL, so these builds as a whole are under the GPL. The texts: gpl-3.0.txt, lgpl-2.1.txt.
+
+Which build each system gets:
+
+  Mac with Apple chip
+    ffmpeg, ffprobe   a build of our own from the unchanged source of FFmpeg. GPL-3.0 or later. The libraries in it are listed below.
+
+  Mac with Intel chip
+    ffmpeg            {{npm @ffmpeg-installer/darwin-x64 4.1.0}}     FFmpeg N-92718-g092cb17983, built by evermeet.cx. GPL-3.0 or later
+                      (the package says LGPL-2.1; the program itself says GPL version 3 or later, and that is what counts).
+    ffprobe           {{npm @ffprobe-installer/darwin-x64 5.1.0}}    FFmpeg N-109856-gf8d6d0fbf1, built by evermeet.cx. GPL-3.0 or later
+
+  Windows x64
+    ffmpeg            {{npm @ffmpeg-installer/win32-x64 4.1.0}}      FFmpeg N-92722-gf22fcd4483, built by ffmpeg.zeranoe.com. GPL-3.0 or later
+    ffprobe           {{npm @ffprobe-installer/win32-x64 5.1.0}}     FFmpeg of 13 Feb 2023, git-2296078, built by gyan.dev. GPL-3.0 or later
+
+  Windows ARM64
+    There is no build in the package. Akron Code uses an FFmpeg that is installed on the computer.
+
+  Linux x64
+    ffmpeg            {{npm @ffmpeg-installer/linux-x64 4.1.0}}      FFmpeg N-47683-g0e8eb07980, built by johnvansickle.com. GPL-3.0 or later
+    ffprobe           {{npm @ffprobe-installer/linux-x64 5.2.0}}     FFmpeg N-66595-gc2b38619c0, built by johnvansickle.com. GPL-3.0 or later
+
+  Linux ARM64
+    ffmpeg            {{npm @ffmpeg-installer/linux-arm64 4.1.4}}    FFmpeg N-49006-gd81913e680, built by johnvansickle.com. GPL-3.0 or later
+    ffprobe           {{npm @ffprobe-installer/linux-arm64 5.2.0}}   FFmpeg N-66595-gc2b38619c0, built by johnvansickle.com. GPL-3.0 or later
+
+"ffmpeg -L" and "ffmpeg -version" print the licence and the libraries of a build.
+
+Where the source is:
+  Our own build, all of it:         https://github.com/faysaliteng/akron-code/releases/tag/sources-1
+  FFmpeg, every version:            https://git.ffmpeg.org/ffmpeg.git and https://github.com/FFmpeg/FFmpeg
+                                    (the letters after "-g" or "git-" above are the exact commit: github.com/FFmpeg/FFmpeg/commit/<letters>)
+  The builders' pages:              https://evermeet.cx/ffmpeg/
+                                    https://johnvansickle.com/ffmpeg/
+                                    https://www.gyan.dev/ffmpeg/builds/
+                                    (ffmpeg.zeranoe.com has closed)
+  The npm packages:                 https://github.com/kribblo/node-ffmpeg-installer
+                                    https://github.com/SavageCore/node-ffprobe-installer
+
+The build for the Mac with Apple chip
+-------------------------------------
+What is in it, its version, its licence, and where its maker keeps the source:
+
+@@ ffmpeg-sources || The list is with its source, in the release sources-1.

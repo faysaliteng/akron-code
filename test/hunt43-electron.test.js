@@ -205,7 +205,7 @@ function loadWindowsExt() {
   const electron = {
     BrowserWindow,
     Menu: { buildFromTemplate: () => ({}), setApplicationMenu() {} },
-    shell: { openExternal: (u) => { opened.push(u); return Promise.resolve(); } },
+    shell: { openExternal: (u) => { opened.push(u); return Promise.resolve(); }, openPath: (p) => { opened.push(p); return Promise.resolve(electron.cannotOpen || ''); } },
     screen: {}, app: { getVersion: () => '0.0.0', name: 'Akron Code', on() {} },
     ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), on() {} },
     session: { fromPartition: (p) => { if (!sessions.has(p)) sessions.set(p, mkSession(p)); return sessions.get(p); }, defaultSession },
@@ -234,7 +234,7 @@ function loadWindowsExt() {
     computer: {}, oneLine: String, describeConnectError: String,
   };
   const ctrl = reg(ctx);
-  return { bound, ctrl, ctx, created, handlers, opened, boxes, setAnswer: (a) => { answer = a; }, sessions, windows, mcpCalls, BrowserWindow };
+  return { bound, ctrl, ctx, created, handlers, opened, boxes, electron, setAnswer: (a) => { answer = a; }, sessions, windows, mcpCalls, BrowserWindow };
 }
 
 test('helio-extension is served on the extension partition, which also denies camera/mic by default', async () => {
@@ -271,6 +271,20 @@ test('About "Open license" opens the in-app text window and returns the real res
   const line = main.slice(i, main.indexOf('\n', i)).replace(/\/\/.*$/, '');
   assert.match(line, /winExtCtrl\.openLegalDoc\(which\)/);
   assert.doesNotMatch(line, /shell\.openPath/);
+});
+
+test('About "Open-source licences" opens the folder beside the app, or its index when the system cannot', async (t) => {
+  const was = process.resourcesPath; const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-about-'));
+  t.after(() => { process.resourcesPath = was; fs.rmSync(dir, { recursive: true, force: true }); });
+  const h = loadWindowsExt(); process.resourcesPath = dir;
+  const none = await h.ctrl.openLegalDoc('licenses');
+  assert.equal(none.ok, false); assert.match(none.error, /has no licenses folder/); assert.deepEqual(h.opened, []);
+  fs.mkdirSync(path.join(dir, 'licenses')); fs.writeFileSync(path.join(dir, 'licenses', 'README.txt'), 'the index of the licences');
+  assert.deepEqual(await h.ctrl.openLegalDoc('licenses'), { ok: true, path: path.join(dir, 'licenses') });
+  assert.deepEqual(h.opened, [path.join(dir, 'licenses')]); assert.equal(h.created.length, 0);
+  h.electron.cannotOpen = 'no program for folders';
+  const r = await h.ctrl.openLegalDoc('licenses'); assert.equal(r.ok, true);
+  assert.match(decodeURIComponent(h.created.find((w) => w.id === r.windowId).url), /<pre>the index of the licences<\/pre>/);
 });
 
 test('artifact window: sandboxed, connect-src none, links only after a real click or a yes', async () => {

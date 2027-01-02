@@ -606,7 +606,7 @@ export default function App() {
   // inputRef / bottomRef always point at the ones in the view on screen.
   const agentBottomRef = useRef(null);
   const ideBottomRef = useRef(null);
-  const { agentInputRef, ideInputRef, clearDraftText } = useComposerDrafts({ activeId, workbenchMode }); // the unsent text, kept per chat
+  const { agentInputRef, ideInputRef, clearDraftText, giveBackText } = useComposerDrafts({ activeId, workbenchMode }); // the unsent text, kept per chat
   const bottomRef = useMemo(() => ({
     get current() { return (workbenchModeRef.current === 'ide' ? ideBottomRef : agentBottomRef).current; },
     set current(v) { (workbenchModeRef.current === 'ide' ? ideBottomRef : agentBottomRef).current = v; },
@@ -630,6 +630,7 @@ export default function App() {
   const chatSurface = surfaceByConv[surfaceKey] || (messages.length ? 'chat' : (settings.defaultSurface === 'terminal' ? 'terminal' : 'chat'));
   const setChatSurface = useCallback((v) => setSurfaceByConv((m) => ({ ...m, [activeIdRef.current || 'draft']: v })), []);
   // Item 63: a task typed in the chat's box when its terminal opens is the terminal agent's first prompt.
+  const saidInChat = useCallback((id) => { const c = (convsRef.current || []).find((x) => x.id === id); return (c && c.messages) || []; }, []);
   const takeComposerDraft = useCallback(() => { const el = inputRef.current; const v = el ? String(el.value || '').trim() : ''; if (v) { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); } return v; }, []);
 
   const showSessionPane = useCallback((type) => {
@@ -847,7 +848,7 @@ export default function App() {
   }, [cwd]);
 
   // When the active conversation changes, switch the working folder to its
-  // project workspace (or create one) — Claude Desktop per-project parity.
+  // project workspace (or create one).
   useEffect(() => {
     if (!activeId) return;
     const targetId = activeId;
@@ -1796,7 +1797,7 @@ export default function App() {
   }, [streamingConvIds]);
   const newSubchat = (pid) => { const p = convsRef.current.find((c) => c.id === pid); if (!p) return; const { conv, attachment } = makeSubchat(p, uid()); cloneSessionConfig(pid, conv.id); setConvs((cs) => [conv, ...cs]); window.autobot?.getWorkspace?.(pid).then((dir) => { if (dir) window.autobot.setWorkspace(conv.id, dir); }).catch(() => {}); setActiveId(conv.id); setPanel('chats'); if (attachment) bindChatAttachments(conv.id)([attachment]); setNotice(`Sub-chat of “${p.title || 'Untitled'}”: same folder, parent summary attached.`); };
   const deleteConv = async (id) => {
-    // Compliance gate first — under an HIPAA / ZDR profile Desktop refuses the
+    // Compliance gate first — an HIPAA / ZDR profile refuses the
     // delete outright, and under a marked-retention profile it writes an audit
     // record first. Ask the main process before touching local state.
     if (window.autobot && window.autobot.complianceDeleteCheck) {
@@ -2750,7 +2751,7 @@ export default function App() {
             <div className="main-content">
               {panel === 'chats' && chatSurface === 'terminal' && (
                 <AgentTerminal
-                  cwd={activeCwd} convId={activeId} settings={settings} takeDraft={takeComposerDraft}
+                  cwd={activeCwd} convId={activeId} settings={settings} takeDraft={takeComposerDraft} giveBack={giveBackText} getSaid={saidInChat}
                   agentId={termAgent}
                   theme={appAppearance.theme}
                   Icon={Icon}
@@ -2969,7 +2970,7 @@ export default function App() {
                   renderMine={() => (
                     <AgentTerminal
                       inPane
-                      cwd={activeCwd} convId={activeId} settings={settings} takeDraft={takeComposerDraft}
+                      cwd={activeCwd} convId={activeId} settings={settings} takeDraft={takeComposerDraft} giveBack={giveBackText} getSaid={saidInChat}
                       agentId={termAgent}
                       theme={appAppearance.theme}
                       Icon={Icon}

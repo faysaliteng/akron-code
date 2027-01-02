@@ -1,0 +1,9 @@
+Only in the packages for Windows
+
+WebView2 Loader, which is compiled into the app. It finds the WebView2 of the computer. https://aka.ms/webview2
+@@ webview2-sdk
+
+@@ webview2-sdk-notice
+
+NSIS, which made the setup program and the portable version. https://nsis.sourceforge.io
+@@ nsis

@@ -166,7 +166,7 @@
 
     <div id="permission-dock" class="permission-dock hidden" data-permission-prompt>
       <p id="perm-kicker" class="perm-kicker"></p>
-      <h3 id="perm-title">Your permission is needed to continue</h3>
+      <h3 id="perm-title">May Akron go on?</h3>
       <p id="perm-host" class="perm-host"></p>
       <ol id="perm-steps" class="perm-steps"></ol>
       <textarea id="perm-edit" class="hidden" rows="5" aria-label="Edit the plan"></textarea>
@@ -174,8 +174,8 @@
         <button id="perm-allow" type="button" class="perm-btn grant">Allow this action</button>
         <button id="perm-decline" type="button" class="perm-btn">Decline</button>
         <button id="perm-always" type="button" class="perm-btn grant">
-          <span>Always allow actions on this site</span>
-          <small>Browse, click, and type</small>
+          <span>Always allow on this site</span>
+          <small>Akron reads, clicks and types there</small>
         </button>
         <button id="perm-approve" type="button" class="perm-btn grant hidden">Approve plan</button>
         <button id="perm-changes" type="button" class="perm-btn hidden">Make changes</button>
@@ -194,7 +194,7 @@
       ></textarea>
       <div class="composer-actions">
         <div class="perm-mode">
-          <button id="perm-mode-btn" type="button" aria-label="Toggle permission mode" aria-haspopup="listbox" aria-expanded="false">
+          <button id="perm-mode-btn" type="button" aria-label="When Akron asks you" aria-haspopup="listbox" aria-expanded="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z"/></svg>
             <span id="perm-mode-label">Ask before acting</span>
             <span class="perm-caret" aria-hidden="true">▾</span>
@@ -202,11 +202,11 @@
           <div id="perm-mode-menu" class="perm-menu hidden" role="listbox">
             <button type="button" data-mode="ask">
               <strong>Ask before acting</strong>
-              <small>Akron plans its approach and pauses before it acts.</small>
+              <small>Akron asks you before it clicks, types or opens a page.</small>
             </button>
             <button type="button" data-mode="skip">
               <strong>Act without asking</strong>
-              <small>Akron works without pausing for approval.</small>
+              <small>Akron does the whole task and never stops to ask you.</small>
             </button>
             <button id="perm-sites-btn" type="button">Your approved sites</button>
           </div>
@@ -250,13 +250,13 @@
 
     <div id="skip-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="skip-title">
       <div class="modal-card">
-        <h2 id="skip-title">Skip all permissions across the internet?</h2>
+        <h2 id="skip-title">Let Akron act on every website without asking?</h2>
         <div class="warn-box">
           <strong>Warning</strong>
           <ul>
-            <li>This allows Akron to take any action on the internet.</li>
-            <li>This mode puts your data and the data of others at risk.</li>
-            <li>You should oversee Akron in this mode. You are responsible for what it does.</li>
+            <li>Akron can then do anything on every website you can open.</li>
+            <li>A bad page could trick it: your data, and data of other people, could be lost or misused.</li>
+            <li>Keep an eye on the task. You answer for what Akron does.</li>
           </ul>
         </div>
         <div class="modal-actions">

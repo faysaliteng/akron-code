@@ -96,10 +96,21 @@ test('the speech engine is packed once, where the window looks for it', async ()
   const inside = 'file:///Applications/Akron%20Code.app/Contents/Resources/app.asar/dist/index.html';
   const at = new URL(whisperWorkerUrl(`${inside}#/chat`), inside).pathname;
   assert.equal(at, '/Applications/Akron%20Code.app/Contents/Resources/akron-browser-bot/offscreen/whisper-worker.js');
-  assert.deepEqual(pkg.build.extraResources.filter((r) => r.from === 'resources/akron-browser-bot'), [{ from: 'resources/akron-browser-bot', to: 'akron-browser-bot' }]);
+  assert.deepEqual(pkg.build.extraResources.filter((r) => r.from === 'resources/akron-browser-bot').map((r) => r.to), ['akron-browser-bot']);
   assert.ok(fs.existsSync(path.join(ROOT, 'resources/akron-browser-bot/offscreen/whisper-worker.js')));
   assert.equal(whisperWorkerUrl('file:///C:/Users/bob/AppData/Local/Programs/Akron%20Code/resources/app.asar/dist/index.html'), '../../akron-browser-bot/offscreen/whisper-worker.js');
   for (const other of ['http://localhost:5173/', 'tauri://localhost/index.html', 'file:///Users/alice/akron-code/dist/index.html', '']) assert.equal(whisperWorkerUrl(other), './whisper/whisper-worker.js', other);
+});
+
+test('the Browser Bot is packed without what only its makers need, and the copy beside the app is the same set', () => {
+  const { folder } = require('../scripts/tauri/stage');
+  const entry = pkg.build.extraResources.find((r) => r.from === 'resources/akron-browser-bot');
+  const packed = folder(ROOT, entry).map((x) => x.to.replace(/^akron-browser-bot\//, '')).sort();
+  assert.ok(!packed.some((f) => /^(docs|tests|screenshots|\.github)\//.test(f) || /PARITY|REVERSE_ENGINEERING/.test(f)), 'no papers, tests or pictures');
+  assert.deepEqual(packed.filter((f) => f.startsWith('tools/')), ['tools/update.mjs'], 'native/host.mjs loads tools/update.mjs');
+  for (const f of ['manifest.json', 'background/service-worker.js', 'sidepanel/sidepanel.html', 'native/host.mjs', 'offscreen/whisper-worker.js', '_locales/en/messages.json', 'LICENSE']) assert.ok(packed.includes(f), f);
+  const { collectExtensionFiles } = require('../electron/browser-ext-installer');
+  assert.deepEqual(collectExtensionFiles(path.join(ROOT, entry.from)).map((x) => x.rel).sort(), packed);
 });
 
 test('both speech workers do the same work: the window can use either', () => {

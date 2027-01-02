@@ -1,0 +1,16 @@
+{
+  "base": "https://github.com/faysaliteng/akron-code/releases/download/parts-1/",
+  "version": "9.1",
+  "builds": {
+    "darwin-arm64": {
+      "file": "akron-ffmpeg-9.1-darwin-arm64-702b1bda.tar.gz",
+      "size": 37798312,
+      "sha256": "702b1bdaac7c3bd425ea51e896543b69568bacdf132739ab4188eb30191629ed"
+    },
+    "win32-x64": {
+      "file": "akron-ffmpeg-9.1-win32-x64-f2915819.tar.gz",
+      "size": 45084505,
+      "sha256": "f2915819a604ecb0b9606ba13c44c7eb3a766e86b78b2df46442ec95dc87782c"
+    }
+  }
+}

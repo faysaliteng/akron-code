@@ -1,0 +1,33 @@
+Only in the packages for Linux
+
+1. The helper of SwoopDive (computer-helper-linux)
+--------------------------------------------------
+@@ file:swoopdive/native/computer-helper-linux/helper/LICENSES.txt
+
+2. The AppImage
+---------------
+The AppImage brings the libraries that show the window. They come from Ubuntu 22.04. Only the path where they look for each other
+was written into them. They lie as files of their own in usr/lib, so that you may put other versions in their place.
+The .tar.gz and the .deb do not have them; there your system brings them.
+
+  WebKitGTK   LGPL-2.0 or later, LGPL-2.1 or later, and BSD   https://webkitgtk.org
+  GTK 3       LGPL-2.0 or later                               https://www.gtk.org
+  and the libraries these need. usr/share/doc/<package>/copyright in the AppImage holds the licence of each of them.
+  ("./AkronCode-….AppImage --appimage-extract" unpacks it.)
+  The texts: lgpl-2.1.txt, gpl-2.0.txt, gpl-3.0.txt.
+
+Where the source is:
+  WebKitGTK:                        https://webkitgtk.org/releases/ and https://launchpad.net/ubuntu/+source/webkit2gtk
+  GTK 3:                            https://download.gnome.org/sources/gtk+/3.24/ and https://launchpad.net/ubuntu/+source/gtk+3.0
+  Every other library:              https://launchpad.net/ubuntu/+source/<name of the package>
+
+The small program at the head of the AppImage that opens it
+@@ appimage-runtime
+
+squashfuse, which is in it
+@@ squashfuse
+
+libzstd, which is in it
+@@ zstd
+
+libfuse, which is in it, is under LGPL-2.1 (lgpl-2.1.txt). Its source: https://github.com/libfuse/libfuse

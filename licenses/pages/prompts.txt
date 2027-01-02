@@ -1,0 +1,19 @@
+Texts that Akron Code gives to an AI, and that others wrote
+
+REA, "Reverse Engineer Anything", by morluto. https://github.com/morluto/rea
+Its guide is a skill of the app (skills/reverse-engineer-anything), and some of its prompts are in the app. MIT.
+@@ rea
+
+Ponytail, by DietrichGebert. https://github.com/DietrichGebert/ponytail
+The rule "Lean code" is its text. MIT.
+@@ ponytail
+
+security-audit-skill, by Cloudflare. https://github.com/cloudflare/security-audit-skill
+The security audit of the swarm uses its role prompts. MIT.
+@@ cloudflare-security-audit-skill
+
+autoresearch, by Andrej Karpathy. https://github.com/karpathy/autoresearch
+The research loop of the swarm follows it, in our own words. It has no licence file; its page says "MIT".
+
+Skills by Anthropic (docx, pdf, pptx, xlsx, frontend-design). https://github.com/anthropics/skills
+Apache-2.0, text: apache-2.0.txt. Each of them has its licence in its own folder (skills/<name>/LICENSE.txt), too.

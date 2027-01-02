@@ -1,7 +1,7 @@
 'use strict';
 require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
 // The Claude reconnect paste box forwards what the user pastes to the Claude
-// Code CLI's login exchange. Ground truth observed from `claude auth login` on
+// Code CLI's login exchange. What was seen when `claude auth login` ran on
 // this machine:
 //
 //   abc123         -> "That doesn't look like the full code. Copy all of it,

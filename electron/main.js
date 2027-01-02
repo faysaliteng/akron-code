@@ -90,14 +90,14 @@ const startupGuard = require('./startup-guard'); // single-instance decision, sa
 
 
 const windows = new Set(); // all open BrowserWindows (multi-window parity)
-// The primary chat window (first created). Desktop's launcher focuses it when a
-// second instance is started or a deep link arrives.
+// The primary chat window (first created). It comes to the front when a second
+// instance is started or a deep link arrives.
 let primaryWindow = null;
 // artifact key -> Set<BrowserWindow>: artifact windows currently showing that
 // canvas document, so an edit made in the chat preview refreshes them too.
 const artifactWindows = new Map();
 // BrowserWindow.id -> extension id, for the hosting windows created by
-// `createExtensionWindow` (Desktop's extension-page surfaces).
+// `createExtensionWindow`.
 const extensionWindows = new Map();
 
 // `chrome-extension://` navigation is owned by Chromium and cannot be
@@ -111,7 +111,7 @@ const runs = new Map(); const earlyCancels = new Set(); // runId -> AbortControl
 try { require('./gpu-safe').setBusyCheck(() => runs.size > 0); } catch (_) {} // a GPU-crash relaunch waits for running turns
 
 // ---------------------------------------------------------------------------
-// Single instance + deep links (Desktop's launcher.js parity)
+// Single instance + deep links
 // ---------------------------------------------------------------------------
 // Two copies of the app would fight over the same ~/.autobot store (settings,
 // conversation index, provider accounts), so a second launch focuses the
@@ -309,7 +309,7 @@ const permGate = createPermissionGate();
 // Phone link (item 9): electron/ipc/ipc-phone.js (relay, pairing, window bridge).
 const phoneLink = require('./ipc/ipc-phone')({ ipcMain, app, permGate, questionGate, getWindow: () => primaryWindow });
 
-// Pending Computer Use consent prompts (Desktop `computer:request_*`). Only one
+// Pending Computer Use consent prompts. Only one
 // can be outstanding at a time, so a boolean-once resolver is enough.
 let pendingComputerUse = null;
 
@@ -479,7 +479,7 @@ ipcMain.handle('autobot:clipboardReadImage', async () => {
 });
 
 function createWindow() {
-  // Restore the last size/position (Desktop mainWindow.js). Bounds that no
+  // Restore the last size/position (windowstate.js). Bounds that no
   // longer intersect a display are dropped rather than restoring off-screen.
   const geo = windowstate.restore([screen.getPrimaryDisplay(), ...screen.getAllDisplays()].filter(Boolean));
   const { __maximized, ...bounds } = geo;
@@ -906,8 +906,7 @@ ipcMain.handle('autobot:run', async (event, payload) => {
   const autoApproveAgentTools = () => { try { return !!store.getFeatures().autoApproveAgentTools; } catch (_) { return false; } };
   const computerGrant = (n, a) => require('./bridge-approval').ensureComputerGrant({ computeruse, computer, pendingComputerUseRef, signal: ac && ac.signal, send, autoApprove: autoApproveAgentTools }, n, a);
   const approveTool = async (toolName, toolArgs) => {
-    // Computer Use consent (Desktop `computer:request_access` /
-    // `request_full_control`). Nothing touches the user's machine until a tier
+    // Computer Use consent. Nothing touches the user's machine until a tier
     // has been granted, and a grant of `access` does not silently authorise
     // global shortcuts or launching apps. The model calls these as
     // `mcp__computer__screenshot`, so normalise to the executor name first —
@@ -1227,7 +1226,7 @@ ipcMain.handle('autobot:getLegalDocs', () => {
     copyright: 'Copyright (c) 2026 AkronLogic (https://akronlogic.com). All rights reserved.',
   };
 });
-ipcMain.handle('autobot:openLegalDoc', (_e, which) => winExtCtrl.openLegalDoc(which)); // in-app text window: shell.openPath cannot open a file inside app.asar
+ipcMain.handle('autobot:openLegalDoc', (_e, which) => winExtCtrl.openLegalDoc(which)); // in-app text window: shell.openPath cannot open a file inside app.asar; 'licenses' is a folder beside it
 
 registerFeaturesIpc({ runs, app, ipcMain, shell, dialog, BrowserWindow, session, store, workspace, mcp, mcpStatus, autoConnectMcp, shells, git, pluginsDir, scheduler, sandbox, secretstore, search, sessionDb, environments, depManager, updater, browser, gdrive, runAgent, providertransport, providerOauth, permGate, questionGate, pendingQuestions, windows, winFor, cwdFor, winTitleBarOverlay, applyFeatures, runtimePathPrefix, getRuntimes: () => runtimesCtrl && runtimesCtrl.getRuntimes(), startRuntimes, hydrateProvider, freellmFallbackApiKey, broadcast, mainWindow, oneLine, humanizeLLMError, rea, mcpoauth, freellm, poolNoticeDeduper, sessionlog, paths, describeConnectError });
 
@@ -1293,7 +1292,7 @@ app.whenReady().then(() => {
     session.defaultSession.setPermissionRequestHandler((wc, perm, cb, d) => cb(isAppUrl(urlOf(wc, d, '')) || ANY_PAGE.has(perm)));
   } catch (_) {}
 
-  // Loopback WebSocket bridge for a real Chrome extension (Desktop parity).
+  // Loopback WebSocket bridge for a real Chrome extension.
   extHost.startBridge().then((r) => {
     if (!r || !r.ok) console.error('extension bridge unavailable:', (r && r.error) || 'unknown');
   }).catch((e) => console.error('extension bridge failed:', e.message));

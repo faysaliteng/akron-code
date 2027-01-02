@@ -1,4 +1,4 @@
-/** Wording from Claude in Chrome 1.0.107. Empty means the event is ignored. */
+/** What the side panel says about the microphone and the speech engines. */
 
 /** For the "Browser speech" engine in a browser that has no speech service (Brave, for one). */
 export const BROWSER_SPEECH_UNAVAILABLE =
@@ -43,12 +43,20 @@ export function cleanTranscript(text) {
     .trim();
 }
 
+/** Shown when listening ended and the browser gave no reason that helps. */
+export const SPEECH_ENDED = "Akron stopped hearing you. Click the microphone to go on.";
+
+/**
+ * The line for an error of the browser's speech recognition.
+ * @param {string} code the event's "error", or "start" when it did not begin
+ * @returns {string} "" for an event that needs no line: silence, a stop by the user, no speech service
+ */
 export function voiceErrorMessage(code) {
   if (code === "no-speech" || code === "aborted" || code === "network") return "";
-  if (code === "not-allowed" || code === "service-not-allowed") return "Microphone permission denied";
+  if (code === "not-allowed" || code === "service-not-allowed") return "Akron is not allowed to use the microphone.";
   if (code === "audio-capture" || code === "not-found") {
-    return "No microphone found. Please connect a microphone and try again.";
+    return "Akron found no microphone. Plug one in, then click the microphone here.";
   }
-  if (code === "start") return "Failed to start speech recording";
-  return "Speech recognition stopped unexpectedly";
+  if (code === "start") return "Akron could not begin to listen. Click the microphone once more.";
+  return SPEECH_ENDED;
 }

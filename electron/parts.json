@@ -81,15 +81,6 @@
     "sha256": "8c7dd9883006240a03ce434068895f457039fd35644b3053728dafc2b812c967",
     "unpacked": 20932083
    }
-  },
-  "lsp-php": {
-   "darwin-arm64": {
-    "version": "1.18.5-5d6c26ac",
-    "file": "akron-lsp-php-1.18.5-darwin-arm64-5d6c26ac.tar.zst",
-    "size": 8738532,
-    "sha256": "5d6c26ace9aa87e5f7c580dd3d69bfb47c7f8a75b64b85687a0b8c15e8557ef3",
-    "unpacked": 117867969
-   }
   }
  }
 }

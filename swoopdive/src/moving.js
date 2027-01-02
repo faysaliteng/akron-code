@@ -19,6 +19,6 @@ function wayOf(vx, vy) {
 function moving(moves, at, scale = 1) {
   const l = (moves || []).filter((m) => m && Math.hypot(m.vx, m.vy) >= SLOW); if (!l.length) return ''; const k = Number(scale) || 1;
   const all = l.slice(0, MOST).map((m) => `${nameOfColor(m.color)} ${Math.round(m.w * k)}x${Math.round(m.h * k)} at ${at(m)}, ${Math.round(Math.hypot(m.vx, m.vy) * k)} a second ${wayOf(m.vx, m.vy)}, so in 1 s at ${at({ x: m.x + m.vx, y: m.y + m.vy })}`);
-  return `(What moves on the screen, measured from every picture of the last second, up to this moment: ${all.join('; ')}${l.length > MOST ? `; and ${l.length - MOST} more` : ''}. It goes on while you write: aim where it will be, or let the hands stay on it with follow.)`;
+  return `(What moves on the screen, measured from every picture of the last second, up to this moment: ${all.join('; ')}${l.length > MOST ? `; and ${l.length - MOST} more` : ''}. It goes on while you write. Click it at the place it has in your picture, never at one you reckoned: the hands know which thing that was and hit it where it is by then. To stay on it, use follow.)`;
 }
 module.exports = { moving, wayOf };

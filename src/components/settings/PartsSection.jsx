@@ -54,7 +54,7 @@ export function PartsSection() {
   return (
     <div className="settings-card" data-testid="parts-card">
       <h3><Icon name="Download" size={14} /> Tools fetched when needed</h3>
-      <p className="muted" style={{ marginTop: -6 }}>Git, Python, Node.js, the video tools and the language servers come the first time a job needs them, the speech engine with the first speech model. Get them all now if you will be without internet.</p>
+      <p className="muted" style={{ marginTop: -6 }}>Git, Python, Node.js, the video tools and the language servers come the first time a job needs them. Get them all now if you will be without internet.</p>
       <p data-testid="parts-taken">{now.here ? tf('They take {size} MB on this computer.', { size: mb(now.taken) }) : 'Nothing has been fetched yet.'}{!now.missing && <> <span className="muted">Everything is here.</span></>}</p>
       <div className="rt-foot">
         {now.missing > 0 && (

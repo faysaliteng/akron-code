@@ -790,7 +790,7 @@ async function encodeImageBuffer({ width, height, data }, format, outPath) {
       data.copy(png.data);
       fs.writeFileSync(pngTmp, PNG.sync.write(png));
     };
-    const cwebpBin = resolveBinary('__nonexistent__', ['cwebp']);
+    const cwebpBin = resolveBinary(['cwebp']);
     if (cwebpBin) {
       try {
         ensurePngTmp();
@@ -1600,7 +1600,7 @@ async function editImage(args = {}, ctx = {}) {
   if (op === 'ocr') {
     let text = decoded.rawTextMeta || '';
     try {
-      const tess = resolveBinary('__nonexistent__', ['tesseract']);
+      const tess = resolveBinary(['tesseract']);
       if (tess) {
         const out = execFileSync(tess, [inputPath, 'stdout'], { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
         if (out) text = text ? `${text}\n${out}` : out;

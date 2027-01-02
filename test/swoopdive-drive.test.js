@@ -402,3 +402,19 @@ test('what the quick way cannot take is said for Codex too: it never reaches the
   const w = shop(); const ai = codexAi([]); const h = app(w, ai);
   try { const r = await turn({ provider: CODEX, messages: [{ role: 'user', content: [{ type: 'text', text: 'press this' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AA' } }] }] }); assert.match(r.text, /gpt-6-luna.*through Codex.*Claude or a model with an API key \(a picture in it/); assert.equal(ai.heard.length, 0); } finally { await h.done(); }
 });
+
+test('the row of a press that was held back is written for people, not in the words that the AI gets; another reason stays as it is', () => {
+  const sending = require('../swoopdive/src/sending'); const { forPeople } = require('../electron/swoopdive-drive');
+  const held = { HELD: /waits for your yes/, HELD_NEXT: /waits for your yes/, HELD_PAY: /waits for your yes/, HELD_WIPE: /waits for your yes/, HELD_WIPE_NEXT: /waits for your yes/, HELD_DRAFT: /left open and not sent/, HELD_LINE: /left open and not sent/, HELD_NOD: /left open and not sent/, HELD_DOUBT: /once more whether/, HELD_CHANGE: /change you asked for/ };
+  assert.deepEqual(Object.keys(sending).filter((k) => /^HELD/.test(k)).sort(), Object.keys(held).sort(), 'the engine has another reason to hold a press: give it words for people too');
+  for (const [k, words] of Object.entries(held)) { const text = typeof sending[k] === 'function' ? sending[k]('Draft a mail', 'Write to Kim') : sending[k]; for (const said of [text, `Step 2 of 3: Not done: ${text} Picture 4, 1024×768 pixels.`, sending.typedToo(text)]) { assert.match(forPeople(said), words, k); assert.ok(forPeople(said).length < 70, k); } }
+  assert.equal(forPeople('There is no “Send” on the screen.'), 'There is no “Send” on the screen.');
+});
+
+test('an AI program that is signed out: the user is sent to Akron Code\'s own settings, not to a page that only SwoopDive\'s app has', () => {
+  const { inAkron } = require('../electron/swoopdive-drive'); const { wordsFor } = require('../swoopdive/src/cli-lines'); const claude = fs.readFileSync(path.join(__dirname, '..', 'swoopdive', 'src', 'claude-driver.js'), 'utf8');
+  const own = /'(Claude Code is not signed in on this computer\.[^']+)'/.exec(claude); assert.ok(own, 'the words for Claude Code');
+  for (const said of [wordsFor('Cursor', 'Error: not logged in'), wordsFor('Codex', '401 unauthorized'), own[1]]) { const told = inAkron(said); assert.match(told, /is not signed in on this computer\. Sign in to it in Settings → Models & Accounts/); assert.doesNotMatch(told, /page AI|say “/); }
+  for (const f of fs.readdirSync(path.join(__dirname, '..', 'swoopdive', 'src')).filter((x) => x.endsWith('.js'))) for (const l of fs.readFileSync(path.join(__dirname, '..', 'swoopdive', 'src', f), 'utf8').split('\n')) if (/on the page AI/.test(l)) assert.match(l, /Press “Sign in” on the page AI/, `${f} names that page in other words: ${l.trim().slice(0, 160)}`);
+  assert.equal(inAkron('The mail is sent.'), 'The mail is sent.');
+});

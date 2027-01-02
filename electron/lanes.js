@@ -29,7 +29,8 @@ const ENV_RE = /^\.env(\.[\w.-]+)?$/;
 const MAX_DB_BYTES = 200 * 1024 * 1024;
 
 /** git, asynchronously, with a hard time limit. Resolves stdout (string with encoding, else Buffer). */
-function gitRun(args, opts = {}) {
+function gitRun(args, opts = {}) { return require('./git-turns').inTurn(args, opts.cwd, (a) => gitOnce(a, opts)); }
+function gitOnce(args, opts) {
   return new Promise((resolve, reject) => {
     execFile('git', require('./git-safe').gitArgsFor(args, opts.cwd), {
       cwd: opts.cwd,

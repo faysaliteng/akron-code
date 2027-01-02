@@ -31,6 +31,10 @@ function make(args) {
   if (image.length !== 1) throw new Error(`expected one AppImage in ${out}, found ${image.length}`);
   const appDir = path.join(out, `${conf.productName}.AppDir`);
   const files = fill(appDir, conf);
+  // linuxdeploy puts the licence of each library it takes into usr/share/doc; licenses/pages/linux.txt sends people there.
+  const doc = path.join(appDir, 'usr', 'share', 'doc');
+  const told = fs.existsSync(doc) ? fs.readdirSync(doc).filter((d) => fs.existsSync(path.join(doc, d, 'copyright'))).length : 0;
+  console.log(told ? `AppImage: the licences of ${told} library packages are in usr/share/doc` : '::warning::the AppImage has no usr/share/doc/<package>/copyright: the licences of its libraries are missing');
   fs.rmSync(image[0]);
   run(path.join(out, 'tools', 'linuxdeploy-plugin-appimage.AppImage'), ['--appdir', appDir], { LDAI_OUTPUT: image[0], ARCH: process.arch === 'arm64' ? 'aarch64' : 'x86_64' });
   console.log(`AppImage: ${path.basename(image[0])}, ${(fs.statSync(image[0]).size / 1e6).toFixed(1)} MB, ${files} files of the app under seal`);
