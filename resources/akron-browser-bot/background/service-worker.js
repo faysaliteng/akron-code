@@ -241,8 +241,8 @@ function syncKeepalive() {
     if (anyRunning) {
       chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 0.5 });
       // The browser shuts an idle worker down after 30 s, and a slow model call
-      // looks idle. A hidden page pings the worker every 20 s while a task runs
-      // (the approach Claude in Chrome uses); the alarm stays as a backstop.
+      // looks idle. A hidden page pings the worker every 20 s while a task runs;
+      // the alarm stays as a backstop.
       startKeepalive();
     } else {
       chrome.alarms.clear(KEEPALIVE_ALARM).catch(() => {});
@@ -949,8 +949,8 @@ async function sessionGroupState(session) {
   return groupInfo(session);
 }
 
-// Claude puts a tab in its own group the moment its panel opens, so the tab
-// strip shows which tabs have a chat. A tab the user pinned, or keeps in a
+// A tab gets its own group the moment its panel opens, so the tab strip
+// shows which tabs have a chat. A tab the user pinned, or keeps in a
 // group already, is left where it is until a task starts there.
 async function groupTabOnPanelOpen(session, tabId) {
   const tab = await chrome.tabs.get(tabId).catch(() => null);
@@ -960,10 +960,10 @@ async function groupTabOnPanelOpen(session, tabId) {
 }
 
 // How long a closed panel is given to come back (a reload) before its group
-// is released. Claude waits the same half second.
+// is released.
 const PANEL_CLOSE_SETTLE_MS = 500;
 
-// Like Claude, a group lasts only while its chat is open: closing the panel
+// A group lasts only while its chat is open: closing the panel
 // takes the tabs out of the group. A running task keeps its group, because
 // here a task goes on without the panel; it is released when the task ends.
 async function releaseGroupOnPanelClose(session) {
@@ -988,7 +988,7 @@ async function writeGroupTitle(session) {
   }
 }
 
-// Marks the group like Claude does: an hourglass while its task works, a bell
+// Marks the group: an hourglass while its task works, a bell
 // when it waits for the user, a tick when it finished out of sight. Writes are
 // queued so the last status always wins.
 function setGroupStatus(session, status) {
@@ -1190,7 +1190,7 @@ function openPanelContexts() {
   }
 }
 
-// The panel belongs to the tab it was opened on, like Claude's: there is no
+// The panel belongs to the tab it was opened on: there is no
 // window-wide panel, so another tab shows no panel until it is opened there,
 // and that one starts its own chat. With `toggle`, a tab whose panel is
 // already open gets it closed instead.
@@ -1198,8 +1198,8 @@ function openSidePanel(tabId, { toggle = false } = {}) {
   if (!Number.isInteger(tabId) || !chrome.sidePanel) return;
   // Asked before the panel is opened, so it tells what was open until now.
   const openBefore = toggle ? openPanelContexts() : null;
-  // Do not await: both calls must happen inside the click gesture, exactly like
-  // Claude's own action handler, or Chrome refuses sidePanel.open().
+  // Do not await: both calls must happen inside the click gesture, or Chrome
+  // refuses sidePanel.open().
   try {
     chrome.sidePanel.setOptions({
       tabId,
@@ -1336,7 +1336,7 @@ function clearWorkingTabs(session) {
   }
 }
 
-// The pointer on the page says which step is running, like Claude's. Between
+// The pointer on the page says which step is running. Between
 // steps the label is empty and the pointer shows the product's name.
 function showStepOnPage(session, event) {
   if (event?.type !== "step") return;
@@ -1773,8 +1773,7 @@ chrome.runtime.onConnect.addListener((port) => {
             break;
           }
           // New chat = new session. Release the old group so the next task
-          // creates a fresh group, like starting a new Claude session. The
-          // chat that ends here stays in the history.
+          // creates a fresh group. The chat that ends here stays in the history.
           await releaseSessionGroup(session);
           await putChatAside(session);
           broadcastToSession(session, { type: "cleared" });
@@ -2092,7 +2091,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   tabSessions.delete(tabId);
   workingTabs.delete(tabId);
   detach(tabId).catch(() => {});
-  // Dissolve a session's tab group when its main (panel) tab closes, like Claude.
+  // Dissolve a session's tab group when its main (panel) tab closes.
   for (const session of sessions.values()) {
     if (session.tabId === tabId && session.groupId != null) {
       releaseSessionGroup(session).catch(() => {});

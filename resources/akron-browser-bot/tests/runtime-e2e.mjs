@@ -637,8 +637,8 @@ try {
     JSON.stringify(conv.at(-1))
   );
 
-  // A normal new tab gets its own side panel and session (like Claude's
-  // tab-specific side panel), not the previous tab's conversation.
+  // A normal new tab gets its own side panel and session (the
+  // panel belongs to one tab), not the previous tab's conversation.
   const fresh = JSON.parse(
     await evaluate(
       sw,

@@ -106,7 +106,7 @@ test('the agent loop follows the dispatcher, offers no team for maths, and uses 
 test('simple questions with nothing to do on the computer get a quick answer: short prompt, no tools, a real model', () => {
   const llm = require('./helpers/split-src').readSplit('electron/llm.js');
   assert.match(llm, /const quickTurn = !isLeanEligible\(maskedMessages, trivialTurn \|\| tinyTrivial\) && Boolean\(dispatchPlan && dispatchPlan\.plan === 'solo-small'\)/);
-  assert.match(llm, /localModel: quickTurn \? false : undefined/);
+  assert.match(llm, /localModel: leanTurn && !quickTurn && opts\.leanTurn !== true && opts\.localModel !== false/);
   const re = eval(/const QUICK_TOOL_INTENT_RE = (\/.*\/i);/.exec(llm)[1]); // eslint-disable-line no-eval
   for (const q of ['What is 17 * 23?', 'What does HTTP 404 mean?', 'Who wrote Hamlet?']) assert.equal(re.test(q), false, q);
   for (const q of ['What files are in this folder?', 'run the tests', 'what is the latest version of node', 'open https://example.com', 'what is in ./src/app.js']) assert.equal(re.test(q), true, q);

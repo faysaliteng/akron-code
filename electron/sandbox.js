@@ -1,10 +1,11 @@
 'use strict';
 /**
- * Sandbox & network policy engine — Claude Desktop parity.
+ * Sandbox & network policy engine.
  *
- * Desktop 7.x ships an enterprise-managed filesystem/network/credential policy
- * (`sandbox.*`, `network.*` in managed-settings). We honour the same key names
- * so a managed profile written for Example applies here unchanged.
+ * Companies manage what Claude Desktop may read, write and reach with a file of
+ * settings (`sandbox.*`, `network.*` in managed-settings). The same file format
+ * is read here, so that a policy a company has already rolled out holds for this
+ * app too.
  *
  * Resolution order (highest first):
  *   1. /Library/Application Support/ClaudeDesktop/managed-settings.json  (MDM, macOS)

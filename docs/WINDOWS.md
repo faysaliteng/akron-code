@@ -1,6 +1,8 @@
 # Akron Code `v1.6.9` on Windows 11 & 10 (`x64` & `ARM64`)
 
-> **Install:** get Akron Code from the [Microsoft Store](https://apps.microsoft.com/detail/9PHLPQRTBXDP). Since 24 December 2026 no `.exe` is offered for download any more; what follows describes the Windows build itself.
+> **Install:** get Akron Code from the [Microsoft Store](https://apps.microsoft.com/detail/9PHLPQRTBXDP). Since 24 December 2026 no `.exe` is offered for download any more.
+
+> **This page describes version 1.6.9**, which was built on Electron, and stays here as a record. Since 1.9.1 the app is a Rust program (Tauri): `npm run tauri:build` and then `npm run tauri:msix` make the package for the Microsoft Store, `.github/workflows/rust-release.yml` shows every step, and the [system requirements](SYSTEM-REQUIREMENTS.md) say what it needs.
 
 Akron Code ships native **NSIS Setup installers** (`AkronCode-1.6.9-win-setup-x64.exe` and `AkronCode-1.6.9-win-setup-arm64.exe`) and a **Portable executable** (`AkronCode-1.6.9-win-portable-x64.exe`), plus zero-`node-gyp` PowerShell/C# Per-Monitor DPI v2 `user32.dll` + `SendInput` Unicode + `UIAutomationClient` Windows Computer Use 2.0 with live Emerald HUD & `Stop (Esc)` pill.
 
@@ -23,7 +25,7 @@ Akron Code ships native **NSIS Setup installers** (`AkronCode-1.6.9-win-setup-x6
 - **Shell & PTY (`electron/os-sandbox.js`, `electron/ide/ipc.js`):** Tool shell execution uses PowerShell (`powershell.exe -NoProfile -NonInteractive`) cleanly (no `/bin/zsh` assumption), paired with bundled ConPTY `node-pty` binaries for both `win32-x64` and `win32-arm64`.
 - **Portable AES-256-GCM Secret Store (`electron/secretstore.js`):** OAuth tokens, provider API keys, and environment credentials persist encrypted in `~/.autobot/secrets.json` (`%USERPROFILE%\.autobot\secrets.json`) across Windows/macOS/Linux without relying on legacy DPAPI profile migration.
 - **Native Windows Notifications (`electron/notifications.js`):** Renders Windows Toast XML payloads with unpacked PNG/ICO app artwork and registered `com.akronbot.app` AppUserModelID.
-- **Bundled Native Tools (`electron/runtimes.js`):** Resolves `win32` x64/arm64 binaries for `@vscode/ripgrep`, `@ffmpeg-installer/ffmpeg`, `@ffprobe-installer/ffprobe`, SQLite WASM (`sql-wasm.wasm`), `pdf-lib`, `docx`, `xlsx`, and `pptxgenjs` offline.
+- **Bundled Native Tools (`electron/runtimes.js`):** Resolves `win32` x64/arm64 binaries for `@vscode/ripgrep`, FFmpeg, SQLite WASM (`sql-wasm.wasm`), `pdf-lib`, `docx`, `xlsx`, and `pptxgenjs` offline.
 
 ---
 

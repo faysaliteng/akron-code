@@ -1,0 +1,18 @@
+/* A label, an optional hint, the input and, when something is wrong, the error below it. */
+.field { display: grid; gap: var(--space-xs); max-width: 24rem; }
+.field label { font-weight: var(--weight-strong); }
+.field .hint { color: var(--color-text-quiet); font-size: var(--size-small); }
+.field .error { color: var(--color-text-error); font-size: var(--size-small); }
+.field input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: var(--space-s) var(--space-m);
+  border: 1px solid var(--color-border-field);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+}
+.field input[aria-invalid="true"] { border: 2px solid var(--color-text-error); }
+.field input:disabled { background: var(--color-surface-quiet); color: var(--color-text-quiet); cursor: not-allowed; }
+.field input.is-focus { outline: 3px solid var(--color-focus); outline-offset: 2px; }

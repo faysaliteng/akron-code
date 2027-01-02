@@ -1,0 +1,44 @@
+Git {{git v2.56.1}} and what comes with it
+
+These are programs of their own. Akron Code only starts them; none of their code is in Akron Code.
+
+  Git                       GPL-2.0-only       https://git-scm.com                                       text: gpl-2.0.txt
+  Git LFS 3.8.1             MIT                https://github.com/git-lfs/git-lfs                         text: below
+  Git Credential Manager    MIT                https://github.com/git-ecosystem/git-credential-manager   text: below
+  2.9.1
+
+Who built them:
+  Mac and Linux   dugite-native {{git v2.56.1}} ({{git-build 238326e}}) by GitHub: https://github.com/desktop/dugite-native
+                  On Linux with ARM64 it has no Git Credential Manager. On Linux it also has Mozilla's list of
+                  certificate authorities (ssl/cacert.pem, MPL-2.0, text: mpl-2.0.txt, source: https://curl.se/docs/caextract.html).
+  Windows         the same package holds MinGit 2.56.1.windows.1 by the Git for Windows project: https://gitforwindows.org
+                  MinGit brings more programs and libraries. runtimes/git/LICENSE.txt and the folders "share/licenses" in
+                  runtimes/git hold their licences, and runtimes/git/etc/package-versions.txt their versions. Some of them
+                  are under GPL-3.0 or later (bash, coreutils, findutils, diffutils, gawk, grep, sed; text: gpl-3.0.txt), and the
+                  library msys-2.0.dll is under LGPL-3.0 or later (text: lgpl-3.0.txt, which adds to gpl-3.0.txt).
+
+Where the source is:
+  What Akron Logic keeps for you:     https://github.com/faysaliteng/akron-code/releases/tag/sources-1
+  Git:                                https://github.com/git/git/tree/v2.56.1
+                                      https://www.kernel.org/pub/software/scm/git/
+  How the Mac and Linux builds        https://github.com/desktop/dugite-native/tree/v2.56.1
+  are made:
+  Git for Windows:                    https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.1
+  The programs beside it (MSYS2):     https://github.com/git-for-windows/MSYS2-packages
+                                      https://github.com/git-for-windows/MINGW-packages
+                                      https://repo.msys2.org/msys/sources/
+
+Git LFS
+-------
+@@ git-lfs
+
+Git Credential Manager
+----------------------
+It runs on .NET and shows its windows with Avalonia, SkiaSharp and HarfBuzzSharp, and signs in with Microsoft's
+Authentication Library. All of them are under the MIT licence; their makers' pages:
+https://github.com/dotnet/runtime, https://github.com/AvaloniaUI/Avalonia, https://github.com/mono/SkiaSharp,
+https://github.com/AzureAD/microsoft-authentication-library-for-dotnet
+
+@@ git-credential-manager
+
+@@ git-credential-manager-notice

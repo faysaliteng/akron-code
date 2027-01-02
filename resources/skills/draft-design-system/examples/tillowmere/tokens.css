@@ -1,0 +1,58 @@
+/* Written by tokens.mjs from tokens.json. Change tokens.json and run the script again. */
+:root {
+  color-scheme: light;
+  /* raw */
+  --raw-color-pine: #0b4f5c;
+  --raw-color-marigold: #f26b21;
+  --raw-color-white: #ffffff;
+  --raw-color-pine-dark: #07323b;
+  --raw-color-soil: #10242a;
+  --raw-color-soil-clear: #10242a1f;
+  --raw-color-slate: #4a6068;
+  --raw-color-pebble: #6b8088;
+  --raw-color-mist: #eef3f2;
+  --raw-color-rust: #a3261b;
+  /* color */
+  --color-surface: var(--raw-color-white);
+  --color-surface-quiet: var(--raw-color-mist);
+  --color-text: var(--raw-color-soil);
+  --color-text-quiet: var(--raw-color-slate);
+  --color-text-link: var(--raw-color-pine);
+  --color-text-error: var(--raw-color-rust);
+  --color-action: var(--raw-color-pine);
+  --color-action-hover: var(--raw-color-pine-dark);
+  --color-on-action: var(--raw-color-white);
+  --color-accent: var(--raw-color-marigold);
+  --color-on-accent: var(--raw-color-soil);
+  --color-border-field: var(--raw-color-pebble);
+  --color-focus: var(--raw-color-pine);
+  --color-shadow: var(--raw-color-soil-clear);
+  /* font */
+  --font-text: "Tillowmere Label", "Segoe UI", "Helvetica Neue", "Arial", sans-serif;
+  /* size */
+  --size-small: 0.875rem;
+  --size-body: 1rem;
+  --size-lead: 1.25rem;
+  --size-heading: 1.5rem;
+  --size-title: 2.25rem;
+  /* weight */
+  --weight-normal: 400;
+  --weight-strong: 700;
+  /* line */
+  --line-text: 1.5;
+  --line-title: 1.2;
+  /* space */
+  --space-xs: 0.25rem;
+  --space-s: 0.5rem;
+  --space-m: 1rem;
+  --space-l: 1.5rem;
+  --space-xl: 3rem;
+  /* radius */
+  --radius-control: 0.375rem;
+  --radius-panel: 0.75rem;
+  /* shadow */
+  --shadow-raised: 0 1px 2px var(--color-shadow), 0 4px 12px var(--color-shadow);
+  /* motion */
+  --motion-quick: 120ms;
+  --motion-curve: cubic-bezier(0.2, 0, 0, 1);
+}

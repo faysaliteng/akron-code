@@ -114,6 +114,21 @@ test('speaker: spd-say is cancelled too, and a missing engine says what to insta
   assert.strictEqual(calls.length, 2, 'nothing started without an engine');
 });
 
+test('speaker: a speech program that is installed later is found without a new start of the app', async () => {
+  const { spawn, calls } = fakeSpawn(); const there = {};
+  const sp = vio.createSpeaker({ platform: 'linux', which: (c) => there[c] || null, spawn });
+  assert.match((await sp.speak('hello')).error, /then turn voice mode on again/);
+  there['espeak-ng'] = '/usr/bin/espeak-ng'; const p = sp.speak('hello');
+  assert.strictEqual(calls.length, 1, 'the words said "install it, then again", and again has to work'); assert.strictEqual(calls[0].cmd, '/usr/bin/espeak-ng'); sp.stop(); await p;
+});
+
+test('speaker: Windows without a loudspeaker says what to look at, not the number of an error', async () => {
+  const { EventEmitter } = require('events');
+  const spawn = () => { const c = new EventEmitter(); c.stdin = new EventEmitter(); c.stdin.end = () => setImmediate(() => c.emit('close', 1)); c.kill = () => {}; return c; };
+  const r = await vio.createSpeaker({ platform: 'win32', which: fakeWhich({ 'powershell.exe': 'C:/ps.exe' }), spawn }).speak('hello');
+  assert.strictEqual(r.ok, false); assert.match(r.error, /loudspeaker or headphones/); assert.ok(!/code 1/.test(r.error));
+});
+
 // ---------- listening ----------
 
 test('listening engine order follows the setting', () => {

@@ -343,7 +343,7 @@ function registryLspStatus(lspRoot = DEFAULT_LSP_ROOT) {
 
 async function runInstallStep(cmd, args, { cwd, env } = {}) {
   const parts = require('./parts');
-  const got = await parts.needAll(parts.idsIn(path.basename(cmd).replace(/\.cmd$/i, '')));
+  const got = await parts.needAll(parts.idsOf(cmd));
   if (!got.ok) return { ok: false, stdout: '', stderr: got.error };
   return new Promise((resolve) => {
     const sp = buildSpawn(cmd, args, { env: env || process.env, resolveNpmCli: () => findNpmCli(env || process.env) });

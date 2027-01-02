@@ -16,7 +16,7 @@ test('Windows uses System32\\tar.exe when it exists; elsewhere plain tar', () =>
 });
 
 test('every vendor script extracts with tarBin()', () => {
-  for (const f of ['vendor-node.js', 'vendor-git.js', 'vendor-python.js']) {
+  for (const f of ['vendor-node.js', 'vendor-git.js', 'vendor-python.js', 'vendor-ffmpeg.js']) {
     const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', f), 'utf8');
     assert.match(src, /execFileSync\(require\('\.\/lib\/tar-bin'\)\.tarBin\(\), \['-x/, f);
     assert.doesNotMatch(src, /execFileSync\('tar',/, f);

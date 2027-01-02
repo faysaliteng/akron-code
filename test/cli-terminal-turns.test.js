@@ -77,6 +77,16 @@ test('nothing typed yet, an agent without readable sessions, or no terminal: a p
   assert.deepStrictEqual(turns.terminalTurns({ agentId: 'claude', cwd: '/w', since: 0 }), { ok: false, reason: 'no_terminal' });
 });
 
+test('what Akron put in front of the first message does not come back into the chat as the person\'s words', () => {
+  const cfg = tmp(); const home = tmp(); const t0 = Date.now() - 60000; const { missedBy } = require('../electron/cli-session-history');
+  const { before } = missedBy([{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }], [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'user', content: 'quick one' }, { role: 'assistant', content: 'its answer' }]); assert.match(before, /quick one/);
+  claudeSession(cfg, '/w5', 'sess-5555', [cUser(`${before}now in the terminal\nand a second line`, t0 + 500), cBot('ok', t0 + 900)]);
+  assert.deepStrictEqual(turns.terminalTurns({ agentId: 'claude', sessionId: 'sess-5555', cwd: '/w5', since: t0, env: { CLAUDE_CONFIG_DIR: cfg } }).messages.map((m) => m.content), ['now in the terminal\nand a second line', 'ok']);
+  const dir = path.join(home, 'sessions', '2026', '12', '05'); fs.mkdirSync(dir, { recursive: true }); const id = '0199aaaa-bbbb-4ccc-8ddd-eeeeffff0002';
+  fs.writeFileSync(path.join(dir, `rollout-2026-12-05T19-00-00-${id}.jsonl`), [{ type: 'session_meta', timestamp: iso(t0), payload: { id, cwd: '/w5' } }, { type: 'event_msg', timestamp: iso(t0 + 500), payload: { type: 'user_message', message: `${before}now in the terminal` } }, { type: 'event_msg', timestamp: iso(t0 + 900), payload: { type: 'agent_message', message: 'ok' } }].map((l) => JSON.stringify(l)).join('\n'));
+  assert.deepStrictEqual(turns.terminalTurns({ agentId: 'chatgpt', sessionId: id, cwd: '/w5', since: t0, env: { CODEX_HOME: home } }).messages.map((m) => m.content), ['now in the terminal', 'ok']);
+});
+
 test('a reply without its question at the start is left out', () => {
   const cfg = tmp(); const t0 = Date.now() - 60000;
   claudeSession(cfg, '/w2', 'sess-3333', [cUser('long task', t0 - 5000), cBot('done after it opened', t0 + 500), cUser('next', t0 + 900), cBot('ok', t0 + 1200)]);
@@ -119,6 +129,16 @@ test('adoptSession: the chat\'s Claude record points at the terminal session, so
   assert.strictEqual(turns.adoptSession('conv-none', { agentId: 'claude', sessionId: 'term-sess-9', history, now }), false);
   assert.strictEqual(turns.adoptSession('draft', { agentId: 'claude', sessionId: 'term-sess-9', history, now }), false);
   assert.strictEqual(turns.adoptSession('conv-cic', { agentId: 'claude', sessionId: 'x; rm -rf ~', history, now }), false);
+});
+
+test('adoptSession: a chat whose last turn was an ordinary coding turn goes on in that session, and is told nothing twice', () => {
+  const resume = require('../electron/claude-resume'); const now = Date.now();
+  const first = [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'hello' }]; const history = [...first, { role: 'user', content: 'and in the terminal' }, { role: 'assistant', content: 'done there' }];
+  resume.record('conv-two', { sessionId: 'full-sess-1', key: 'FULL', history: first, cwd: '/w', now: now - 5000 }); resume.record('conv-two#solo', { sessionId: 'solo-sess-1', key: 'SOLO', history: first, cwd: '/w', now: now - 1000 });
+  assert.strictEqual(turns.adoptSession('conv-two', { agentId: 'claude', sessionId: 'solo-sess-1', history, now }), true);
+  const next = [...history, { role: 'user', content: 'now run it' }];
+  assert.deepStrictEqual(resume.planResume('conv-two#solo', { key: 'SOLO', incoming: next, now: now + 1000 }), { ok: true, sessionId: 'solo-sess-1', text: 'now run it' });
+  const entries = JSON.parse(fs.readFileSync(resume.file(), 'utf8')).entries; assert.strictEqual(entries['conv-two'].sessionId, 'full-sess-1', 'the other one is left as it was');
 });
 
 test('adoptSession: Codex thread record too', () => {

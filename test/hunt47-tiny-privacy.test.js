@@ -110,7 +110,7 @@ test('1a llm lean turn on a local model: Tiny is not asked, the local model answ
   t.mock.method(tiny, 'chat', async () => { asked += 1; return { role: 'assistant', content: 'tiny', tool_calls: [], finish_reason: 'stop', model: 'Akron Tiny', usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, local: true } }; });
   try {
     const row = llm.normalizeProvider({ baseURL: fp.baseURL, apiKey: 'x', model: 'llama3.1' });
-    const out = await llm.chatWithFailover({ list: [row], getIndex: () => 0, setIndex: () => {}, messages: [{ role: 'system', content: 'short' }, { role: 'user', content: 'how are you?' }], emit: () => {}, leanTurn: true });
+    const out = await llm.chatWithFailover({ list: [row], getIndex: () => 0, setIndex: () => {}, messages: [{ role: 'system', content: 'short' }, { role: 'user', content: 'how are you?' }], emit: () => {}, leanTurn: true, localModel: true });
     assert.equal(asked, 0, 'Tiny was not asked');
     assert.equal(out.content, 'from the local model');
     assert.equal(fp.bodies.length, 1);

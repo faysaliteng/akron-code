@@ -4,6 +4,7 @@
 // over as data to "SwoopDive Voice" (native/voice-mac), a microphone made of software, and that is the microphone of the Mac while the call goes on.
 //
 // line { do: "state", pid }: { there, on, mic, uses } – whether that microphone is installed, which one the Mac uses, and which ones the program with this pid has open
+// line { do: "mics" }: the names of all microphones that hear; nothing is opened
 // line { do: "open" }: from now on it is the microphone of the Mac; the one before is remembered. line { do: "say", pcm, rate }: 16-bit samples, one channel, base64
 // line { do: "hush" }: silence at once. line { do: "close" }: the microphone from before is there again.
 // The microphone of a phone is never taken: when the one from before is gone, it is the Mac's own or another one that is plugged in.
@@ -59,6 +60,8 @@ final class Line {
         var a = address(0x6964_3270 /* 'id2p' */), p = pid, o: AudioObjectID = 0, n: UInt32 = 4; guard AudioObjectGetPropertyData(system, &a, UInt32(MemoryLayout<pid_t>.size), &p, &n, &o) == 0 else { return nil }
         if o == 0 { return [] }; return list(o, 0x7064_7623 /* 'pdv#' */, kAudioObjectPropertyScopeInput).filter(hears).map(name)
     }
+    /// The names of all that hear, for the list in the settings. Nothing is opened, and the one for calls is left out.
+    func mics() -> [String: Any] { let c = current(); return ["ok": true, "mics": devices().filter { hears($0) && uid($0) != VOICE_UID && number($0, kAudioDevicePropertyIsHidden) != 1 }.map { ["id": uid($0), "name": name($0), "usual": $0 == c] as [String: Any] }] }
     func state(_ pid: pid_t) -> [String: Any] { mend(); var r: [String: Any] = ["ok": true, "there": voice() != nil, "old": voice() == nil && devices().contains { uid($0) == VOICE_UID }, "on": on, "mic": name(current())]; if pid > 0 { if let u = used(pid) { r["uses"] = u }; r["older"] = older(pid) }; return r }
     /// Started before the microphone was put on this Mac: such a program may not know it.
     private func older(_ pid: pid_t) -> Bool { var s = stat(); let at = beganAt(pid); return at > 0 && stat("/Library/Audio/Plug-Ins/HAL/SwoopDive Voice.driver", &s) == 0 && at < Double(s.st_ctimespec.tv_sec) }
@@ -101,6 +104,7 @@ final class Line {
 func lineFor(_ req: [String: Any]) throws -> [String: Any] {
     switch req["do"] as? String ?? "" {
     case "state": return Line.one.state(pid_t((req["pid"] as? NSNumber)?.int32Value ?? 0))
+    case "mics": return Line.one.mics()
     case "dress": Line.one.dress(usb: req["usb"] as? Bool == true); return ["ok": true]
     case "open": atexit { Line.one.close() }; if let u = req["usb"] as? Bool { Line.one.dress(usb: u) }; let r = try Line.one.open(); Line.one.minded(); return r
     case "kind": return ["ok": Line.one.kind((req["kind"] as? NSNumber)?.uint32Value ?? 0)]
@@ -108,5 +112,5 @@ func lineFor(_ req: [String: Any]) throws -> [String: Any] {
     case "say": guard let s = req["pcm"] as? String, let d = Data(base64Encoded: s) else { throw bad("line", "no sound") }; return try Line.one.say(d, (req["rate"] as? NSNumber)?.doubleValue ?? 0)
     case "hush": Line.one.hush(); return ["ok": true]
     case "close": Line.one.close(); return ["ok": true]
-    default: throw bad("line", "do: state, open, fresh, say, hush or close") }
+    default: throw bad("line", "do: state, mics, open, fresh, say, hush or close") }
 }

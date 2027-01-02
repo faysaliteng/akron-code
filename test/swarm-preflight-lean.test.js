@@ -54,6 +54,21 @@ test('a lean ping sends a short prompt, no tools, and still reaches the model', 
   } finally { fp.srv.close(); }
 });
 
+test('the ping is answered by the account it asks about, never by Akron Tiny', async (t) => {
+  // Signed in to Akron, Tiny said "ok" in the place of an account that did not answer any more.
+  const tiny = require('../electron/akron-tiny');
+  let asked = 0;
+  t.mock.method(tiny, 'isReady', () => true);
+  t.mock.method(tiny, 'isLocalChat', () => false); // the made-up server is on this computer
+  t.mock.method(tiny, 'chat', async () => { asked += 1; return { role: 'assistant', content: 'ok', model: 'Akron Tiny' }; });
+  const fp = await fakeProvider();
+  try {
+    await ping(fp.baseURL, { leanTurn: true, nativeReplies: false });
+    assert.equal(asked, 0);
+    assert.equal(fp.bodies.length, 1, 'the account was asked');
+  } finally { fp.srv.close(); }
+});
+
 test('the Swarm pre-flight asks for the lean ping', () => {
   const src = fs.readFileSync(path.join(ROOT, 'electron', 'swarm.js'), 'utf8');
   const line = src.split('\n').find((l) => l.includes("'Reply with the single word: ok'") && l.includes('runAgent('));

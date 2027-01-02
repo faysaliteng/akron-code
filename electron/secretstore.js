@@ -1,6 +1,6 @@
 'use strict';
 /**
- * OS-backed secret store (Desktop parity for the `secret:*` channel family).
+ * OS-backed secret store.
  *
  * Uses Electron's safeStorage (Keychain on macOS, DPAPI on Windows,
  * libsecret on Linux) to encrypt values at rest in

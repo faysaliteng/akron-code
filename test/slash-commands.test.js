@@ -2,7 +2,7 @@
 require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
 // Slash-command parity gate.
 //
-// Ground truth: the command registry extracted from Claude Code CLI 2.1.154
+// The list to compare with: the names of the commands of Claude Code CLI 2.1.154
 // (test/fixtures/cc-commands-2.1.154.txt — one `name<TAB>kind` per line, where
 // kind is `local` for a real local/local-jsx command and `skill` for a
 // prompt/skill command).

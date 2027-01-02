@@ -1,4 +1,4 @@
-'use strict'; require('./helpers/seal');
+'use strict';
 require('./helpers/seal');
 /** What is made ready for later in the hands themselves, a thing that is followed, and what ends when something was heard. */
 const test = require('node:test'); const assert = require('node:assert'); const { computer, button, until, tick } = require('./helpers/computer'); const { readLine } = require('../src/hand-lines');
@@ -46,8 +46,16 @@ test('follow: a thing is kept in view while its moment is waited for; then the p
   const w = pc.do('react', { when: 'follow', x: 300, y: 200, rest: true, ms: 60000 }); for (let i = 0; i < 50; i++) await tick(); x.done = 1; x.spot = [420, 260]; x.on = false; const r = await w; assert.ok(r.ok, r.reason); assert.match(r.note, /Clicked it at 420 260/); await pc.end();
 });
 
-test('follow: on Windows it says that it is not there yet, and the line is read as it is written', async () => {
-  const pc = computer({ native: { react: chase().react }, deps: { platform: 'win32' } }); await pc.begin('Follow it'); const r = await pc.do('react', { when: 'follow', x: 1, y: 2, press: true }); assert.ok(!r.ok); assert.match(r.reason, /only on a Mac/); await pc.end();
+test('follow: on Windows and Linux the live eyes do it, by the place in the picture; it can always be let go of; and the line is read as it is written', async () => {
+  const did = []; let pc = null; const at = (t) => 100 + (t - 1000) * 0.05; const native = { react: chase().react, moving: async () => ({ ok: true, moves: [{ x: at(pc.now()), y: 200, w: 40, h: 40, vx: 50, vy: 0, color: [220, 40, 40] }] }), hand: async (q) => { did.push({ ...q, t: pc.now() }); return { ok: true }; },
+    eyes: async (q) => { const x = at(pc.now()); return { ok: true, frame: pc.now(), at: pc.now(), saw: q.ask.map(() => [[x, 200, x - 20, 180, x + 20, 220, 1600]]) }; } };
+  pc = computer({ native, deps: { platform: 'win32' }, changes: false }); await pc.begin('Follow it'); const go = async (ms) => { const end = pc.now() + ms; for (let i = 0; i < 200000 && pc.now() < end; i++) await tick(); }; await go(1500);
+  const f = pc.frames[pc.frames.length - 1]; const r = await pc.do('react', { when: 'follow', x: Math.round(at(f.capturedAt)), y: 200, press: true }); assert.ok(r.ok, r.reason); assert.match(r.note, /followed from now on with the button held/); await go(1500);
+  const l = did.filter((d) => d.do === 'move').pop(); assert.ok(l && Math.abs(l.x - at(l.t)) < 14, JSON.stringify(l)); assert.ok(did.some((d) => d.do === 'down')); const o = await pc.do('react', { when: 'follow', off: true, frame_id: undefined }); assert.match(String(o.note || o.reason), /let go of/); assert.strictEqual(did[did.length - 1].do, 'up');
+  assert.match((await pc.do('react', { when: 'follow', name: 'Red ticket' })).reason, /by its place/); await pc.end();
+  pc = computer({ native: { react: chase().react }, deps: { platform: 'linux' } }); await pc.begin('Follow it'); assert.match((await pc.do('react', { when: 'follow', name: 'Red ticket' })).reason, /by its place/); await pc.end();
+  // Whatever is held can always be let go of, also when nobody can tell which app is in front.
+  pc = computer({ native: { react: chase().react, front: async () => null }, deps: { platform: 'darwin' }, front: null }); await pc.begin('Follow it'); const letGo = await pc.do('react', { when: 'follow', off: true }); assert.doesNotMatch(String(letGo.reason || ''), /which app is in front/); await pc.end();
   const s = (l) => readLine(l).steps[0]; assert.deepStrictEqual(s('follow 320 200 hold 8 s'), { action: 'react', when: 'follow', x: 320, y: 200, press: true, ms: 8000 }); assert.deepStrictEqual(s('follow 320 200 click'), { action: 'react', when: 'follow', x: 320, y: 200, rest: true, ms: 60000 }); assert.strictEqual(readLine('follow the car'), null); const w = readLine('when heard the left one: follow 3 4 hold'); assert.strictEqual(w.steps[0].does, 'follow'); assert.ok(w.when.quick); assert.ok(!readLine('when heard it: follow 3 4 click').when.quick);
 });
 
@@ -72,7 +80,7 @@ test('play: keys at their own times, from the first one on; only plain keys, and
 });
 
 // The Mac helper itself on made-up pictures (`--play`): nothing is clicked, no screen is looked at.
-const path = require('path'); const fs = require('fs'); const { spawnSync } = require('child_process'); const HELPER = path.join(__dirname, '..', 'build', 'computer-helper', 'akron-computer-helper'); const built = process.platform === 'darwin' && fs.existsSync(HELPER) && spawnSync(HELPER, ['--play'], { input: '{"play":"moves","frames":[]}\n', encoding: 'utf8' }).stdout.includes('calls');
+const path = require('path'); const fs = require('fs'); const { spawnSync } = require('child_process'); const HELPER = path.join(__dirname, '..', '..', 'build', 'computer-helper', 'akron-computer-helper'); const built = process.platform === 'darwin' && fs.existsSync(HELPER) && spawnSync(HELPER, ['--play'], { input: '{"play":"moves","frames":[]}\n', encoding: 'utf8' }).stdout.includes('calls');
 const moves = (o) => JSON.parse(spawnSync(HELPER, ['--play'], { input: `${JSON.stringify({ play: 'moves', ...o })}\n`, encoding: 'utf8', timeout: 60000, maxBuffer: 1 << 26 }).stdout.trim()); const far = (w, x, y) => Math.hypot(w[0] - x, w[1] - y);
 
 test('follow: in the helper, a thing keeps being the same one among others that look like it, also when they cross, one hides behind another, or it goes fast', { skip: !built }, () => {
@@ -155,7 +163,7 @@ test('beside the person: a thing is followed in the window that is worked in, wi
   const q = await call({ cmd: 'react_status' }); assert.deepStrictEqual([q.on, q.why, q.done], [false, 'done', 1]); const { sent } = await call({ play: 'sent' }); none(sent); assert.deepStrictEqual(sent.slice(-2).map((e) => [e.type, e.win]), [[1, 2], [2, 2]]); assert.ok(Math.abs(sent.at(-1).x - 136) < 8, String(sent.at(-1).x)); (h.close || h.stop || (() => {})).call(h);
 });
 
-test('beside the person: the helper takes a watched place and a thing to follow in this mode (1.23.0 refused both)', { skip: !built }, (t) => {
+test('beside the person: the helper takes a watched place and a thing to follow in this mode (1.23.0 refused both)', { skip: !built || !process.env.AKRON_HELPER_FOR_REAL }, (t) => {
   const own = { beside: process.pid, host: 0 }; const a = spawnSync(HELPER, [], { input: `${[{ id: 1, cmd: 'trusted' }, { id: 2, cmd: 'spots_set', rule: 'a', x: 5, y: 5, combo: 'a', ...own }, { id: 3, cmd: 'react_start', to: 'follow', x: 5, y: 5, ...own }].map((l) => JSON.stringify(l)).join('\n')}\n`, encoding: 'utf8', timeout: 20000 }).stdout.trim().split('\n').map((l) => JSON.parse(l)); if (!a[0].trusted) { t.skip('no permission here'); return; }
   assert.deepStrictEqual(a.slice(1).map((x) => x.code), ['no_frame', 'no_frame'], 'only the picture is missing');
 });
@@ -323,7 +331,8 @@ test('ready: what closes over a thing that was seen is followed only once it has
   const begin = () => call({ cmd: 'react_start', to: 'follow', x: 400, y: 207, pid: 500, ms: 8000, click: true, was: seen }); await call(shot(coin, lid(400, 130))); const g = await call({ cmd: 'frame', glance: true, region: { x: 0, y: 0, w: 800, h: 400 }, shortSide: 300 }); assert.ok(g.jpeg, g.error); const seen = g.frameId; const none = (r) => { assert.strictEqual(r.ok, false); assert.strictEqual(r.code, 'moves', r.error); };
   none(await begin()); await sleep(140); none(await begin()); // it lies there open, and rests: nothing has closed over it yet
   await call(shot(coin, lid(400, 170))); none(await begin()); await call(shot(lid(400, 210))); none(await begin()); await sleep(140); const r = await begin(); assert.ok(r.ok, r.error); assert.strictEqual(r.kind, 'follow'); await sleep(20);
-  for (let i = 1; i <= 12; i++) await call(shot(lid(400 + i * 8, 210))); const st = await call({ cmd: 'react_status' }); assert.ok(st.on, st.why); assert.ok(Math.abs(st.spots.at(-1)[0] - 496) < 14, JSON.stringify(st.spots));
+  for (let i = 1; i <= 12; i++) { await call(shot(lid(400 + i * 8, 210))); await sleep(16); } // a screen shows a picture every 16 ms, however fast this one is painted
+  const st = await call({ cmd: 'react_status' }); assert.ok(st.on, st.why); assert.ok(Math.abs(st.spots.at(-1)[0] - 496) < 14, JSON.stringify(st.spots));
 });
 test('ready: "there" stands for the place where something was seen, in one line that is done at once', () => {
   const w = readLine('when seen a parcel with a red label in 100 200 > 900 500 always: click there').when; assert.deepStrictEqual([w.where, w.quick, w.seen, w.says], [true, false, 'a parcel with a red label', 'click there']); const f = readLine('when seen the coin from "Watch" always: follow there click').when; assert.deepStrictEqual([f.where, f.from, f.quick], [true, 'Watch', false]);

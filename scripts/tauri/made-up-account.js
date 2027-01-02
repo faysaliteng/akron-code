@@ -21,6 +21,7 @@ function madeUpAccount(port) {
       if (p === '/api/app/reviews/summary') return [200, { items: Object.fromEntries([...reviews].map(([k, r]) => [k, { average: r.rating, count: 1 }])) }];
       if (p === '/api/app/reviews' && m === 'GET') { const r = reviews.get(url.searchParams.get('key')); return [200, { average: r ? r.rating : 0, count: r ? 1 : 0, reviews: r ? [r] : [], mine: r || null }]; }
       if (!/^Bearer made-up-device-token$/.test(String(q.headers.authorization || ''))) return p.startsWith('/api/app/') ? no(401, 'unauthorized') : null;
+      if (p === '/api/app/tiny/complete') return [200, { ok: true, json: { summary: 'Six tomatoes are planted.', prompts: ['Water the tomatoes', 'Count the tomatoes again', 'Plant a seventh one'] } }];
       if (p === '/api/app/license') return [200, { user, license }];
       if (p === '/api/app/reviews' && m === 'PUT') { const r = { key: b.key, rating: b.rating, body: b.body, author: user.name, created_at: new Date().toISOString() }; reviews.set(b.key, r); return [200, { review: r }]; }
       if (p === '/api/app/reviews' && m === 'DELETE') return [200, { ok: true, deleted: reviews.delete(url.searchParams.get('key') || b.key) }];

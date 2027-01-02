@@ -1,11 +1,7 @@
 'use strict';
-// Computer Use surface — Desktop's `computer:*` (3) + `cu:*` (14) namespaces.
-//
-// Claude Desktop splits Computer Use into two halves: a *consent* half
-// (`computer:request_access`, `computer:request_full_control`,
-// `computer:request_teach_access`) and a *capture/panel* half (`cu:*`).
-// `electron/computer.js` already implements the low-level input synthesis
-// (click/type/key/CGEvent). This module is the missing half:
+// Computer Use: may the assistant see and use this screen, and the pictures of
+// it. `electron/computer.js` does the clicking and typing (CGEvent); this
+// module does the rest:
 //
 //   consent   tier state machine + OS permission probes + remembered grants
 //   sources   desktopCapturer screen/window enumeration
@@ -594,7 +590,7 @@ function sidePanelVisibility(visible) {
   return { ok: true, panel: Object.assign({}, s.panel) };
 }
 
-// Save-panel probe: Desktop uses it to decide whether the floating panel can be
+// Save-panel probe: tells whether the floating panel can be
 // shown (i.e. whether the app can composite a screenshot preview at all).
 function savePanelProbe() {
   const p = probePermissions();
@@ -607,32 +603,32 @@ function savePanelProbe() {
 }
 
 // ---------------------------------------------------------------------------
-// Dispatch — the 17 Desktop channels in one place
+// Dispatch: every request by name, in one place
 // ---------------------------------------------------------------------------
-// names are the Desktop channel names, verbatim, so `autobot:cu` can be driven
-// by either the renderer or an internal caller.
+// `autobot:cu` hands the floating panel's requests (computer-panel.html) to
+// this function; code inside the app may call it as well.
 async function invoke(channel, payload) {
   const c = String(channel || '');
   const p = payload || {};
   switch (c) {
-    case 'computer:request_access': return request('access', p);
-    case 'computer:request_full_control': return request('full_control', p);
-    case 'computer:request_teach_access': return request('teach_access', p);
-    case 'cu:content_protection': return contentProtection();
-    case 'cu:get_sources': return getSources(p);
-    case 'cu:key_focus_probe': return keyFocusProbe();
-    case 'cu:mask_rects': return p.clear ? clearMasks() : (Array.isArray(p.masks) ? setMasks(p.masks) : p.mask ? addMask(p.mask) : { ok: true, masks: load().masks.slice() });
-    case 'cu:record_capture': return recordCapture(p);
-    case 'cu:record_get_sources': return getSources(Object.assign({}, p, { types: ['screen', 'window'] }));
-    case 'cu:record_to_bitmap': return captureToBitmap(p);
-    case 'cu:save_panel_probe': return savePanelProbe();
-    case 'cu:screen_capture': return screenCapture(p);
-    case 'cu:side_panel_move': return sidePanelMove(p);
-    case 'cu:side_panel_unpin': return p.pin ? sidePanelPin() : sidePanelUnpin();
-    case 'cu:to_bitmap': return captureToBitmap(p);
-    case 'cu:unhide_apps': return unhideApps();
-    case 'cu:window_capture': return windowCapture(p.match || p.name || p.sourceId, p);
-    default: return { ok: false, error: 'Unknown Computer Use channel: ' + c };
+    case 'screen:ask-see': return request('access', p);
+    case 'screen:ask-control': return request('full_control', p);
+    case 'screen:ask-watch': return request('teach_access', p);
+    case 'screen:protected': return contentProtection();
+    case 'screen:list': return getSources(p);
+    case 'screen:secret-typing': return keyFocusProbe();
+    case 'screen:masks': return p.clear ? clearMasks() : (Array.isArray(p.masks) ? setMasks(p.masks) : p.mask ? addMask(p.mask) : { ok: true, masks: load().masks.slice() });
+    case 'screen:film': return recordCapture(p);
+    case 'screen:film-list': return getSources(Object.assign({}, p, { types: ['screen', 'window'] }));
+    case 'screen:film-picture': return captureToBitmap(p);
+    case 'screen:panel-ready': return savePanelProbe();
+    case 'screen:shot': return screenCapture(p);
+    case 'screen:panel-move': return sidePanelMove(p);
+    case 'screen:panel-pin': return p.pin ? sidePanelPin() : sidePanelUnpin();
+    case 'screen:picture': return captureToBitmap(p);
+    case 'screen:show-apps': return unhideApps();
+    case 'screen:window-shot': return windowCapture(p.match || p.name || p.sourceId, p);
+    default: return { ok: false, error: 'Unknown Computer Use request: ' + c };
   }
 }
 
@@ -648,10 +644,10 @@ module.exports = {
   getSources, pickSource, captureToBitmap, screenCapture, windowCapture, recordCapture,
   panelState, sidePanelMove, sidePanelUnpin, sidePanelPin, sidePanelVisibility, savePanelProbe,
   invoke, CHANNELS: [
-    'computer:request_access', 'computer:request_full_control', 'computer:request_teach_access',
-    'cu:content_protection', 'cu:get_sources', 'cu:key_focus_probe', 'cu:mask_rects',
-    'cu:record_capture', 'cu:record_get_sources', 'cu:record_to_bitmap', 'cu:save_panel_probe',
-    'cu:screen_capture', 'cu:side_panel_move', 'cu:side_panel_unpin', 'cu:to_bitmap',
-    'cu:unhide_apps', 'cu:window_capture',
+    'screen:ask-see', 'screen:ask-control', 'screen:ask-watch',
+    'screen:protected', 'screen:list', 'screen:secret-typing', 'screen:masks',
+    'screen:film', 'screen:film-list', 'screen:film-picture', 'screen:panel-ready',
+    'screen:shot', 'screen:panel-move', 'screen:panel-pin', 'screen:picture',
+    'screen:show-apps', 'screen:window-shot',
   ],
 };

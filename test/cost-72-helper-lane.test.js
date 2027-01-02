@@ -86,7 +86,7 @@ test('run: caps output tokens and input, takes the lean path, meters the call', 
   assert.ok(seen.messages[0].content.length <= hl.FEATURES['commit-message'].inputChars);
   assert.equal(seen.cliSingleTurn, true);
   assert.equal(seen.fastTurn, true);
-  assert.equal(seen.localModel, false, 'a non-local feature never goes to Akron Tiny');
+  assert.equal(seen.localModel, false, 'a helper call never goes to Akron Tiny');
   assert.equal(usageSeen.length, 1);
   const s = hl.ledger.summary();
   const row = s.rows.find((x) => x.feature === 'commit-message');
@@ -96,12 +96,14 @@ test('run: caps output tokens and input, takes the lean path, meters the call', 
   assert.equal(row.inTurn, 1);
 });
 
-test('run: local features may use Akron Tiny; unknown features fall back to chat-once', async () => {
+test('run: no helper asks Akron Tiny; unknown features fall back to chat-once', async () => {
   hl.ledger.reset();
   let seen = null;
   const fake = async (o) => { seen = o; return { content: 'x', usage: null }; };
-  await hl.run({ feature: 'reply-summary', rows: [{ model: 'm' }], messages: [{ role: 'user', content: 'q' }], chatWithFailover: fake });
-  assert.equal('localModel' in seen, false);
+  for (const feature of Object.keys(hl.FEATURES)) {
+    await hl.run({ feature, rows: [{ model: 'm' }], messages: [{ role: 'user', content: 'q' }], chatWithFailover: fake });
+    assert.equal(seen.localModel, false, feature);
+  }
   await hl.run({ feature: 'no-such-thing', rows: [{ model: 'm' }], messages: [{ role: 'user', content: 'q' }], chatWithFailover: fake });
   assert.ok(hl.ledger.summary().rows.some((r) => r.feature === 'chat-once'));
 });

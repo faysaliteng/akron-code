@@ -660,9 +660,9 @@ export function ModelPickerPopover({
                 <span className="model-opt-name">Auto</span>
                 <span className="routing-mode-sub">
                   {managedRouter
-                    ? 'Picks the right model for each message. Routing by Akron (DeepSeek V4.1 Flash).'
+                    ? 'Picks the right model for each message. Routing by Akron (a DeepSeek Flash model).'
                     : hasDeepSeekKey
-                      ? 'Picks the right model for each message. Routing by DeepSeek V4.1 Flash.'
+                      ? 'Picks the right model for each message. Routing by DeepSeek.'
                       : 'Picks the right model for each message with Akron Tiny and built-in rules.'}
                 </span>
               </div>

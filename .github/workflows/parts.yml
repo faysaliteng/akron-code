@@ -35,7 +35,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          for s in node git python lsp; do node scripts/vendor-$s.js || node scripts/vendor-$s.js; node scripts/vendor-$s.js --check; done
+          for s in node git python ffmpeg lsp; do node scripts/vendor-$s.js || node scripts/vendor-$s.js; node scripts/vendor-$s.js --check; done
           node scripts/parts/pack.js --write ${{ matrix.more }}
           node scripts/parts/check.js --online
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

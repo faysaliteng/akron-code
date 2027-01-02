@@ -37,12 +37,12 @@ description: Write release notes from the git log since the last tag. Use when s
 
 **Where Akron finds skills.** When two skills have the same name, the first one found wins, in this order:
 
-1. Skills bundled with Akron.
-2. The project: `<project>/.akron/skills/` and `<project>/.claude/skills/`.
-3. Other agents' folders, so a skill you added for another tool works here too: `.agents/skills`, `.codex/skills`, `.grok/skills` and `.cursor/skills` in the project, and in your home folder `~/.agents/skills`, `~/.codex/skills`, `~/.grok/skills`, `~/.config/agents/skills`, `~/.config/opencode/skills`, `~/.cursor/skills`, `~/.gemini/skills`, `~/.gemini/config/skills` and `~/.copilot/skills`.
-4. Skills of Claude Code plugins you have installed and turned on.
-5. Your Claude Code skills: `~/.claude/skills/`.
-6. Your own Akron skills: `~/.autobot/skills/<name>/SKILL.md` (a single `~/.autobot/skills/<name>.md` file works too).
+1. Skills bundled with Akron, then those of your organisation.
+2. Other agents' folders in your home folder, so a skill you added for another tool works here too: `~/.agents/skills`, `~/.codex/skills`, `~/.grok/skills`, `~/.config/agents/skills`, `~/.config/opencode/skills`, `~/.cursor/skills`, `~/.gemini/skills`, `~/.gemini/config/skills` and `~/.copilot/skills`.
+3. Skills of Claude Code plugins you have installed and turned on.
+4. Your Claude Code skills: `~/.claude/skills/`.
+5. Your own Akron skills: `~/.autobot/skills/<name>/SKILL.md` (a single `~/.autobot/skills/<name>.md` file works too).
+6. The project, last: `<project>/.akron/skills/` and `<project>/.claude/skills/`, then `.agents/skills`, `.codex/skills`, `.grok/skills` and `.cursor/skills` in it. A project skill whose name is already taken is still there, as `project-<name>`.
 
 Put a skill in the project when it is about that project, and in your home folder when you want it everywhere. Settings → **Skills & Plugins** lists your skills.
 

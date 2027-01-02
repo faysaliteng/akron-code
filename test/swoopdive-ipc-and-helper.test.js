@@ -42,7 +42,7 @@ test('the Swift helper source has the SwoopDive commands and a bumped version', 
   const src = fs.readFileSync(path.join(ROOT, 'native/computer-helper/AkronComputerHelper.swift'), 'utf8');
   assert.match(src, /case "ax_tree":\s*return try axTree\(req\)/);
   assert.match(src, /case "ax_node":\s*return try axNode\(req\)/);
-  assert.match(src, /let HELPER_VERSION = "1\.32\.0"/);
+  assert.match(src, /let HELPER_VERSION = "1\.33\.1"/);
   // Phase 4: the live stream, the masked frame, the input monitor and the mark on the event source.
   for (const cmd of ['watch_start', 'watch_stop', 'watch_status', 'frame']) assert.match(src, new RegExp(`case "${cmd}":`), cmd);
   assert.match(src, /contains\("--monitor"\) \{ runMonitor\(\) \}/);
@@ -201,4 +201,10 @@ test('IPC: run / stop / grants / voice / audit ops drive the loop with injected 
   const stop = await call('stop', {});
   assert.strictEqual(stop.stopped, false, 'nothing was running');
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('the engine\'s tests that ask the built macOS helper look where Akron Code builds it, and the one that starts it for real only runs when told to', () => {
+  const root = path.join(__dirname, '..'); const dir = path.join(root, 'swoopdive', 'test'); const build = fs.readFileSync(path.join(root, 'scripts', 'build-computer-helper.sh'), 'utf8'); assert.match(build, /OUT_DIR="\$ROOT\/build\/computer-helper"/); let n = 0;
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.test.js'))) for (const [, up] of fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/path\.join\(__dirname, ((?:'\.\.', )+)'build', 'computer-helper', 'akron-computer-helper'\)/g)) { n++; assert.equal(path.join(dir, ...up.match(/\.\./g), 'build'), path.join(root, 'build'), f); }
+  assert.ok(n >= 3, `${n} of them name it`); const ready = fs.readFileSync(path.join(dir, 'swoopdive-ready.test.js'), 'utf8'); assert.equal((ready.match(/spawnSync\(HELPER, \[\]/g) || []).length, 1); assert.match(ready, /refused both\)', \{ skip: !built \|\| !process\.env\.AKRON_HELPER_FOR_REAL \}/);
 });
