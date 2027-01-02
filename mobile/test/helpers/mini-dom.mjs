@@ -30,7 +30,7 @@ function matches(el, selector) {
 }
 
 export class El extends EventTarget {
-  constructor(tag, doc) { super(); this.tagName = tag.toUpperCase(); this.ownerDocument = doc; this.childNodes = []; this.parentNode = null; this.attrs = new Map(); this.style = {}; this.value = ''; this.scrollTop = 0; this.scrollHeight = 0; this.clientHeight = 0; this.clientWidth = 300; this.disabled = false; this.open = false; }
+  constructor(tag, doc) { super(); this.tagName = tag.toUpperCase(); this.ownerDocument = doc; this.childNodes = []; this.parentNode = null; this.attrs = new Map(); this.style = Object.defineProperty({}, 'setProperty', { value(k, v) { this[k] = String(v); } }); this.value = ''; this.scrollTop = 0; this.scrollHeight = 0; this.clientHeight = 0; this.clientWidth = 300; this.disabled = false; this.open = false; }
   get children() { return this.childNodes.filter((n) => n instanceof El); }
   get childElementCount() { return this.children.length; }
   get firstChild() { return this.childNodes[0] || null; }

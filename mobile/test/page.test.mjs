@@ -14,6 +14,49 @@ test('the page starts, connects, lists the chats and opens one', async () => {
   assert.equal(p.$('title').textContent, 'First');
 });
 
+// ---------- the keyboard ----------
+// An iPhone (and a phone's browser) lays its keyboard over the page and pushes the page up so that the box is seen: seen in
+// the walk of 2 Jan, the chat's name, the connection and the menu were gone while typing, and the chat ran under the clock.
+const withKeyboard = (full) => { const seen = { scrolled: 0 }; const v = Object.assign(new EventTarget(), { height: full, scale: 1, offsetTop: 0 });
+  return { seen, v, before: (p) => { p.win.visualViewport = v; p.doc.documentElement.clientHeight = full; p.win.scrollTo = () => { seen.scrolled += 1; if (!seen.stuck) v.offsetTop = 0; }; } }; };
+const room = (p) => { const s = p.doc.documentElement.style; return { above: s['--above'], below: s['--below'], open: p.doc.body.classList.contains('keyboard') }; };
+
+test('the keyboard over the page: the page ends where the keyboard starts, and is whole again afterwards', async () => {
+  const k = withKeyboard(874); const p = await openPage({ before: k.before }); await connected(p); await p.openChat();
+  const main = p.$('main'); main.scrollHeight = 2000; main.scrollTop = 1500; p.fire(main, 'scroll');
+  k.v.height = 538; k.v.offsetTop = 336; p.fire(k.v, 'resize');
+  assert.deepEqual(room(p), { above: '0px', below: '336px', open: true }); assert.equal(k.seen.scrolled, 1, 'the push is taken back');
+  k.v.offsetTop = 200; p.fire(k.v, 'scroll'); assert.equal(room(p).above, '0px'); assert.equal(k.seen.scrolled, 2);
+  k.v.height = 874; p.fire(k.v, 'resize'); assert.deepEqual(room(p), { above: '0px', below: '0px', open: false });
+});
+
+test('a push that cannot be taken back: the page follows what is seen', async () => {
+  const k = withKeyboard(874); k.seen.stuck = true; const p = await openPage({ before: k.before }); await connected(p);
+  k.v.height = 538; k.v.offsetTop = 300; p.fire(k.v, 'resize');
+  assert.deepEqual(room(p), { above: '300px', below: '36px', open: true });
+});
+
+test('two fingers that make the page larger are no keyboard, and a page that the phone makes smaller itself is left alone', async () => {
+  const k = withKeyboard(874); const p = await openPage({ before: k.before }); await connected(p);
+  k.v.height = 437; k.v.scale = 2; k.v.offsetTop = 100; p.fire(k.v, 'resize'); assert.deepEqual(room(p), { above: '0px', below: '0px', open: false }); assert.equal(k.seen.scrolled, 0);
+  k.v.scale = 1; k.v.offsetTop = 0; k.v.height = 578; p.doc.documentElement.clientHeight = 578; p.fire(k.v, 'resize'); assert.deepEqual(room(p), { above: '0px', below: '0px', open: false });
+});
+
+test('the keyboard opens at the end of a chat: its last words stay in sight; who reads further up stays there', async () => {
+  const k = withKeyboard(874); const p = await openPage({ before: k.before }); await connected(p); await p.openChat(); const main = p.$('main');
+  main.scrollHeight = 2000; main.clientHeight = 700; main.scrollTop = 1300; p.fire(main, 'scroll');
+  main.clientHeight = 364; k.v.height = 538; p.fire(k.v, 'resize'); assert.equal(main.scrollTop, 2000, 'an iPhone');
+  main.scrollTop = 1636; p.fire(main, 'scroll'); main.clientHeight = 300; p.fire(p.win, 'resize'); assert.equal(main.scrollTop, 2000, 'an Android phone');
+  main.scrollTop = 200; p.fire(main, 'scroll'); main.clientHeight = 364; p.fire(k.v, 'resize'); p.fire(p.win, 'resize'); assert.equal(main.scrollTop, 200);
+});
+
+test('everything that lies on the screen\'s edge keeps clear of the keyboard', () => {
+  const css = fs.readFileSync(new URL('../web/remote.css', import.meta.url), 'utf8'); const sync = fs.readFileSync(new URL('../src/sync-ui.mjs', import.meta.url), 'utf8');
+  const rule = (text, name) => { const m = text.split('\n').find((l) => l.trim().startsWith(`${name} {`)); assert.ok(m, name); return m; };
+  for (const name of ['.sheet', '.toast', 'body.keyboard']) assert.match(rule(css, name), /var\(--below/, name);
+  assert.match(rule(sync, '.sync-view'), /var\(--below/);
+});
+
 // ---------- coming back ----------
 test('coming back to the app connects at once, not after the rest of a back-off of up to 30 s', async () => {
   const p = await openPage(); await connected(p);

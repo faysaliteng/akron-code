@@ -647,6 +647,21 @@ function scrollDown() { const m = $('main'); m.scrollTop = m.scrollHeight; state
 // A growing answer takes the page along only for somebody who is at its end: who scrolled up to read stays there.
 $('main').addEventListener('scroll', () => { const m = $('main'); state.atEnd = m.scrollHeight - m.scrollTop - m.clientHeight < 80; }, { passive: true });
 function follow() { if (state.atEnd !== false) scrollDown(); }
+// An iPhone, and a phone's browser, lay the keyboard over the page and push the page up so that the box is seen: the chat's
+// name, the connection and the menu were gone while typing. So the page ends where the keyboard starts (--above and --below in
+// remote.css: what is out of sight at the top and at the bottom). The Android app's page gets smaller by itself: both are 0 there.
+function fitKeyboard() {
+  const v = window.visualViewport; const root = document.documentElement; const body = document.body;
+  if (v) {
+    const hidden = Math.round(root.clientHeight - v.height * v.scale); const open = hidden > 2; const was = body.classList.contains('keyboard');
+    if (was || open) { if (v.offsetTop > 0 || (was && !open)) window.scrollTo(0, 0); }
+    const above = open && v.scale < 1.01 ? Math.min(hidden, Math.max(0, Math.round(v.offsetTop))) : 0;
+    root.style.setProperty('--above', `${above}px`); root.style.setProperty('--below', `${open ? hidden - above : 0}px`); body.classList.toggle('keyboard', open);
+  }
+  if (state.view === 'chat') follow();
+}
+if (window.visualViewport) for (const k of ['resize', 'scroll']) window.visualViewport.addEventListener(k, fitKeyboard);
+window.addEventListener('resize', fitKeyboard);
 
 function liveBubble() {
   if (!state.live) {

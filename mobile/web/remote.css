@@ -70,7 +70,12 @@ main { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 
 .composer .send { background: var(--accent); color: var(--accent-fg); }
 .composer .stop { background: var(--warn); color: #fff; }
 .composer button:disabled { opacity: .5; }
-.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom, 0px)); background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 999px; font-size: 14px; max-width: 90vw; z-index: 9; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom, 0px) + var(--below, 0px)); background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 999px; font-size: 14px; max-width: 90vw; z-index: 9; }
+
+/* A keyboard that lies over the page (remote.js fitKeyboard): the page is what is left of the screen above it. */
+body.keyboard { position: relative; top: var(--above, 0px); height: calc(100% - var(--above, 0px) - var(--below, 0px)); }
+body.keyboard .composer { padding-bottom: 10px; }
+body.keyboard .sheet { padding-bottom: 0; }
 
 /* The app's scanner button (mobile/, item 9b); hidden in the browser. */
 .scan-btn { display: block; width: 100%; margin: 18px 0 6px; padding: 14px 16px; border: 0; border-radius: 12px; background: var(--accent); color: var(--accent-fg); font: inherit; font-weight: 600; font-size: 16px; line-height: 1.2; }
@@ -100,7 +105,7 @@ main { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 
 .new-chat { display: block; width: 100%; margin: 4px 0 12px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 12px; background: transparent; color: var(--fg); font: inherit; font-weight: 600; font-size: 15px; line-height: 1.2; text-align: left; }
 .set-btn { flex: 0 0 auto; max-width: 34%; align-self: flex-end; margin-bottom: 2px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg); font: inherit; font-weight: 600; font-size: 12px; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sheet-back { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 30; }
-.sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 31; max-height: 82vh; display: flex; flex-direction: column; background: var(--bg); border-top-left-radius: 18px; border-top-right-radius: 18px; border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); box-shadow: 0 -10px 30px rgba(0,0,0,.18); }
+.sheet { position: fixed; left: 0; right: 0; bottom: var(--below, 0px); z-index: 31; max-height: min(82vh, calc(100vh - var(--below, 0px) - 64px)); display: flex; flex-direction: column; background: var(--bg); border-top-left-radius: 18px; border-top-right-radius: 18px; border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); box-shadow: 0 -10px 30px rgba(0,0,0,.18); }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px 8px; }
 .sheet-head b { font-size: 17px; }
 .sheet-close { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; font-size: 15px; line-height: 1; padding: 6px; }

@@ -183,9 +183,20 @@ final class Walk: XCTestCase {
             sleep(2); self.shot("listening")
             return self.until(30) { mic.exists } && self.type(self.message, "typed") ? nil : self.all()
         }
+        step("with the keyboard open the chat's name, Back and the menu stay in sight") {
+            guard self.app.keyboards.firstMatch.exists else { return "no keyboard" }
+            sleep(1); let keys = self.app.keyboards.firstMatch.frame.minY; let menu = self.button("Menu").frame; let box = self.message.frame
+            return menu.minY > 30 && self.button("Menu").isHittable && box.maxY <= keys + 2 && keys - box.maxY < 140 ? nil : "menu \(menu), box \(box), keyboard from \(keys)"
+        }
         step("permissions and app lock") { self.tap("Menu") && self.tap("Permissions and app lock") && self.sees("App lock") && self.page.switches.firstMatch.exists ? nil : self.all() }
         step("privacy and support") { self.tap("Done") && self.tap("Menu") && self.tap("Privacy and support") && self.sees("Privacy policy") ? nil : self.all() }
-        step("the report form opens; nothing is sent from here") { self.tap("Report a harmful answer") && self.sees("Send report") && { self.shot("report-form"); return true }() && self.tap("Close") ? nil : self.all() }
+        step("the report form opens; nothing is sent from here") { self.tap("Report a harmful answer") && self.sees("Send report") && { self.shot("report-form"); return true }() ? nil : self.all() }
+        step("the box of the report stays in sight above the keyboard") {
+            let box = self.page.textViews["Your report"].firstMatch
+            guard self.type(box, "typed"), self.app.keyboards.firstMatch.exists else { return self.all() }
+            sleep(1); self.shot("report-typing"); let keys = self.app.keyboards.firstMatch.frame.minY; let f = box.frame
+            return f.minY > 30 && f.maxY <= keys + 2 && self.tap("Close") ? nil : "box \(f), keyboard from \(keys)"
+        }
         step("closed and opened again") { self.app.terminate(); self.open(); return self.sees("Connected to", 60) ? nil : self.all() }
         step("the computer saw sealed messages only") { let s = self.ask("/sealed"); return s.hasPrefix("sealed") ? nil : s }
         step("forget the computer") { self.tap("Menu") && self.tap("Forget this computer") && self.tap("Tap again") && self.sees("Connect to your computer", 40) && self.until(10) { self.ask("/count") == "0" } ? nil : self.all() }
