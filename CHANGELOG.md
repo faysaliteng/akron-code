@@ -2,7 +2,9 @@
 
 All notable changes to **Akron Code** are documented here.
 
-## [1.9.0] - 2026-12-28
+## [1.9.1] - 2027-01-02
+
+1.9.0 was never published; what it held is in here.
 
 **Akron Code is a Rust app now**
 
@@ -11,41 +13,103 @@ All notable changes to **Akron Code** are documented here.
 - **A notebook cell that never ends no longer stops the app.** JavaScript cells run in a process of their own, and Stop ends them.
 - **Windows: the server of a project is found** also when it starts with a plain `node dev.js`, and the JavaScript debugger installs whichever `tar` your computer has.
 - **Files are found and searched in Rust,** also in very large projects.
-- **A smaller download for Macs with an Apple chip.** Git, Python, Node.js, the language servers and the video tools are fetched the first time something needs them. On Windows, Linux and Macs with an Intel chip they are still in the package.
+- **A smaller download for Macs with an Apple chip.** Git, Python, Node.js, the language servers and the video tools are fetched the first time something needs them. On Windows, Linux and Macs with an Intel chip they are still in the package. The one for PHP (Intelephense) is in no package any more, because its licence forbids passing it on: Akron fetches it from its maker, through npm, the first time you open a PHP file.
+- **New video tools.** Cutting, converting and recording use FFmpeg 9.1 now. We build it ourselves for every system from its makers' unchanged sources, and [the recipe and the sources](https://github.com/faysaliteng/akron-code/releases/tag/sources-1) are public. The ready-made programs before were years old. Windows on ARM64 has them in the package now, too.
+- **The licence texts are in the package.** Those of the programs, libraries, fonts and icons inside lie in one folder: Settings, About, **Open-source licences**.
+- **Two skills are written anew:** reading PDF files, and drafting a design system from what a brand already has.
 - **The Mac app is signed and notarized by Apple.** It opens like any other app; no line in the Terminal is needed any more. There is a package for Macs with an Intel chip too.
-- **What it needs has changed.** Mac: macOS 13.3 or later. On an older Mac the app says so, and 1.8.70 goes on working. Windows 10 and 11: WebView2, which is there on almost every computer. Linux: WebKitGTK 4.1, for example Ubuntu 22.04 or later.
+- **What it needs has changed.** Mac: macOS 13.3 or later. On an older Mac with an Apple chip, stay on 1.8.70 and do not take this update. If you did, the app says so and offers 1.8.70 for download; your chats and settings stay. Windows 10 and 11: WebView2, which is there on almost every computer. Linux: for example Ubuntu 22.04 or later; the AppImage brings its WebKitGTK and GTK along, the .tar.gz needs WebKitGTK 4.1 and GTK 3 of your system.
 - **Very long chats are light.** Messages far from what you read cost no time any more, so typing beside a chat of 2,000 messages is quick, and such a chat stays at its end while its beginning loads.
 - **On a small screen the window fits.** On a laptop at 150 %, for example, it opens no taller than the screen has room, so the message field is not below the edge.
 - **A file you changed is not lost by accident.** Akron asks before a window with unsaved files closes, loads again or the app quits.
+- **Two helpers of a Swarm that start at the same moment both start.** Git could trip over the folder that it was just making for the other one; then one helper did nothing, and the reason was not shown. In our test that was 2 of 240 times. The folders are made one after the other now: 240 of 240.
+- **A mouse that only lies there chooses nothing.** The list of commands could open under the pointer, and Enter then ran the row under it: `/diff` became `/review`. The same held for the @ list, the command palette, the search for files and the question whether a tool may run. Now the pointer counts when it moves. And a command typed whole comes first: `/mcp` and `/plugin` used to pick another one.
+- **Speech that comes out garbled is not sent.** When the listening part repeats one sound without an end, it hears the sentence once more; what stays garbled goes nowhere.
+- **The kit for reverse engineering (REA) can be put in again.** In the Rust app it ended with "npm ENOENT", because the Node that the app brings has no npm. Now the Node of your computer does it, or Akron fetches one. "Run REA Doctor" now answers in sentences and says which programs are only extras.
+- **Nothing is fetched twice.** A connector that names the Python on your computer with its full path made Akron fetch its own copy as well. It no longer does.
+- **Documentation is read once, and Stop and Remove work from every window.** While the app was reading a documentation site for @docs and you used the `akron` command, the command took the reading for broken off and began it a second time. Stop and Remove did nothing to a reading that another window or the command had begun, and a source removed meanwhile could leave pages behind. Stop at the last known page no longer counts as finished. And no page is lost any more when the network goes away in the middle, when Akron is quit or ends by force, or when the site asks for a pause: the reading goes on by itself, after a minute and then less and less often for about a day, and until then the earlier index stays. Docs with a very long name can be used and removed.
+- **Spreadsheets on macOS 13.** The Python that Akron brings held a number library made for macOS 14, which the tools for tables need. Every program and library in the Mac packages is checked for macOS 13.3 now, the oldest that Akron runs on.
+- **The version before stays.** On Windows, after a Reinstall of an AI program that was still running, the version to go back to could be thrown away by mistake.
+- **The sign beside the clock always has its name and its menu.** On Windows they could be missing.
+- **Reading aloud says what is missing.** On Windows a computer without a loudspeaker or a voice got "powershell stopped with code 1"; now Akron says what to look at. On Linux a speech program that you install while Akron is open is found without a restart.
 
 **Beside the chat**
 
 - **Further folders.** A chat can work in more than one folder. Claude Code, Codex, Grok, OpenCode and the AIs with an API key all get them, also when you add one in the middle of a chat.
 - **Instructions and memory** of the project can be opened from the panel.
 - **Stop all** ends everything that runs in the background for this chat.
+- **"Continue in terminal" knows what was said in the chat** also after an ordinary coding turn with Claude Code (it opened a new, empty session then) and after quick questions, which every agent answers outside its session: they go along with your first message. Where nothing can go along, it says so.
+- **"Continue in terminal" works with the Codex that comes with OpenAI's extension for VS Code.** Codex 0.180 ended there with "this CLI has no complete local package". The terminal now also opens the same Codex as the chat: the newest one on your computer.
+- **A deleted chat takes both of its Claude Code sessions with it** from Akron's own list. One of them stayed there, with the beginning and the end of its messages.
+- **A message that goes into the terminal with you waits its turn.** When the program there first asks you something (whether you trust the folder, which hooks may run, a sign-in with its code), your typed message no longer answers that, also when the program is slow to start, and goes in once you have. When the program ends before that, the message does not go to the shell: Akron shows it to you, Restart takes it along, and when you close the terminal or open another chat it stands in its own chat's box again.
+
+**On your phone (akroncode.dev/remote)**
+
+- **A turn that fails ends there too,** with its reason. "Akron is working…" stayed for good before, now and then also after an answer that had long come.
+- **The computer notices when its line is dead.** After sleep or a change of network it could go on believing that it was connected, while the phone read "Your computer is offline". Now it connects again by itself, about 20 seconds after waking and about 40 seconds after any other break. The line for reviews of pull requests does the same.
+- **Models of your own can be chosen:** those on your computer (Ollama, LM Studio) and services with a key, also with `/model`.
+- **What you wrote stands there once, as you wrote it.** After an answer that had used a tool it stood there twice, the second time with a note meant for the AI.
+- **A command you said No to reads "declined",** not "failed", on the phone and on the computer.
+- A message sent right after you choose a model goes to that model, and one that waits stays with its own chat. Coming back to the page connects at once. Where a long chat or answer is cut, the page says so.
 
 **Voice**
 
 - **Live typing.** Press the microphone or Command+Shift+M (Ctrl+Shift+M on Windows) and your words appear in the message box while you speak. Esc or a second press stops it and keeps the text.
 - **Read aloud.** Every answer has a small speaker. A switch reads each new answer while it is still being written. It falls silent when you speak or press stop.
-- **Talk.** Say "Hey Akron", or start a voice conversation: it listens, sends, reads the answer and listens again. You can cut in. You can give it another name.
+- **Talk.** Say "Hey Akron", or start a voice conversation: it listens, sends, reads the answer and listens again. You can cut in. You can give it another name. "Akron, what is new in this project?" is enough, too.
+- **It lets you finish.** In a talk it waits two seconds after your last word, and three and a half when the sentence is clearly not finished. "Stop" counts at once.
+- **It hears its name while others talk.** In a train or beside a television the nearer voice counts: it is heard when it calls, and its message ends when it ends.
+- **English with an accent stays English.** The precise model could write an English sentence with a strong accent in the letters of another language. Such a sentence is read once more as English.
 - **Bengali and its neighbours.** Voice typing writes Bengali in its own letters: choose Bengali under Settings, Voice, and the precise model. Answers in Bengali, Assamese, Kannada, Malayalam, Marathi, Nepali, Punjabi, Tamil, Telugu and more can be read by a natural voice, one download of 117 MB. The voices were recorded in India by AI4Bharat, IIT Madras (CC BY 4.0).
-- **On your computer.** The speech models run on your own computer: 328 MB for the quick one, 560 MB for the precise one, fetched once when you choose it. Everything about voice is off until you switch it on, and the microphone opens only then.
+- **Older processors.** The precise model wrote nonsense on processors without a function called VNNI: most Intel ones from before 2020 or so, AMD's from before Zen 4, nearly every Intel Mac. Akron Code now writes the numbers of that model another way there, once, in a few seconds; it stays the same model. The name of a language no longer stands in front of a sentence either.
+- **On your computer.** The speech models run on your own computer: 327 MB for the quick one, 560 MB for the precise one, fetched once when you choose it. Everything about voice is off until you switch it on, and the microphone opens only then.
 - We tested voice with recorded and computer-made speech, not yet with many people in a noisy room.
 
 **You decide**
 
+- **Report a Problem sends nothing when you say "Don't Send".** The contact page that opens then shows your version, your system and a few cleaned error lines. They stood in the address of that page before, so our server got them with it. Now they stay in your browser until you send the mail yourself.
+- **Akron's own small model gets small talk and recaps, nothing else.** Akron Tiny runs on our server. When you were signed in, versions 1.7.78 to 1.8.70 also sent it things our privacy policy did not name:
+  - the short texts of some helper commands: `/compact`, `/recap`, `/brief`, `/btw`, `/advisor`, side questions, questions about past chats, memory clean-up, learned skills, reviews by a second model, the check before a scheduled task and the choice of a model in Auto;
+  - together with small talk, the last few lines of the chat (also where a command, a skill, a hook or an event had written them), the note of the steps before it (tools, file names, commands and the beginnings of their results), the rules file of the project, files you had mentioned, and a teammate's instructions and memory;
+  - in the recap, the commands themselves; and recaps and small talk of some chats with a model on your own computer, when your default model was another one or the Orchestrator had one.
+
+  Keys, mail addresses, home folders and phone numbers were taken out before, and we did not store the texts. Now a command's text goes only to your own models. Of small talk Akron Tiny gets the one sentence you wrote, without the chat before it, and for the recap a reply with the message of yours that it answers. What a command, a skill, a hook, an automation or another agent put into the chat does not go, nor does a text that the app put into the message box. The recap names the changed files and the programs, not the commands.
+- **Auto on Pro and shared examples hold what you wrote.** The text that Akron's decision maker reads could begin with the same note of the last steps, or reach into an attached file. So could an example you chose to share, and recaps and messages sent during a running task were shared as well. Now only the words you wrote or said yourself go. Examples that an older version recorded do not say whose words they are, so they stay on your computer.
+- **On Pro, Auto asks Akron's decision maker again.** From 1.8.47 on the built-in rules answered first in an ordinary chat, so the one thing that Pro adds was not used there. Now it chooses whenever no rule of yours and no key of yours has decided.
+- **A Swarm asks each account whether it works.** The short question at its start could be answered by Akron Tiny in the account's place, so an account that no longer answered got work all the same.
+- **A switch for the icons of connectors.** The lists of connectors and plugins load each icon from its maker's website, or from DuckDuckGo or Google. Settings, Permissions & Privacy, Network & Privacy names that now and can turn it off; Local-only does, too.
 - **Commands that wipe a whole computer are asked three times instead of being refused:** whether it is a mistake, whether you mean only a folder or a certain part, and one last time. Stopping is always the first answer, and closing a card stops it too. This holds in every mode, also for Claude Code inside Akron Code when it asks Akron before a command.
 
 **Short orders**
 
-- **"Publish it", "send it" or "wipe it, please" always reach the AI with its tools.** A small helper model could take such a short order for small talk, above all in other languages, and then the AI could only answer in words. Now only greetings, thanks and praise are answered without tools.
+- **"Publish it", "send it" or "wipe it, please" always reach the AI with its tools.** A small helper model could take such a short order for small talk, above all in other languages, and then the AI could only answer in words. Now only greetings, thanks and plain praise are answered without tools, and "ok" or "sounds good" to something the AI offers counts as a yes: it does the work.
 
-**SwoopDive, with the engine of 0.14.1**
+**Questions with a picture or a file**
 
-- **Shorter waits.** It goes on as soon as a page is ready, instead of sitting out the time it meant to wait. In SwoopDive's own test a written plan with 15 things to check took 138 seconds instead of 289.
+- **A short question about a picture is answered by looking at it.** Short questions take a quick way, without tools. With a picture, a PDF or another file that was the wrong way: Claude Code said "I can't open the image with the tools available in this reply", and from Grok came an empty answer. Now such a question takes the ordinary way with every AI program, also when it is about a picture you sent earlier, or when you name a file, with @ or in plain words.
+- **When the quick way is not enough, Akron goes on by itself.** Where an AI used its one quick step to look something up and said nothing, you read "sent back an empty reply". Now the same question goes the ordinary way at once. Nothing that may have changed something is done twice; then Akron says so.
+
+**More AIs**
+
+- **Perplexity.** With one Perplexity API key you can work with the models it offers: Claude, GPT, Gemini, Grok, DeepSeek, GLM and Kimi. It is built by Perplexity's own documentation; we had no key to try it with.
+
+**SwoopDive, with the engine of 0.15.6**
+
+- **It waits while you use the computer.** Click, type or scroll, in whatever window, and it steps back and says so. It goes on about half a second after you let go of the mouse, and about a second after the last key.
+- **Stop ends a job at once,** also while the AI is thinking or an app is being opened. Before, it could go on saying that it works for seconds.
+- **It no longer waits.** After typing, keys and scrolling the AI is asked in the same moment, and everything on the screen is looked at at the same time.
+- **"Again and again until I say stop" goes on until you say stop.** Some AIs did it once and then waited for that word, which goes to SwoopDive's hands and never to them.
+- **A long text goes in at once** on the Mac, instead of letter by letter, and your clipboard holds afterwards what it held before.
+- **Live eyes.** What moves is followed on your computer while the AI thinks, and the click lands on the thing that was meant. A mark that has leaped to another row is not run after.
+- **A text field called "Post text" is no "Send" button,** so nothing stops there any more when you said "don't send it".
+- **A draft stays a draft.** After "write a post, but let me see it first" you can have it changed as often as you like, and it is not posted. "Yes" or "post it" lets it go, also when SwoopDive had asked nothing.
+- **When it is not sure whether you want a text sent, it leaves it open and says so.** Your yes lets it go, in any language. A bare "OK" never sends a text that you wanted to see first or to send yourself.
+- **"It is posted" is not believed when nothing was pressed.** SwoopDive then does it, or tells you that it is not sent yet.
+- **"Ask first" also stops at a send button without a name,** such as a paper plane, when something is written beside it.
+- **Windows: "Open Notes" opens Notepad,** and a text in the Start menu is no longer taken for an app.
+- **Shorter waits before that, too.** It goes on as soon as a page is ready, instead of sitting out the time it meant to wait. In SwoopDive's own test a written plan with 15 things to check took 138 seconds instead of 289.
 - **Fewer lost clicks and letters:** in a list that has just opened, and in a field that the page draws anew while you change to it.
-- SwoopDive's phone calls, dictation and scrolling by itself are in SwoopDive's own app, not in Akron Code yet.
+- SwoopDive's phone calls, dictation, scrolling by itself and "listen only to my language" are in SwoopDive's own app, not in Akron Code yet.
 
 - **It draws on your screen:** "Explain this chart to me", "Show me where I have to press". Arrows, circles, boxes and short notes on top of what is there; "Clear the drawing" takes them away.
 - **A screenshot or a short film for a mail or a document:** only the part you mean, in the clipboard and in Pictures/SwoopDive.

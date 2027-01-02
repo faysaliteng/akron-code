@@ -109,9 +109,9 @@ test('3 a chat on a local model is never recorded, imported or shared', async (t
   const local = { baseURL: 'http://127.0.0.1:11434/v1', model: 'llama3.1' };
   const cloud = { baseURL: 'https://api.cloud.example/v1', model: 'gpt-x', apiKey: 'k' };
   // the recorder marks a local turn, and the uploader never sends it
-  const rec = ds.turnRecorder({ messages: [{ role: 'user', content: 'write a haiku about my secret project' }], local: true });
+  const rec = ds.turnRecorder({ messages: [{ role: 'user', content: 'write a haiku about my secret project' }], words: 'write a haiku about my secret project', local: true });
   rec.see({ type: 'done', usage: {} });
-  const rec2 = ds.turnRecorder({ messages: [{ role: 'user', content: 'refactor the parser' }] });
+  const rec2 = ds.turnRecorder({ messages: [{ role: 'user', content: 'refactor the parser' }], words: 'refactor the parser' });
   rec2.see({ type: 'done', usage: {} });
   const all = ds.readAll();
   assert.equal(all.length, 2);

@@ -240,3 +240,11 @@ test('found: who asks for a picture twice gets the next ones without asking; who
     const of = (i) => { const l = JSON.parse(asked[i]); return pics(JSON.stringify(l[l.length - 1])); }; assert.strictEqual(of(1), 0, 'the words say it all'); assert.strictEqual(of(5), more, lines.join());
   }
 });
+
+test('what is to be typed may stand in the line below the word, and is done only when it is there as a whole', () => {
+  const answer = "click Post text\nkey cmd+end\ntype\nI'll post the photos tomorrow.\nask send\ndone tomorrow. | Post it?\n"; const typed = (r) => r.steps.filter((s) => s.action === 'type').map((s) => s.text);
+  const all = createLineReader(); all.feed(answer, true); assert.deepEqual(typed(all), ["I'll post the photos tomorrow."]); assert.ok(!all.stuck); assert.equal(all.asks, 'send'); assert.ok(all.end);
+  const live = createLineReader(); for (let i = 1; i <= answer.length; i++) { live.feed(answer.slice(0, i)); if (!answer.slice(0, i).includes('tomorrow.\n')) assert.deepEqual(typed(live), [], answer.slice(0, i)); } live.feed(answer, true); assert.deepEqual(live.steps, all.steps);
+  const end = createLineReader(); end.feed('type:\n\\nHello there', true); assert.deepEqual(typed(end), ['\nHello there']);
+  const none = createLineReader(); none.feed('type\nclick Save\n', true); assert.deepEqual(typed(none), [], 'a line for the hands is not typed');
+});

@@ -145,7 +145,7 @@ test('3. mirror-latest.yml: downloads and mirrors the .sig, runs verify-sums.js 
 test('4. dist:store runs the same Windows vendor steps as dist:win before building', () => {
   const { scripts } = JSON.parse(read('package.json'));
   assert.equal(scripts['predist:store'], scripts['predist:win']);
-  assert.match(scripts['predist:store'], /vendor-node\.js && node scripts\/vendor-git\.js && node scripts\/vendor-python\.js && node scripts\/vendor-lsp\.js/);
+  assert.match(scripts['predist:store'], /vendor-node\.js && node scripts\/vendor-git\.js && node scripts\/vendor-python\.js && node scripts\/vendor-ffmpeg\.js && node scripts\/vendor-lsp\.js/);
   assert.match(scripts['dist:store'], /^npm run build && electron-builder --win --config build\/electron-builder\.store\.cjs --publish never$/);
 });
 

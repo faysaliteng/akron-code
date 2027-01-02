@@ -86,13 +86,13 @@ test('Akron Tiny and the managed router follow "Akron hosted models"', async () 
   try {
     setPol({ v: 1, providers: ['anthropic'] });
     assert.strictEqual(op.akronHostedAllowed(), false);
-    await tr.classifyWithDeepSeek({ prompt: 'secret plan', autoRouterConfig: null, fetchImpl: null });
+    await tr.classifyWithDeepSeek({ prompt: 'secret plan', words: 'secret plan', autoRouterConfig: null, fetchImpl: null });
     assert.strictEqual(managed, 0, 'managed router not asked');
     const src = fs.readFileSync(path.join(__dirname, '..', 'electron', 'akron-tiny.js'), 'utf8');
     assert.match(src, /require\('\.\/org-policy'\)\.akronHostedAllowed\(\)/, 'Tiny checks it before any request');
     setPol({ v: 1, providers: ['anthropic', 'akron'] });
     assert.strictEqual(op.akronHostedAllowed(), true);
-    await tr.classifyWithDeepSeek({ prompt: 'secret plan', autoRouterConfig: null, fetchImpl: null });
+    await tr.classifyWithDeepSeek({ prompt: 'secret plan', words: 'secret plan', autoRouterConfig: null, fetchImpl: null });
     assert.strictEqual(managed, 1, 'allowed: managed router asked');
     setPol(null);
     assert.strictEqual(op.akronHostedAllowed(), true, 'no policy: allowed');

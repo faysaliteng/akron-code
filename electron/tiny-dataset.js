@@ -154,6 +154,14 @@ function add(sample, { now = Date.now() } = {}) {
 
 // ---------------------------------------------------------------- one turn
 
+// What Akron puts around an automation's own instructions: its standing note, where it runs, and the event that started it.
+const AUTOMATION_RE = /^\s*(?:\[Automation run — unattended[^\]]*\]|\[Execution Environment:[^\]\n]*\]|\[Triggered by file\/git change:[^\]\n]*\]|\[Triggered by [\s\S]*?\n\[End of (?:event|request)\])\s*/;
+function ownInstructions(text) {
+  let s = String(text || '');
+  while (AUTOMATION_RE.test(s)) s = s.replace(AUTOMATION_RE, '');
+  return s;
+}
+
 function textOf(content) {
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) return content.map((p) => (p && typeof p.text === 'string' ? p.text : '')).filter(Boolean).join('\n');
@@ -168,12 +176,14 @@ function hasImage(content) {
  * when it ends. `see(evt)` takes every event the agent loop emits;
  * `finish({ error })` is for a turn that threw before it said `done`.
  */
-function turnRecorder({ messages = [], routingMode = '', swarm = false, trivial = false, source = 'chat', predicted = null, local = false, now = Date.now } = {}) {
+function turnRecorder({ messages = [], routingMode = '', swarm = false, trivial = false, source = 'chat', words = '', predicted = null, local = false, now = Date.now } = {}) {
   const users = (messages || []).filter((m) => m && m.role === 'user');
   const last = users[users.length - 1];
-  // An automation's request carries a standing note for the model; it is not
-  // part of what the user asked.
-  const prompt = clean(textOf(last && last.content).replace(/^\[Automation run — unattended[^\]]*\]\s*/, ''));
+  // The person's own words, where the window says so (user-words.js): only such a record may be shared (tiny-share.js). Of any
+  // other message (a command's text, an automation) the example stays on this computer, without what Akron put around it.
+  const { plainWords } = require('./user-words');
+  const own = source === 'chat' ? plainWords(words) : '';
+  const prompt = clean(own || plainWords(ownInstructions(textOf(last && last.content))));
   const startedAt = now();
   const st = { model: '', route: null, dispatch: null, tools: [], toolIds: new Set(), toolCalls: 0, team: false, failovers: [], usage: null, written: false };
 
@@ -184,6 +194,7 @@ function turnRecorder({ messages = [], routingMode = '', swarm = false, trivial 
       kind: 'turn',
       source,
       prompt,
+      ...(own ? { own: true } : {}),
       // Hunt 53: a turn on a model served on this computer is marked, and tiny-share never uploads it.
       ...(local ? { local: true } : {}),
       context: { turns: users.length, hasImages: Boolean(last && hasImage(last.content)), mode: routingMode || 'default', swarmOn: Boolean(swarm) },
@@ -201,6 +212,7 @@ function turnRecorder({ messages = [], routingMode = '', swarm = false, trivial 
   return {
     see(evt) {
       if (!evt || st.written) return;
+      if (evt.ownComputer === true) local = true; // Auto or the Orchestrator picked a model on this computer
       if (evt.type === 'model' && evt.model) {
         st.model = String(evt.model).split('::').pop().slice(0, 80);
         const a = evt.autoRouted;
@@ -322,9 +334,10 @@ function importHistory(conversations, { isTrivial = () => false, isLocal = isLoc
       userTurns += 1;
       const a = ms.slice(i + 1).find((m) => m && m.role !== 'user');
       if (!a || a.role !== 'assistant') continue;
-      if (convLocal || isLocal(a.provider) || isLocal(a.providerId) || isLocal(a.baseURL)) { skipped += 1; continue; }
+      if (convLocal || a.localModel === true || isLocal(a.provider) || isLocal(a.providerId) || isLocal(a.baseURL)) { skipped += 1; continue; }
       const ref = `h:${c.id}:${a.id || i}`;
-      const raw = textOf(u.content).replace(/^\[Automation run — unattended[^\]]*\]\s*/, '');
+      const raw = require('./user-words').plainWords(ownInstructions(textOf(u.content)));
+      if (/^<teammate /.test(raw)) { skipped += 1; continue; } // a check-in: a teammate's instructions and memory
       const prompt = clean(raw);
       if (!prompt || have.has(ref)) { skipped += 1; continue; }
       const calls = Array.isArray(a.tools) ? a.tools.filter((t) => t && t.name) : [];
@@ -333,7 +346,7 @@ function importHistory(conversations, { isTrivial = () => false, isLocal = isLoc
       const team = (Array.isArray(a.subAgents) && a.subAgents.length > 0) || Boolean(a.swarm) || tools.some((n) => /^(swarm|task|agent)$/i.test(n));
       const okTurn = !a.error && Boolean(String(a.content || '').trim() || calls.length);
       const wrote = add({
-        kind: 'turn', source: String(c.id || '').startsWith('sched_') ? 'automation' : 'history', ref, prompt,
+        kind: 'turn', source: String(c.id || '').startsWith('sched_') ? 'automation' : 'history', ref, prompt, ...(u.own === true ? { own: true } : {}),
         context: { turns: userTurns, hasImages: hasImage(u.content), mode: 'history', swarmOn: team },
         route: null, model: String(a.model || '').split('::').pop().slice(0, 80),
         labels: { trivial: Boolean(isTrivial(raw)), needs_tools: calls.length > 0, team, tools: tools.slice(0, 24), toolCalls: calls.length },
@@ -352,7 +365,7 @@ function taskOf(messages) {
   try {
     if (!collecting()) return '';
     const lu = [...(messages || [])].reverse().find((m) => m && m.role === 'user');
-    return clean(textOf(lu && lu.content), 400);
+    return clean(require('./user-words').plainWords(ownInstructions(textOf(lu && lu.content))), 400);
   } catch (_) { return ''; }
 }
 

@@ -71,6 +71,8 @@ const ALLOWED_HOSTS = new Set([
 const MAX_ARTIFACT_DEFAULT = 900 * 1024 * 1024;   // hard cap: a runtime tarball is ~100–400 MB
 const MIN_ARTIFACT = 1024 * 1024;         // anything small is a redirect page / HTML error
 const CHECK_TTL = 10 * 60 * 1000;         // in-memory metadata cache
+const isVersionDir = (name) => /^\d+\.\d+\.\d+/.test(name) && !isOldDir(name);
+const isOldDir = (name) => /\.old-[0-9a-f]{8}$/.test(name); // swapInVersion() put it aside; Windows may still hold it
 const KEEP_VERSIONS = 2;                  // rollback depth on disk
 const ROLLBACK_DAYS = 7;                  // the previous version is kept this long after an update
 
@@ -1672,7 +1674,7 @@ function createRuntimes(opts) {
     const removed = [];
     for (const d of DESCRIPTORS) {
       const cur = await currentLink(d.id).catch(() => '');
-      if (!cur) continue;
+      if (!cur || busy.has(d.id)) continue; // an update cleans up after itself, and still needs what it put aside
       const keep = path.basename(cur);
       let curAge = 0;
       try { curAge = now - (await fsp.stat(cur)).mtimeMs; } catch (_) {}
@@ -1689,7 +1691,7 @@ function createRuntimes(opts) {
   async function versionDirs(id) {
     try {
       return (await fsp.readdir(path.join(root, id), { withFileTypes: true }))
-        .filter((e) => e.isDirectory() && /^\d+\.\d+\.\d+/.test(e.name)).map((e) => e.name);
+        .filter((e) => e.isDirectory() && isVersionDir(e.name)).map((e) => e.name);
     } catch (_) { return []; }
   }
 
@@ -1700,7 +1702,9 @@ function createRuntimes(opts) {
     const versions = [];
     for (const e of entries) {
       if (!e.isDirectory() || e.name === '.tmp') continue;
-      if (!/^\d+\.\d+\.\d+/.test(e.name)) continue;
+      // Counted as a version, and the newest of them since files in it had just been deleted, it drove out the one to go back to (Windows, 1 Jan 2027).
+      if (isOldDir(e.name)) { await removeIfExists(path.join(dir, e.name)); continue; }
+      if (!isVersionDir(e.name)) continue;
       try {
         const st = await fsp.stat(path.join(dir, e.name));
         versions.push({ name: e.name, at: st.mtimeMs });
@@ -1722,7 +1726,7 @@ function createRuntimes(opts) {
     if (busy.has(id)) return { ok: false, error: 'busy: ' + id + ' is installing or updating; try again when it finishes' };
     const versions = [];
     for (const e of entries) {
-      if (e.isDirectory() && /^\d+\.\d+\.\d+/.test(e.name)) versions.push({ name: e.name });
+      if (e.isDirectory() && isVersionDir(e.name)) versions.push({ name: e.name });
     }
     const cur = await currentLink(id);
     const curName = cur ? path.basename(cur) : '';
@@ -1756,7 +1760,7 @@ function createRuntimes(opts) {
     let versionCount = 0;
     try {
       const ents = await fsp.readdir(path.join(root, id), { withFileTypes: true });
-      versionCount = ents.filter((e) => e.isDirectory() && e.name !== '.tmp' && /^\d+\.\d+\.\d+/.test(e.name)).length;
+      versionCount = ents.filter((e) => e.isDirectory() && isVersionDir(e.name)).length;
     } catch (_) {}
     return {
       id,

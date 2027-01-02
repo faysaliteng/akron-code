@@ -519,7 +519,7 @@ function markdownToHtml(md, plain) {
   try { return restoreMathSafe(DOMPurify.sanitize(html, MD_PURIFY_CONFIG), math.slots, nonce); } finally { setApplyNonce(''); }
 }
 
-// ---------- Link unfurl (Claude Desktop og / twitter / xlink parity) ----------
+// ---------- Link unfurl (preview cards) ----------
 // Bare URLs in a message become preview cards. The fetch happens in the main
 // process behind an SSRF guard (electron/unfurl.js) — the renderer only ever
 // receives sanitised metadata, never page HTML.
@@ -649,6 +649,7 @@ export const PRESETS = [
 
   // --- Paid (any key) ---
   { name: 'OpenRouter (Paid & Frontier)', baseURL: 'https://openrouter.ai/api/v1', model: 'anthropic/claude-sonnet-4.6', apiKey: '', supportsTools: true },
+  { name: 'Perplexity (many makers, one key)', baseURL: 'https://api.perplexity.ai/orchestrator/v1', model: 'perplexity/glm-5.3', apiKey: '', supportsTools: true, contextWindow: 1000000 },
   { name: 'GhostMetal API', baseURL: 'https://api.ghostmetal.ai/v1', model: 'ghostmetal-pro', apiKey: '', supportsTools: true },
   { name: 'OpenAI', baseURL: 'https://api.openai.com/v1', model: 'gpt-4o-mini', apiKey: '', supportsTools: true },
 
@@ -683,7 +684,7 @@ export const resolveLoopbackKey = (base, map, cur) => {
   return '';
 };
 
-// ---------- Styles (Claude Desktop parity: preset writing styles) ----------
+// ---------- Styles (preset writing styles; names and prompts are our own) ----------
 export const STYLES = [
   { id: 'default', name: 'Default', hint: '', prompt: '' },
   { id: 'concise', name: 'Concise', hint: 'Keep it short', prompt: 'Be concise and direct. Prefer short answers, bullet points, and skip preamble.' },
@@ -1294,7 +1295,7 @@ export function useDismiss(open, refs, close) {
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-// ---------- voice dictation (Web Speech API; matches Claude Desktop dictate) ----------
+// ---------- voice dictation (Web Speech API) ----------
 let _rec = null;
 export function toggleDictation(inputRef, setDictating) {
   const SR = (window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -2042,8 +2043,8 @@ export function Logo({ size = 20, active = false }) {
 }
 
 // ---------- Conversation export / share ----------
-// Claude Desktop's "Share chat" publishes a public link; Akron Code has no backend, so
-// the local equivalent is a self-contained HTML share file (open in any browser, no
+// Akron Code has no server that could publish a chat under a link, so
+// sharing means a self-contained HTML share file (open in any browser, no
 // server) plus Markdown/JSON export. All three route through the renderer and land in
 // a native save dialog via `autobot:saveFile`.
 // Hunt 45: a non-numeric or out-of-range ts must not make export throw (RangeError: Invalid time value).

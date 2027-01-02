@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Transcript & workspace search — Desktop parity for the transcript-search worker.
+ * Transcript & workspace search.
  *
  * Two layers:
  *   1. Conversation text lives in the renderer (localStorage). The renderer

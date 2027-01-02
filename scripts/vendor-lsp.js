@@ -49,8 +49,10 @@ const PKGS = {
   'vscode-langservers-extracted': '4.10.0',
   'bash-language-server': '5.8.1', // engines node >= 20
   'yaml-language-server': '1.25.0', // 2.x needs node >= 22.13; the user's own Node may be 20
-  intelephense: '1.18.5',
 };
+// Packages whose licence forbids passing them on: never in the app or its parts. The app gets Intelephense (PHP) from npm
+// when the first PHP file is opened (src/ide/lspClient.js).
+const NOT_OURS = ['intelephense'];
 // The commands the IDE looks for, and the package that must provide each.
 const BINS = {
   'typescript-language-server': 'typescript-language-server',
@@ -60,7 +62,6 @@ const BINS = {
   'vscode-json-language-server': 'vscode-langservers-extracted',
   'bash-language-server': 'bash-language-server',
   'yaml-language-server': 'yaml-language-server',
-  intelephense: 'intelephense',
 };
 
 const PLATFORM_KEYS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64', 'win32-x64'];
@@ -210,7 +211,7 @@ function installedVersion(name) {
 }
 
 function check() {
-  const problems = [];
+  const problems = NOT_OURS.filter(installedVersion).map((name) => `${name} must not be packed: its licence forbids it`);
   for (const [name, ver] of Object.entries(PKGS)) {
     const have = installedVersion(name);
     if (have !== ver) problems.push(`${name}: want ${ver}, have ${have || 'nothing'}`);
@@ -421,7 +422,7 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e && e.stack || e); process.exit(1); });
 module.exports = {
-  PKGS, BINS, OUT, check,
+  PKGS, BINS, NOT_OURS, OUT, check,
   NATIVE, PLATFORM_KEYS, MANIFEST_INSTALLED,
   platformKey, isSha256, verifySha256, nativeEntriesFor, planInstall, parseArgs,
   installEntry, checkNative, readInstalled,

@@ -5,6 +5,7 @@
 // its GUI surface, or documented as GUI-EQ / N-A — never silently "unknown".
 // `ctx` carries the App state and setters the commands use; none of them is
 // reassigned here, so passing them by value behaves exactly as the closure did.
+import { holdsAppText } from '../utils/ownWords.js';
 import { STYLES, uid, usedTokens, resolveEffectiveContextWindow, effectiveUsageForConv, fmtTokens, estimateCost, fmtCost, msgText, priceFor, copyTextToClipboard, extractMessageText, nextShownTheme } from '../utils/appHelpers.jsx';
 import { formatDoctorReport } from '../utils/doctorReport.js';
 import { startGoal, goalPrompt, goalLabel } from '../utils/goals.js';
@@ -340,7 +341,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       try { v = await window.autobot.getVersion(); } catch (_) {}
       let gi = null;
       try { gi = await window.autobot.gitInfo(activeCwd); } catch (_) {}
-      note('**Debug**\n- Provider: `' + activeProvider.baseURL + '`\n- Model: `' + (activeProvider.model || model) + '`\n- Tools: ' + (activeProvider.supportsTools ? 'on' : 'off') + '\n- Reasoning: `' + (reasoningLevel || 'auto') + '`\n- Swarm: ' + (activeSwarmEnabled ? 'on' : 'off') + '\n- Permission mode: `' + (permissions || 'auto') + '`\n- CWD: `' + (activeCwd || '~') + '`\n' + (gi && gi.isRepo ? '- Repo: `' + gi.root + '` on `' + gi.branch + '` (+' + gi.ahead + '/-' + gi.behind + ')' : '- Repo: none') + (v ? '\n- Build: ' + v.app + ' · Electron ' + v.electron : ''));
+      note('**Debug**\n- Provider: `' + activeProvider.baseURL + '`\n- Model: `' + (activeProvider.model || model) + '`\n- Tools: ' + (activeProvider.supportsTools ? 'on' : 'off') + '\n- Reasoning: `' + (reasoningLevel || 'auto') + '`\n- Swarm: ' + (activeSwarmEnabled ? 'on' : 'off') + '\n- Permission mode: `' + (permissions || 'auto') + '`\n- CWD: `' + (activeCwd || '~') + '`\n' + (gi && gi.isRepo ? '- Repo: `' + gi.root + '` on `' + gi.branch + '` (+' + gi.ahead + '/-' + gi.behind + ')' : '- Repo: none') + (v ? '\n- Build: ' + v.app + (v.electron ? ' · Electron ' + v.electron : ' · Node ' + v.node) : ''));
       break;
     }
     case 'doctor': {
@@ -549,7 +550,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
         break;
       }
       setSessionSwarmEnabled(true);
-      if (!streaming) send(clean);
+      if (!streaming) send(clean, undefined, undefined, { own: !holdsAppText(clean) }); // the task as they typed it
       else note('Swarm mode ON. Current run is still active.');
       break;
     }
@@ -563,7 +564,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       const nm = /^(?:n=)?([234])\s+/.exec(clean);
       const task = nm ? clean.slice(nm[0].length).trim() : clean;
       if (!task) { note('Use `/best-of-n <task>` (or `/best-of-n 2 <task>` … `/best-of-n 4 <task>`): two to four models, from different vendors where you have them, each do the task in their own git worktree; Akron runs the project\'s tests in each, and a judge from another vendor picks one. Nothing reaches your folder until you send `/best-of-n apply winner` (or c1 … c4).'); break; }
-      send(task, undefined, undefined, { bestOfN: { goal: task, ...(nm ? { n: Number(nm[1]) } : {}) } });
+      send(task, undefined, undefined, { own: !holdsAppText(task), bestOfN: { goal: task, ...(nm ? { n: Number(nm[1]) } : {}) } });
       break;
     }
     case 'swoopdive': {
@@ -584,7 +585,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       if (!flags.has('live') && !flags.has('background')) {
         if (streaming) { note('Wait for the current run to finish, then send `/swoopdive <task>` again.'); break; }
         window.dispatchEvent(new CustomEvent(SWOOPDIVE_ON_EVENT, { detail: { convId: activeId || null } })); // SwoopDivePill turns itself on in the same tick
-        send(taskText);
+        send(taskText, undefined, undefined, { own: !holdsAppText(taskText) });
         break;
       }
       const mode = flags.has('background') ? 'background' : 'drive';
@@ -735,7 +736,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     case 'feedback': {
       const fb = compliance && compliance.state ? compliance.state.feedback : null;
       if (fb && fb.allowed === false) {
-        note((compliance.state && compliance.state.feedbackLine) || 'Product feedback is turned off by your organization’s policy.');
+        note((compliance.state && compliance.state.feedbackLine) || 'Your organization has switched feedback off.');
         break;
       }
       note('Feedback goes to akronlogic.com. Include `/debug` and `/version` output so it is actionable.');
@@ -894,7 +895,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     }
     case 'privacy-settings': {
       setShowSettings(true);
-      note('Opened **Settings**. Your prompts go only to the providers you configure. Akron collects no usage telemetry; crash reports are off unless you turn them on. **Permissions & Privacy › Network & Privacy** lists every connection, with a switch for each optional one.');
+      note('Opened **Settings**. Your prompts go to the providers you configure. Two optional Akron services get short texts and do not store them: Akron Tiny and, on Pro, Auto routing; both can be switched off. Akron collects no usage telemetry; crash reports are off unless you turn them on. **Permissions & Privacy › Network & Privacy** lists the connections Akron itself makes, with a switch for each optional one.');
       break;
     }
     case 'rate-limit-options': {

@@ -47,9 +47,20 @@ describe('Orchestrator Paid API Providers, Delegation Scope & Pool Isolation', (
       'delegationOrchestrator must NOT be re-declared with let inside the try block');
   });
 
+  it('Perplexity: one key for the models of many makers, found by its address and by its variable, and a family of its own for an organisation', () => {
+    const p = router.ORCH_PAID_API_PRESETS.find((x) => x.id === 'perplexity');
+    assert.equal(p.baseURL, 'https://api.perplexity.ai/orchestrator/v1');
+    assert(p.models.length >= 10 && p.models.every((m) => /^(anthropic|openai|google|xai|perplexity)\/[a-z0-9.-]+$/.test(m.id) && m.contextWindow > 100000 && ['critical', 'heavy', 'small'].includes(m.tier)));
+    assert.equal(router.resolvePaidProviderApiKey({ orchProviderId: 'perplexity', baseURL: p.baseURL }, { env: { PERPLEXITY_API_KEY: 'pplx-test-1' } }), 'pplx-test-1');
+    assert.equal(router.resolvePaidProviderApiKey({ orchProviderId: 'perplexity', baseURL: 'https://api.perplexity.ai.evil.example/orchestrator/v1' }, { env: { PERPLEXITY_API_KEY: 'pplx-test-1' } }), '', 'the key goes to no other host');
+    const { familyOf } = require('../electron/org-policy');
+    assert.equal(familyOf({ baseURL: p.baseURL }), 'perplexity');
+    assert.equal(familyOf({ baseURL: 'https://notperplexity.ai/v1' }), 'custom');
+  });
+
   it('includes all canonical Paid & Custom API presets and resolves encrypted keys without leaking to loopback', () => {
     const ids = router.ORCH_PAID_API_PRESETS.map((p) => p.id);
-    for (const reqId of ['openrouter', 'deepseek', 'glm', 'ghostmetal', 'openai', 'anthropic_api', 'gemini_api', 'xai_api', 'together', 'mistral', 'nvidia', 'groq', 'tokenrouter']) {
+    for (const reqId of ['openrouter', 'perplexity', 'deepseek', 'glm', 'ghostmetal', 'openai', 'anthropic_api', 'gemini_api', 'xai_api', 'together', 'mistral', 'nvidia', 'groq', 'tokenrouter']) {
       assert(ids.includes(reqId), `missing Paid API preset: ${reqId}`);
     }
 

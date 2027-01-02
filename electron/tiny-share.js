@@ -57,10 +57,18 @@ function pending(state = read()) {
 // Hunt 53: a sample recorded from a chat on a model served on this computer (tiny-dataset marks it
 // `local: true`) never leaves this computer. The uploader steps over it (and moves the cursor on).
 function isLocalSample(obj) { return Boolean(obj && obj.local === true); }
-function isLocalLine(line) {
-  if (!/"local"\s*:\s*true/.test(line)) return false;
-  try { return isLocalSample(JSON.parse(line)); } catch (_) { return false; }
+/**
+ * What of a record is shared, or null. Requests only, which is what the router is trained on: a recap example holds the
+ * reply as well, and a message sent into a running turn teaches it nothing. And only a request in the person's own
+ * words (`own`, tiny-dataset.js): the text of a command can hold a file, an automation the event that started it. A record of
+ * an older version does not say, so it stays here.
+ */
+function toShare(obj) {
+  if (!obj || obj.kind !== 'turn' || obj.own !== true || isLocalSample(obj)) return null;
+  const prompt = require('./user-words').plainWords(String(obj.prompt || ''));
+  return prompt ? { ...obj, prompt } : null;
 }
+function shared(line) { try { return toShare(JSON.parse(line)); } catch (_) { return null; } }
 
 function status() {
   const s = read();
@@ -70,15 +78,15 @@ function status() {
     serverStored: s.serverStored == null ? null : Number(s.serverStored),
     lastUploadAt: s.lastUploadAt || null,
     lastError: s.lastError || '',
-    pending: s.share === true ? pending(s).filter((p) => !isLocalLine(p.line)).length : 0,
+    pending: s.share === true ? pending(s).filter((p) => shared(p.line)).length : 0,
   };
 }
 
 function setSharing(on) {
   const s = read();
   s.share = Boolean(on);
-  // Settings says what is shared: the examples recorded on this computer, those
-  // already there included. The cursor makes sure each goes out once.
+  // What is shared: the requests recorded on this computer, those already there included as far as they say that they
+  // are the person's own words (toShare). The cursor makes sure each goes out once.
   write(s);
   return status();
 }
@@ -131,9 +139,7 @@ async function uploadRun(deps) {
     const advance = {};
     for (const p of todo) {
       if (batch.length >= BATCH) break;
-      let obj = null;
-      try { obj = JSON.parse(p.line); } catch (_) { obj = null; }
-      if (isLocalSample(obj)) { advance[p.name] = p.index + 1; continue; } // a local-model chat's sample stays here
+      const obj = shared(p.line);
       const size = Buffer.byteLength(p.line);
       if (obj && bytes + size > BATCH_BYTES && batch.length) break;
       if (obj && size <= 8192) { batch.push(obj); bytes += size; }

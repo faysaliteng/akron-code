@@ -1,7 +1,7 @@
 // Akron Bot — connector / plugin logo resolution.
 //
-// The directory shows ~960 rows and each card needs recognisable art, the way
-// the desktop app's connector browser does. No logo CDN ships with the app, so
+// The directory shows ~960 rows and each card needs recognisable art.
+// No logo CDN ships with the app, so
 // we resolve the service's own origin and let the renderer paint the site's
 // real icon (apple-touch-icon → favicon). When a domain is wrong, offline, or
 // blocks the image the card falls back to a deterministic monogram tile — never

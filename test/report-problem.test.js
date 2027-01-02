@@ -3,12 +3,15 @@ require('./helpers/seal-home'); // sealed temp home (never the owner's real file
 const test = require('node:test');
 const assert = require('node:assert');
 const { issueUrl } = require('../electron/report-problem');
+// What the contact page reads: the part behind the #, which stays in the browser.
+const filled = (u) => new URLSearchParams(new URL(u).hash.slice(1));
 
 test('Report a Problem opens akroncode.dev/contact pre-filled with version, OS and recent errors', () => {
   const u = new URL(issueUrl({ version: '1.7.4', platform: 'darwin', arch: 'arm64', osRelease: '27.2.0', errors: ['llm/rate-limit: model-a -> model-b'] }));
   assert.strictEqual(u.origin + u.pathname, 'https://akroncode.dev/contact');
-  assert.strictEqual(u.searchParams.get('title'), '[1.7.4] ');
-  const body = u.searchParams.get('body');
+  assert.strictEqual(u.search, '', 'nothing stands after a ?: a browser would send that to the server');
+  assert.strictEqual(filled(u).get('title'), '[1.7.4] ');
+  const body = filled(u).get('body');
   assert.match(body, /Akron Code 1\.7\.4/);
   assert.match(body, /darwin arm64 \(27\.2\.0\)/);
   assert.match(body, /llm\/rate-limit: model-a -> model-b/);
@@ -53,7 +56,7 @@ test('Don\'t Send: nothing is uploaded; the report is shown in the folder and th
   assert.match(f.boxes[0].detail, /Never your prompts, chats, code, file contents/);
   assert.doesNotMatch(f.boxes[0].detail, /bob@example\.com/);
   assert.strictEqual(f.opened.length, 1);
-  assert.match(f.opened[0], /^https:\/\/akroncode\.dev\/contact\?/);
+  assert.match(f.opened[0], /^https:\/\/akroncode\.dev\/contact#/);
   assert.ok(f.shown.length >= 1);
 });
 
@@ -81,8 +84,8 @@ test('Send, then Open Contact Page: the reference is filled in; a failed send sa
   const { reportProblem, issueUrl } = require('../electron/report-problem');
   let f = fakes([0, 1]);
   await reportProblem({ ...f, version: '1.7.86', upload: async () => ({ ok: true, ref: 'AKR-K7Q2M9XA' }) });
-  assert.strictEqual(new URL(f.opened[0]).searchParams.get('title'), '[1.7.86] AKR-K7Q2M9XA ');
-  assert.match(new URL(issueUrl({ version: '1', ref: 'AKR-X' })).searchParams.get('body'), /Report reference:\*\* AKR-X/);
+  assert.strictEqual(filled(f.opened[0]).get('title'), '[1.7.86] AKR-K7Q2M9XA ');
+  assert.match(filled(issueUrl({ version: '1', ref: 'AKR-X' })).get('body'), /Report reference:\*\* AKR-X/);
   f = fakes([0]);
   const r = await reportProblem({ ...f, version: '1.7.86', upload: async () => ({ ok: false, error: 'HTTP 503' }) });
   assert.strictEqual(r.sent, false);

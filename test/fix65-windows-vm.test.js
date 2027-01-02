@@ -298,8 +298,8 @@ test('Windows: ffmpeg on PATH is found without starting a program; the REA statu
   const media = require('../electron/media-gen'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'beside-')); const name = `tool-${process.pid}.exe`;
   try {
     const a = path.join(dir, 'a'); const b = path.join(dir, 'b c'); fs.mkdirSync(path.join(a, name), { recursive: true }); fs.mkdirSync(b); fs.writeFileSync(path.join(b, name), 'x');
-    assert.equal(media.resolveBinary('__none__', [name], { platform: 'win32', path: `;${a};"${b}";relative`, fresh: true }), path.join(b, name), 'a folder of that name is not it, quotes are taken off');
-    assert.equal(media.resolveBinary('__none__', [name], { platform: 'win32', path: a, fresh: true }), '');
+    assert.equal(media.resolveBinary([name], { platform: 'win32', path: `;${a};"${b}";relative`, fresh: true }), path.join(b, name), 'a folder of that name is not it, quotes are taken off');
+    assert.equal(media.resolveBinary([name], { platform: 'win32', path: a, fresh: true }), '');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   const src = (f) => fs.readFileSync(path.join(__dirname, '..', 'electron', f), 'utf8'); const ipc = src('ipc/ipc-features.js'); const i = ipc.indexOf("ipcMain.handle('autobot:reaStatus'"); assert.match(ipc.slice(i, i + 200), /await rea\.resolveNodeRuntimeAsync\(\)/);
   const r = src('rea.js'); const k = r.indexOf('function probeNodeBinaryAsync'); assert.match(r.slice(k, k + 500), /execFileOffThread/);

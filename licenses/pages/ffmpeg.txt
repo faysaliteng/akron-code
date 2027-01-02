@@ -1,0 +1,24 @@
+FFmpeg and FFprobe
+https://ffmpeg.org
+
+Akron Code records and cuts video with FFmpeg. ffmpeg and ffprobe are programs of their own. Akron Code only starts them;
+none of their code is in Akron Code, and you may put other builds of them in their place.
+FFmpeg itself is under LGPL-2.1 or later. Parts of it, and some libraries that are compiled into it here, are under the GPL.
+So these programs as a whole are under the GPL, version 3 or later. The texts: gpl-3.0.txt, lgpl-2.1.txt.
+
+Akron Logic builds them for every system, from the unchanged sources of their makers. Windows on ARM64 runs the ones for Windows
+on x64. "ffmpeg -L" and "ffmpeg -version" print the licence and the options of the build.
+
+Where the source is:
+  All of it, and how it is built:   https://github.com/faysaliteng/akron-code/releases/tag/sources-1
+                                    https://github.com/faysaliteng/akron-code/tree/main/scripts/ffmpeg
+  FFmpeg, every version:            https://ffmpeg.org/releases/ and https://git.ffmpeg.org/ffmpeg.git
+
+What is in them, its version, its licence, and where its maker keeps the source. fontconfig, expat and OpenSSL are only in the
+ones for Linux, zlib and nv-codec-headers not in those for the Mac:
+
+@@ ffmpeg-sources
+
+The licences
+------------
+@@ folder:vendor/runtimes/ffmpeg/licenses || They lie beside the two programs, in the folder "licenses" (runtimes/ffmpeg/licenses).

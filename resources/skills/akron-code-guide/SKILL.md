@@ -19,7 +19,7 @@ Akron Code supports 4 instant switching modes (and **parallel non-blocking sessi
 - **`ShadowCheck`:** Fast syntax, lint, and typecheck verifier. Accepts `{ cwd, path, file_path, files, timeout }` — pass `{ path: "/abs/or/rel/file.mjs" }` (or `files: [...]`) when verifying a specific file (especially in `/tmp`) so unrelated files are not scanned.
 - **`CodebaseSearch`:** Hybrid symbol + BM25 + semantic trigram search over the incremental SQLite/Merkle project index (`.gitignore` / `.akronignore` respected).
 - **`RunToolScript`:** Runs an isolated async JavaScript batching script (`await tools.read(...)`, `tools.glob(...)`, `tools.grep(...)`, `tools.codebaseSearch(...)`, `tools.write(...)`, `tools.edit(...)`) to inspect or refactor multiple files in 1 turn.
-- **`REPL` & `JavaScript`:** `REPL` (`javascript` | `python` | `bash`) runs in an **isolated child process** (never inside the Electron main process). Persistent Node.js VM state survives across JS calls; Python and Bash run fresh per call.
+- **`REPL` & `JavaScript`:** `REPL` (`javascript` | `python` | `bash`) runs in an **isolated child process** (never inside the app's main process). Persistent Node.js VM state survives across JS calls; Python and Bash run fresh per call.
 
 ## 3. Creator Mode, Live Skills & Long-Term Memory
 - **Hot-swappable Custom Tools:** `CreateCustomTool` (`node`, `python3`, `bash`), `ListCustomTools`, `DeleteCustomTool` — newly created tools become immediately callable on the very next step.

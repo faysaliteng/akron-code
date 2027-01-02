@@ -44,6 +44,8 @@ function clip(s, n) { s = String(s == null ? '' : s).normalize('NFC').replace(/\
 /** An identifier is a label only when a person wrote it: `_NS:122`-style auto ids are not words. */
 function usefulIdent(id) { const s = String(id || '').trim(); return s && !/^_NS:|^_?[A-Z]{2,}:\d|^\d+$/.test(s) ? s : ''; }
 /** A sentence that is longer than a name: told whole. The value of a heading is only its level. */
+/** A text that is being written, longer than a name: what is added to it comes at its end, so the end is told as well. */
+function writtenOf(n, kind, secure) { const t = String(n.value || '').normalize('NFC').replace(/\s+/g, ' ').trim(); return !secure && t.length > 80 && /^(?:field|text area|search field)$/.test(kind) && /\s/.test(t) ? { written: (t.length > 920 ? `${t.slice(0, 300)} […] ${t.slice(-600)}` : t).replace(HALF, '') } : {}; }
 function wholeOf(n, secure) { const t = String((n.role === 'AXHeading' ? n.title || n.desc : n.value || n.title) || '').normalize('NFC'); return TEXT_ROLES.has(n.role) && !secure && t.length > 60 ? { whole: t.slice(0, 600).replace(HALF, '') } : {}; }
 function labelOf(n) { return clip(n.title || n.desc || n.placeholder || usefulIdent(n.ident) || '', 60); }
 /** Is there anything in this password field? Only yes or no: never the text, never its length. */
@@ -157,6 +159,9 @@ function buildSnapshot(raw, o = {}) {
   let must = picked.length > maxElements ? picked.filter((n) => n.focused === true || onTop(n)).slice(0, maxElements) : []; const keep = new Set(must); must = must.length;
   // Areas that say nothing of what is in them: a photo, a map, a drawing.
   const box = focusedWin && hasFrame(focusedWin) ? focusedWin : null; const pictures = box ? nodes.filter((n) => /^AX(?:Image|Canvas|LayoutArea)$/.test(n.role) && hasFrame(n) && !n.off && n.w * n.h >= box.w * box.h * 0.2 && !outside(n)).slice(0, 4).map((n) => ({ x: Number(n.x), y: Number(n.y), w: Number(n.w), h: Number(n.h), ...(labelOf(n) ? { name: labelOf(n) } : {}) })) : [];
+  // The line on top of a window with its own title and the buttons that make it small, large or close it (Windows, Linux): that is no headline of what is in the window.
+  const bars = new Map(); const barOf = (w) => { if (!w || !hasFrame(w)) return []; if (!bars.has(w)) { const own = nodes.filter((n) => n.role !== 'AXWindow' && hasFrame(n) && Number(n.h) <= 60 && Number(n.y) - Number(w.y) < 48 && windowOf(n) === w && !inPage(n)); const ends = own.filter((n) => n.role === 'AXButton' && Number(n.w) <= 70 && Number(n.y) - Number(w.y) <= 12 && Number(n.x) + Number(n.w) >= Number(w.x) + Number(w.w) - 200);
+    bars.set(w, [...own.filter((n) => TEXT_ROLES.has(n.role) && w.title && said(n) === clip(w.title, 200).toLowerCase()), ...(ends.length > 1 ? ends : [])]); } return bars.get(w); };
   const seen = new Set(); let more = false; // left out for lack of room; what is only merged is not missing
   const elements = [];
   for (const n of picked) {
@@ -176,14 +181,14 @@ function buildSnapshot(raw, o = {}) {
       role: n.role,
       subrole: n.subrole || '',
       kind: roleWord(n.role, n.subrole),
-      label: labelOf(n), ...wholeOf(n, secure || !!card), ...(o.full && !secure && String(n.title || n.desc || '').length > 60 ? { long: clip(n.title || n.desc, 600) } : {}),
+      label: labelOf(n), ...wholeOf(n, secure || !!card), ...writtenOf(n, roleWord(n.role, n.subrole), secure || !!card), ...(o.full && !secure && String(n.title || n.desc || '').length > 60 ? { long: clip(n.title || n.desc, 600) } : {}),
       // A password field's value never leaves this module: AppKit gives bullets (a length leak), a
       // "show password" toggle or a custom field gives the secret itself.
       value: secure || card ? '' : clip(n.value || '', 80), ...(Number.isFinite(n.min) && Number.isFinite(n.max) && n.max > n.min ? { min: n.min, max: n.max } : {}),
       placeholder: n.placeholder || '',
       ident: n.ident || '',
       frame: { x: Number(n.x), y: Number(n.y), w: Number(n.w), h: Number(n.h) },
-      center: partly(n) || center(n), ...(outside(n) ? { off: true } : {}),
+      center: partly(n) || center(n), ...(outside(n) ? { off: true } : win && hasFrame(win) && Number(n.y) < Number(win.y) - 1 ? { above: true } : {}), ...(barOf(win).includes(n) ? { bar: true } : {}), // `above`: it begins over the upper edge of its window, scrolled half away
       enabled: n.enabled !== false,
       focused: n.focused === true, ...(onTop(n) ? { over: true } : {}), ...(inPage(n) ? { page: true } : {}), ...(inCheck(n) ? { check: true } : {}),
       secure,

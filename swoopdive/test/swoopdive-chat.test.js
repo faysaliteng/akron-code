@@ -94,6 +94,14 @@ test('chat: a request that hangs before any answer is sent once more; a second o
   const own = made([{ hang: true }], [], { firstMs: 10, silentMs: 40, baseUrl: 'http://localhost:11434/v1' }); assert.match((await own.run('x')).message, /did not open in time/); assert.strictEqual(own.asked.length, 1);
 });
 
+test('chat: Perplexity is told how long to think in its one way for all makers, and gets no field that it would refuse', async () => {
+  // Its documentation of 31 Dec 2026: what /orchestrator/v1/chat/completions takes; everything else is refused with a 400, by name also "thinking".
+  const TAKES = ['model', 'routing', 'messages', 'stream', 'stream_options', 'max_completion_tokens', 'max_tokens', 'temperature', 'top_p', 'stop', 'reasoning_effort', 'reasoning_mode', 'verbosity', 'service_tier', 'response_format', 'tools', 'tool_choice', 'parallel_tool_calls', 'prompt_cache_key', 'prompt_cache_options'];
+  const ask = async (model, o = {}) => { const x = made([{ text: 'Yes.' }], [], { model, baseUrl: 'https://api.perplexity.ai/orchestrator/v1', ...o }); await x.run('are you there?').catch(() => {}); return x.asked[0]; };
+  for (const [m, e] of [['perplexity/deepseek-v4.1-flash', 'none'], ['perplexity/glm-5.3', 'none'], ['perplexity/kimi-k3', 'none'], ['anthropic/claude-sonnet-5-6', 'low'], ['openai/gpt-6.2-sol', 'low'], ['google/gemini-3.8-flash', 'low'], ['xai/grok-4.7', 'low'], ['perplexity/auto', undefined], ['amazon/ergo-1.0', undefined]]) { const q = await ask(m); assert.strictEqual(q.reasoning_effort, e, m); assert.deepStrictEqual(Object.keys(q).filter((k) => !TAKES.includes(k)), [], m); assert.ok(!q.messages.some((x) => x.name), m); }
+  assert.strictEqual((await ask('perplexity/deepseek-v4.1-flash', { thinks: 'high' })).reasoning_effort, 'high'); assert.strictEqual((await ask('perplexity/glm-5.3', { thinks: 'medium' })).reasoning_effort, 'medium');
+});
+
 test('chat: every AI that can think less is asked to, and one that refuses the wish is asked without it', async () => {
   const wish = async (model, format) => { const x = made([{ text: 'Yes.' }], [], { model, ...(format ? { format } : {}) }); await x.run('are you there?').catch(() => {}); return x.asked[0]; };
   for (const m of ['gpt-6.1-sol', 'openai/gpt-6.1-terra', 'gpt-5.5-mini', 'openai/gpt-oss-120b', 'o4-mini', 'google/gemini-3-flash-preview', 'gemini-2.5-pro', 'x-ai/grok-4.5', 'anthropic/claude-sonnet-5.6', 'claude-opus-5-6']) assert.strictEqual((await wish(m)).reasoning_effort, 'low', m);

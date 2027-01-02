@@ -1,4 +1,4 @@
-// Akron Remote: "Privacy and support" and the question before the first message (iPhone and iPad only).
+// Akron Remote: "Privacy and support", and the question before the first message (that one on iPhone and iPad only).
 //
 // The App Store rules ask for three things the page did not have (App Review Guidelines, 16 Oct 2026):
 //   5.1.2(i)  say clearly that personal data goes to a third-party AI, and get permission before it does
@@ -15,8 +15,10 @@ export const DISCLOSURE = [
   'If Akron Tiny or Auto routing by Akron is on there, Akron Code also sends short texts to akroncode.dev; Auto routing passes them to DeepSeek to pick the model.',
 ];
 
-/** `native` is window.AkronNative (its secure store). Returns { allowSend, withdraw, open, mount }. */
-export function installPrivacy({ native, doc = document, now = () => new Date() } = {}) {
+export const SPEECH = 'When you speak a message, the phone’s own speech recognition turns it into text, on the phone itself where the phone can do that; otherwise the phone’s speech service (Apple’s on an iPhone, for example Google’s on Android) gets the sound. Akron Remote gets the text only and keeps no sound.';
+
+/** `native` is window.AkronNative (its secure store); `asks`: whether the app asks before the first message; `report` opens the form of report-ui.mjs. Returns { allowSend, withdraw, open, mount }. */
+export function installPrivacy({ native, asks = true, report = null, doc = document, now = () => new Date() } = {}) {
   const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
   const button = (cls, text, onclick) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = onclick; return b; };
   const allowedAt = async () => { try { return (await native.store.get(ALLOW_KEY)) || ''; } catch (_) { return ''; } };
@@ -60,14 +62,16 @@ export function installPrivacy({ native, doc = document, now = () => new Date() 
       disclosure(body);
       const state = el('p', 'muted', at ? `You allowed this on ${new Date(at).toLocaleDateString()}.` : 'You have not allowed this yet. The app asks before your first message.');
       state.style.margin = '0';
-      body.appendChild(state);
+      if (asks) body.appendChild(state);
       if (at) {
         const b = button('new-chat', 'Withdraw permission', async () => { await withdraw(); b.remove(); state.textContent = 'Withdrawn. The app asks again before your next message.'; });
         body.appendChild(b);
       }
       const kept = el('p', 'muted', 'If you allow notifications, akroncode.dev keeps this device’s notification address to send them. “Forget this computer” in the menu, while connected, removes it there.');
       kept.style.margin = '0';
-      body.append(kept, link(PRIVACY_URL, 'Privacy policy'), link(CONTACT_URL, 'Contact us, or report a harmful answer'));
+      const speech = el('p', 'muted', SPEECH); speech.style.margin = '0';
+      body.append(speech, kept, link(PRIVACY_URL, 'Privacy policy'), link(CONTACT_URL, 'Contact us'));
+      if (report) body.appendChild(button('new-chat', 'Report a harmful answer', () => { close(); report({ sheet, button, el }); }));
     });
   }
 

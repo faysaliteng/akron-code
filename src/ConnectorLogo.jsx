@@ -8,6 +8,7 @@
 // The monogram is always painted underneath, so there is never a flash of an
 // empty box and never a broken-image icon.
 import { useState, useMemo } from 'react';
+import { useConnectorIcons } from './utils/connectorIcons.js';
 import { domainFor, logoSources, monogram, glyphFor, isRoleCard, serviceGlyph } from './logos.js';
 
 const GLYPHS = {
@@ -80,7 +81,8 @@ export function GlyphTile({ glyph, seed, size = 34 }) {
 export default function ConnectorLogo({ id, name, url, type, size = 34 }) {
   const role = isRoleCard(id, type);
   const domain = useMemo(() => (role ? '' : domainFor(id, name, url)), [id, name, url, role]);
-  const srcs = useMemo(() => logoSources(domain), [domain]);
+  const fromWeb = useConnectorIcons(); // Network & Privacy, "Connector icons and directory"
+  const srcs = useMemo(() => (fromWeb ? logoSources(domain) : []), [domain, fromWeb]);
   const [stage, setStage] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const mono = useMemo(() => monogram(name), [name]);

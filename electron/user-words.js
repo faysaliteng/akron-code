@@ -17,4 +17,27 @@ function userWordsOnly(text) {
   return CARRIED_NOTE_RE.test(s) ? s.replace(CARRIED_NOTE_RE, '') : s;
 }
 
-module.exports = { userWordsOnly };
+// A text that leaves for Akron's own server (Akron Tiny, Auto's choice on Pro, a shared example) starts from what the
+// person wrote or said, which the window hands over by itself (`words`), not from the message: a command's text with a
+// file in it, a skill, an agent's report, a hook's words and an event are messages too, and nobody can list all of them.
+// Without `words` nothing is sent. plainWords() goes over it once more. (`typed` is narrower, for SwoopDive: no speech.)
+
+// What the window adds behind them: the text of attached files, and the names of pictures sent earlier (buildPayloadMessages).
+const FILES_RE = /(?:^|\n\n)Attached files:\n(?=\s*(?:--- FILE: |\[Attached (?:file|image)\b))[\s\S]*$/;
+const OLD_PICTURES_RE = /(?:\n\n)?(?:^|\n)\[image: [^\n]* — sent earlier\](?=\n|$)/g;
+// The same note without its closing line (cut off), or at the end of a reply: it goes up to the end.
+const NOTE_RE = /\s*\[(?:Tool actions taken in (?:your|my|the) previous turn|Swarm tasks from your previous turn)[^\]\n]*\][\s\S]*$/;
+
+/**
+ * Only what was said, for a text that leaves for Akron's own server (Akron Tiny, Auto's choice on Pro, a shared
+ * example): without the note, the files and the picture names, in a user message or in a reply. The privacy policy
+ * promises this, so every such text goes through here. '' when nothing was said.
+ */
+function plainWords(text) {
+  return userWordsOnly(text).replace(NOTE_RE, '').replace(FILES_RE, '').replace(OLD_PICTURES_RE, '').trim();
+}
+
+/** Does this message carry the text of attached files? */
+const carriesFiles = (text) => FILES_RE.test(userWordsOnly(text));
+
+module.exports = { userWordsOnly, plainWords, carriesFiles };

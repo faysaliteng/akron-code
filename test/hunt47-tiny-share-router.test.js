@@ -26,7 +26,7 @@ const DEC = (i) => Date.UTC(2026, 11, 5, 9, i);
 const shareFile = () => path.join(ds.dir(), 'share.json');
 
 test('3 clear() resets the share cursor: new examples in the same month file are shared', async () => {
-  for (let i = 0; i < 5; i += 1) ds.add({ kind: 'turn', prompt: 'old ' + i }, { now: DEC(i) });
+  for (let i = 0; i < 5; i += 1) ds.add({ kind: 'turn', own: true, prompt: 'old ' + i }, { now: DEC(i) });
   share.setSharing(true);
   const srv = fakeServer();
   await share.uploadNow({ call: srv.call });
@@ -39,7 +39,7 @@ test('3 clear() resets the share cursor: new examples in the same month file are
   assert.equal(after.share, true, 'the switch stays on');
   assert.equal(after.sharedTotal, 5, 'the total stays');
 
-  for (let i = 0; i < 2; i += 1) ds.add({ kind: 'turn', prompt: 'new ' + i }, { now: DEC(10 + i) });
+  for (let i = 0; i < 2; i += 1) ds.add({ kind: 'turn', own: true, prompt: 'new ' + i }, { now: DEC(10 + i) });
   assert.equal(share.pending().length, 2);
   await share.uploadNow({ call: srv.call });
   assert.deepEqual(srv.calls[1].prompts, ['new 0', 'new 1']);
@@ -51,7 +51,7 @@ test('3 a cursor past a file\'s end (cleared elsewhere) starts again at 0 and is
   // A stale cursor, as an older version's clear() left it.
   const s = JSON.parse(fs.readFileSync(shareFile(), 'utf8'));
   fs.writeFileSync(shareFile(), JSON.stringify({ ...s, cursor: { 'samples-2026-12.jsonl': 40 } }));
-  for (let i = 0; i < 3; i += 1) ds.add({ kind: 'turn', prompt: 'after ' + i }, { now: DEC(20 + i) });
+  for (let i = 0; i < 3; i += 1) ds.add({ kind: 'turn', own: true, prompt: 'after ' + i }, { now: DEC(20 + i) });
   assert.deepEqual(share.pending().map((p) => p.index), [0, 1, 2]);
   const srv = fakeServer();
   await share.uploadNow({ call: srv.call });
@@ -69,7 +69,7 @@ test('3 clear() without a share file writes none', () => {
 
 test('7 changeStamp moves on add and clear, without parsing samples', (t) => {
   const a = ds.changeStamp();
-  ds.add({ kind: 'turn', prompt: 'stamp' }, { now: DEC(30) });
+  ds.add({ kind: 'turn', own: true, prompt: 'stamp' }, { now: DEC(30) });
   const b = ds.changeStamp();
   assert.notEqual(a, b);
   ds.clear();
@@ -81,14 +81,14 @@ test('7 changeStamp moves on add and clear, without parsing samples', (t) => {
 
 test('7 predictions reuse the trained router: no stats()/readAll() per prediction until the data changes', async (t) => {
   router._resetServerRouter();
-  ds.add({ kind: 'turn', prompt: 'fix the failing login test', labels: { needs_tools: true, toolCalls: 3, tools: ['Read'] }, outcome: { ok: true } }, { now: DEC(40) });
+  ds.add({ kind: 'turn', own: true, prompt: 'fix the failing login test', labels: { needs_tools: true, toolCalls: 3, tools: ['Read'] }, outcome: { ok: true } }, { now: DEC(40) });
   await router.ready();
   const stats = t.mock.method(ds, 'stats');
   const readAll = t.mock.method(ds, 'readAll');
   for (let i = 0; i < 20; i += 1) router.predictNow('refactor the parser ' + i);
   assert.equal(stats.mock.callCount(), 0, 'stats() is never called');
   assert.equal(readAll.mock.callCount(), 0, 'samples are not re-read while nothing changed');
-  ds.add({ kind: 'turn', prompt: 'add a dark mode toggle', labels: { needs_tools: true, toolCalls: 2, tools: ['Edit'] }, outcome: { ok: true } }, { now: DEC(41) });
+  ds.add({ kind: 'turn', own: true, prompt: 'add a dark mode toggle', labels: { needs_tools: true, toolCalls: 2, tools: ['Edit'] }, outcome: { ok: true } }, { now: DEC(41) });
   router.predictNow('next');
   assert.equal(readAll.mock.callCount(), 1, 'a change retrains once');
   await router.ready();

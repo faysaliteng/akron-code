@@ -3,7 +3,8 @@ import { AddDocsDialog } from '../chat/AddDocsDialog.jsx';
 import { fmtDateTime } from '../../utils/intl.js';
 
 // Settings › Memory & Notebooks › Docs: the documentation sites indexed for @docs (electron/docs-index.js),
-// with their state, Re-index, Stop and Remove. While one is indexing the list refreshes every 1.5 s.
+// with their state, Re-index, Stop and Remove. While one is indexing the list refreshes every 1.5 s, while one waits
+// for its site (status "interrupted": Akron tries again by itself) every 15 s.
 export function DocsIndexCard({ Icon, setNotice }) {
   const [sources, setSources] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -14,11 +15,12 @@ export function DocsIndexCard({ Icon, setNotice }) {
   }, [api]);
   useEffect(load, [load]);
   const busy = (sources || []).some((s) => s.running || s.status === 'indexing' || s.status === 'queued');
+  const waits = (sources || []).some((s) => s.status === 'interrupted');
   useEffect(() => {
-    if (!busy) return undefined;
-    const t = setInterval(load, 1500);
+    if (!busy && !waits) return undefined;
+    const t = setInterval(load, busy ? 1500 : 15000);
     return () => clearInterval(t);
-  }, [busy, load]);
+  }, [busy, waits, load]);
   const act = async (fn, name) => {
     if (!api || !api[fn]) return;
     const r = await api[fn](name).catch((e) => ({ ok: false, error: e && e.message }));
@@ -42,7 +44,7 @@ export function DocsIndexCard({ Icon, setNotice }) {
             </div>
             {s.error ? <div className="clone-err">{s.error}</div> : null}
           </div>
-          {s.running || s.status === 'indexing'
+          {s.running || s.status === 'indexing' || s.status === 'interrupted'
             ? <button type="button" className="btn-mini" onClick={() => act('docsStop', s.name)}>Stop</button>
             : <button type="button" className="btn-mini" onClick={() => act('docsReindex', s.name)}>Re-index</button>}
           <button type="button" className="btn-mini" title="Remove these docs and their index" onClick={() => act('docsRemove', s.name)}>Remove</button>

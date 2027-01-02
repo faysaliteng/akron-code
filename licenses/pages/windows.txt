@@ -1,0 +1,15 @@
+Only in the packages for Windows
+
+WebView2 Loader, which is compiled into the app. It finds the WebView2 of the computer. https://aka.ms/webview2
+@@ webview2-sdk
+
+@@ webview2-sdk-notice
+
+conpty.dll and OpenConsole.exe of Windows Terminal, by Microsoft. They come with node-pty {{npm node-pty 1.1.0}} and run the terminal.
+https://github.com/microsoft/terminal
+@@ windows-terminal
+
+@@ windows-terminal-notice
+
+NSIS, which made the setup program and the portable version. https://nsis.sourceforge.io
+@@ nsis

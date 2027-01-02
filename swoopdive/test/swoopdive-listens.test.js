@@ -1,4 +1,4 @@
-'use strict'; require('./helpers/seal');
+'use strict';
 require('./helpers/seal');
 /** A whole job that listens along: the AI, the hands and the ear are made up; time is real, in small pieces. */
 const test = require('node:test'); const assert = require('node:assert'); const { createChatDriver } = require('../src/chat-driver'); const { createLiveList } = require('../src/early');

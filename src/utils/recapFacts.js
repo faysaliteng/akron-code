@@ -4,6 +4,7 @@
 // said "Created primes.py and notes.md, ran the script, and added the result":
 // it summarised what the user ASKED for. The facts below come from the tool
 // calls themselves, and a summary that names a file nobody touched is dropped.
+import { stripEchoedTrace } from './traceSummary.js';
 
 function argsOf(t) {
   const a = t && t.args;
@@ -25,7 +26,11 @@ function teamTools(msg) {
       if (!e || e.kind !== 'tool') continue;
       const name = String(e.name || '');
       const arg = String(e.arg || '');
-      out.push({ name, status: e.done ? 'done' : (a.status === 'running' ? 'running' : 'done'), args: /write|edit|create|patch|replace|apply/i.test(name) ? { file_path: arg } : { command: arg } });
+      // The log holds one line per step, whatever the step was: a letter's text, a patch or a database command of a tool
+      // called "create…" or "apply…" is no file name. One path is: no spaces, and a slash or an ending.
+      const file = /write|edit|create|patch|replace|apply/i.test(name);
+      if (file && !(/^[^\s"'<>|*?]{1,200}$/.test(arg) && /[\\/]|\.\w{1,8}$/.test(arg))) continue;
+      out.push({ name, status: e.done ? 'done' : (a.status === 'running' ? 'running' : 'done'), args: file ? { file_path: arg } : { command: arg } });
     }
   }
   return out;
@@ -105,10 +110,64 @@ export function recapFacts(msg) {
   };
 }
 
-/** The block the recap writer reads after the conversation. */
-export function factsBlock(facts) {
+// Akron Tiny runs on Akron's server: of a command it gets the well-known name only ("npm test"), never the command
+// itself, and of a team's report nothing but that there was one.
+const KNOWN_PROGRAMS = new Set('npm npx pnpm yarn bun node deno tsc vite webpack eslint prettier jest vitest mocha playwright cypress python python3 pip pip3 uv poetry pytest ruff mypy black cargo rustc go make cmake ninja gcc clang java javac mvn gradle gradlew dotnet msbuild ruby bundle rake rails php composer swift xcodebuild flutter dart git gh docker docker-compose podman kubectl helm terraform ansible curl wget ssh scp rsync ls dir cat head tail grep rg find sed awk sort wc diff mkdir rm rmdir cp mv touch chmod ln tar zip unzip brew apt apt-get dnf winget choco ffmpeg sqlite3 psql mysql redis-cli mongosh bash sh zsh pwsh powershell'.split(' '));
+const KNOWN_TASKS = new Set('test build install lint start run check format commit push pull fetch clone status diff log add merge rebase checkout up down apply'.split(' '));
+export function commandNames(ran) {
+  const names = [];
+  let others = 0;
+  for (const cmd of (Array.isArray(ran) ? ran : [])) {
+    // "cd app && NODE_ENV=test npm test": the first known program of the line.
+    let hit = '';
+    for (const piece of String(cmd || '').split(/&&|\|\||[;|]/)) {
+      const words = piece.trim().replace(/^(?:\w+=(?:"[^"]*"|'[^']*'|\S*)\s+|sudo\s+|time\s+)*/, '').split(/\s+/);
+      const name = (words[0] || '').replace(/^["']|["']$/g, '').split(/[\\/]/).pop().replace(/\.(?:exe|cmd|bat)$/i, '').toLowerCase();
+      if (!KNOWN_PROGRAMS.has(name)) continue;
+      hit = name + (KNOWN_TASKS.has(words[1]) ? ` ${words[1]}` : '');
+      break;
+    }
+    if (!hit) others += 1; else if (!names.includes(hit)) names.push(hit);
+  }
+  const shown = names.slice(-4);
+  if (!shown.length) return others === 1 ? 'a command' : (others ? `${others} commands` : '');
+  return shown.join(', ') + (others ? ' and other commands' : '');
+}
+function briefText(facts) {
+  const parts = [];
+  if (facts.changed && facts.changed.length) parts.push('changed ' + facts.changed.slice(0, 12).join(', '));
+  if (facts.ran && facts.ran.length) parts.push('ran ' + commandNames(facts.ran));
+  if (facts.reports && facts.reports.length) parts.push('a team did part of the work');
+  return parts.length ? parts.join('; ') : 'no files changed and no commands run';
+}
+
+/** The block the recap writer reads after the conversation. `brief`: for Akron Tiny, without the commands and reports. */
+export function factsBlock(facts, { brief = false } = {}) {
   if (!facts) return '';
-  return `\n\nACTIONS (what the assistant really did; claim nothing else): ${facts.text}${facts.unfinished ? '\nThe user stopped this run before it finished.' : ''}`;
+  return `\n\nACTIONS (what the assistant really did; claim nothing else): ${brief ? briefText(facts) : facts.text}${facts.unfinished ? '\nThe user stopped this run before it finished.' : ''}`;
+}
+
+/** A text the app wrote itself: a command's output (/diff, /help), a shortened chat's digest, a teammate's check-in. */
+export const appWrote = (m) => Boolean(m && (m.note || m.compactedDigest || m.checkin));
+
+/**
+ * What the recap's writer reads of the last exchange: `recent` for the chat's own model, `recentBrief` for Akron Tiny, which
+ * runs on Akron's server. That one gets of the request only the person's own words (a command's text can hold a file, an
+ * automation the event that started it), the reply, and of its steps the names of files and programs. `ownComputer`: nothing
+ * goes there, for a reply was written by a model on this computer, or nobody knows by which.
+ */
+export function recapTexts(messages, facts) {
+  let from = messages.length - 1;
+  while (from > 0 && messages[from].role !== 'user') from -= 1;
+  const turn = messages.slice(Math.max(0, from)).slice(-3).filter((m) => m && !appWrote(m));
+  const said = (list) => list.map((m) => `${m.role === 'user' ? 'USER' : 'ASSISTANT'}: ${stripEchoedTrace(String(m.content || '')).slice(0, 2500)}`).join('\n\n');
+  const asked = from >= 0 ? messages[from] : null;
+  return {
+    recent: said(turn) + factsBlock(facts),
+    recentBrief: said(turn.filter((m) => m.role !== 'user' || m.own)) + factsBlock(facts, { brief: true }),
+    ownComputer: turn.some((m) => m.role !== 'user' && (m.localModel || !m.model)),
+    userAsked: asked && asked.role === 'user' ? String(asked.content || '') : '',
+  };
 }
 
 /**

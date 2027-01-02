@@ -52,7 +52,7 @@ function createMouth({ store, models, spawn, emit, idleMs = 5 * 60000, waitMs = 
     if (engines.has(part)) return engines.get(part); const mine = spawn(); engines.set(part, mine);
     mine.on('message', (m) => {
       if (engines.get(part) !== mine || !m) return; if (m.kind === 'broken') { giveUp(); return; } if (m.kind !== 'sound' || m.id < from || !texts.has(m.id)) return;
-      const x = texts.get(m.id); if (m.last) texts.delete(m.id); if (x.made) { x.made.push(m.samples); x.rate = m.rate; if (m.last) x.done(joined(x)); watch(); rest(); return; } emit({ kind: 'sound', samples: m.samples, rate: m.rate, last: !!m.last && !texts.size }); watch(); rest();
+      const x = texts.get(m.id); if (m.last) texts.delete(m.id); if (x.made) { x.made.push(m.samples); x.rate = m.rate; if (m.last) x.done(joined(x)); watch(); rest(); return; } { const loud = store.settings().talkLoud || 100; emit({ kind: 'sound', samples: m.samples, rate: m.rate, last: !!m.last && !texts.size, ...(loud < 100 ? { loud: loud / 100 } : {}) }); } watch(); rest();
     });
     mine.on('exit', () => { if (engines.get(part) === mine) { engines.delete(part); giveUp(); } });
     mine.postMessage({ op: 'load', model: models.config(part) }); return mine;
@@ -78,5 +78,5 @@ function createMouth({ store, models, spawn, emit, idleMs = 5 * 60000, waitMs = 
   };
 }
 /** The computer has no voice for this language: the user is told, instead of waiting for a sound. */
-const noVoice = (lang) => `This computer has no voice for ${new Intl.DisplayNames(['en'], { type: 'language' }).of(lang)}, so I only write it. ${SPEAKS.has(lang) ? 'Settings, Voice, has a natural one to download.' : 'Its system settings may offer one to add.'}`;
+const noVoice = (lang) => `This computer has no voice for ${new Intl.DisplayNames(['en'], { type: 'language' }).of(lang)}, so I only write it. ${SPEAKS.has(lang) ? 'Say “download the natural voices”, and I can speak it.' : 'Its system settings may offer one to add.'}`;
 module.exports = { createMouth, noVoice, pieces, VOICES, TONES, SPEAKS, needsIndia };

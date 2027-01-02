@@ -2,9 +2,10 @@
 /**
  * Computer Use 2.0 — Cross-platform macOS, Windows 11/10 & Linux OS control.
  *
- * Unifies Claude Desktop (`computer-use` two-tier physical + app_* / zoom /
- * ax_find / menu / batch + single-session lock) and n8n desktop batch actions
- * with zero native C++ (`node-gyp`) addons:
+ * One place for the whole screen (mouse, keyboard, zoom), for one app at a time
+ * (app_*, ax_find, menu), for several actions in a row (batch) and for the lock
+ * that lets one chat at a time use the computer, without native C++ (`node-gyp`)
+ * addons:
  *   - macOS (`darwin`):  JXA + CoreGraphics CGEventPost + System Events + screencapture + sips 1x normalization
  *   - Windows (`win32`): PowerShell + user32.dll + System.Drawing + UIAutomationClient (computer-win-linux.js)
  *   - Linux (`linux`):   xdotool/ydotool + wmctrl + scrot/import/grim + xclip/wl-copy (computer-win-linux.js)

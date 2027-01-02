@@ -1,0 +1,45 @@
+Icons, fonts and colours
+
+Icons
+-----
+Lucide (src/assets/icons-svg), ISC, with parts of Feather, MIT. https://lucide.dev, https://feathericons.com
+@@ file:src/assets/icons-svg/LICENSE
+
+Marks of model makers: {{lobe @lobehub/icons-static-svg 1.106.0}}, MIT. https://github.com/lobehub/lobe-icons
+Nine of the marks are our own drawings. All names and logos belong to their owners.
+@@ lobe-icons
+
+Codicons: the signs in the code editor (codicon.ttf, part of Monaco). Copyright (c) Microsoft Corporation. CC-BY-4.0, text: cc-by-4.0.txt.
+https://github.com/microsoft/vscode-codicons. Unchanged.
+
+SwoopDive learned to recognise icons from six open collections:
+@@ file:swoopdive/src/icon-model.NOTICES.md
+
+Fonts (all under the SIL Open Font License 1.1, text: ofl-1.1.txt; all unchanged)
+---------------------------------------------------------------------------------
+Inter            Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
+JetBrains Mono   Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+KaTeX fonts      Copyright (c) 2009-2010, Design Science, Inc. (www.mathjax.org). Copyright (c) 2014-2018 Khan Academy
+                 (www.khanacademy.org), with Reserved Font Name KaTeX_ and the name of each font. https://github.com/KaTeX/katex-fonts
+
+Colours
+-------
+Some looks of the app use the colours of open palettes, all under the MIT licence:
+
+Nord, https://www.nordtheme.com
+@@ palette-nord
+
+Catppuccin, https://catppuccin.com
+@@ palette-catppuccin
+
+Solarized, https://ethanschoonover.com/solarized
+@@ palette-solarized
+
+Dracula, https://draculatheme.com
+@@ palette-dracula
+
+Tokyo Night, https://github.com/enkia/tokyo-night-vscode-theme
+@@ palette-tokyo-night
+
+Gruvbox, https://github.com/morhetz/gruvbox, by Pavel Pertsev. It has no licence file; its page says "MIT/X11".
+The text of that licence is the one above.

@@ -188,8 +188,8 @@ test('9. extension ports: messages posted before the host hands out the port id 
       on() {},
       send(ch, ...args) { sent.push([ch, ...args]); },
       invoke(ch) {
-        if (ch === 'extension-host:installed') return Promise.resolve({ ok: true, namespaces: [], manifest: {} });
-        if (ch === 'extension-host:port-to-host') return new Promise((resolve) => handshakes.push(resolve));
+        if (ch === 'akron-ext:about') return Promise.resolve({ ok: true, namespaces: [], manifest: {} });
+        if (ch === 'akron-ext:port-open') return new Promise((resolve) => handshakes.push(resolve));
         return Promise.resolve(null);
       },
     },
@@ -213,7 +213,7 @@ test('9. extension ports: messages posted before the host hands out the port id 
     handshakes[0]({ ok: true, portId: 'p7' });
     await new Promise((r) => setImmediate(r));
     assert.deepEqual(sent.map((x) => x[2]), [{ n: 1 }, { n: 2 }]);
-    assert.ok(sent.every((x) => x[0] === 'extension-host:port-to-context' && x[1] === 'p7'));
+    assert.ok(sent.every((x) => x[0] === 'akron-ext:port-say' && x[1] === 'p7'));
     // A port the host refuses is disconnected, and its listener (not the shared runtime one) fires.
     const dead = globalThis.chrome.runtime.connect('p2');
     let fired = 0; dead.onDisconnect.addListener(() => { fired++; });

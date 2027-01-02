@@ -273,7 +273,7 @@ test('/best-of-n works with every model: the chat command, the run payload, main
   const slash = read('src', 'hooks', 'slashCommands.jsx');
   assert.match(slash, /case 'best-of-n':\n\s+case 'bestofn': \{/);
   assert.match(slash, /send\(`\/best-of-n apply \$\{ap\[1\]\}`, undefined, undefined, \{ bestOfN: \{ apply: ap\[1\] \} \}\)/);
-  assert.match(slash, /send\(task, undefined, undefined, \{ bestOfN: \{ goal: task, \.\.\.\(nm \? \{ n: Number\(nm\[1\]\) \} : \{\}\) \} \}\)/);
+  assert.match(slash, /send\(task, undefined, undefined, \{ own: !holdsAppText\(task\), bestOfN: \{ goal: task, \.\.\.\(nm \? \{ n: Number\(nm\[1\]\) \} : \{\}\) \} \}\)/);
   assert.match(read('src', 'App.jsx'), /\.\.\.\(\(opts && opts\.bestOfN\) \|\| bestOfNFromText\(text\) \? \{ bestOfN: \(opts && opts\.bestOfN\) \|\| bestOfNFromText\(text\) \} : \{\}\)/);
   assert.match(read('electron', 'main.js'), /swarm: swarm === true \|\| Boolean\(payload && payload\.bestOfN\), bestOfN: \(payload && payload\.bestOfN\) \|\| null/);
   const loop = read('electron', 'agent-loop.js');
