@@ -1,13 +1,10 @@
 'use strict';
-// Link unfurl — the Desktop `og` / `twitter` / `xlink` feature set.
+// Link unfurl: the preview card of a link in a chat.
 //
-// Desktop's renderer reads <meta property="og:*"> and <meta name="twitter:*">
-// off a fetched document and paints a preview card in the transcript
-// (`og:title`, `og:description`, `og:image`, `twitter:card`, `twitter:title`,
-// `twitter:description`, `twitter:image`, and the SVG `xlink:href` /
-// `xlink:title` used for the card icon). Akron Bot implements the same
-// capability in the main process: fetch the head, extract OpenGraph + Twitter
-// Card metadata (falling back to <title> / <meta name=description> / favicon),
+// It is made in the main process: fetch the head of the page, read its
+// OpenGraph and Twitter Card metadata (`og:title`, `og:description`, `og:image`,
+// `twitter:card`, `twitter:title`, `twitter:description`, `twitter:image`,
+// falling back to <title> / <meta name=description> / favicon),
 // cache it, and hand it to the renderer for a card.
 //
 // Security: the renderer asks us to fetch arbitrary URLs, so this module is an

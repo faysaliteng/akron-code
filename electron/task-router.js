@@ -463,12 +463,14 @@ function extractLatestUserPrompt(messages) {
     const m = arr[i];
     if (!m || m.role !== 'user' || m._syntheticImageRead) continue;
     const c = m.content;
-    if (typeof c === 'string') return c;
+    // The person's words: after real work the note of its steps stands in front of them (user-words.js).
+    const words = require('./user-words').userWordsOnly;
+    if (typeof c === 'string') return words(c);
     if (Array.isArray(c)) {
-      return c
+      return words(c
         .filter((p) => p && (p.type === 'text' || typeof p.text === 'string'))
         .map((p) => String(p.text || ''))
-        .join('\n')
+        .join('\n'))
         .trim();
     }
   }
@@ -1468,6 +1470,7 @@ function parseDeepSeekRouterJson(raw, normRoster) {
 
 async function classifyWithDeepSeek({
   prompt = '',
+  words = '', // the person's own words: all that Akron's hosted choice may read. Without them that one is not asked
   messages = [],
   hasImages = false,
   estimatedTokens = 0,
@@ -1578,12 +1581,12 @@ async function classifyWithDeepSeek({
       if (signal && signal.aborted) throw err;
       // Offline, auth failure, or >1200ms timeout -> fall back cleanly below in 0ms
     }
-  } else if (_managedRouter && orgAkronOk()) {
+  } else if (_managedRouter && String(words || '').trim() && orgAkronOk()) {
     const t0 = Date.now();
     try {
       const pick = (t, n) => normRoster.byTier[t].slice(0, n);
       const out = await _managedRouter({
-        prompt: promptText,
+        prompt: String(words).trim(),
         roster: { fast: pick('fast', 6), coder: pick('coder', 6), planner: pick('planner', 6), vision: pick('vision', 5), longctx: pick('longctx', 5) },
         timeoutMs: Math.max(300, Number(timeoutMs) || 3000),
       });
@@ -1678,6 +1681,7 @@ function pickFromRolePool(role, availableModels = [], rolePools = null) {
 
 async function dispatchWithDeepSeekFlash({
   prompt = '',
+  words = '', // as in classifyWithDeepSeek
   messages = [],
   hasImages = false,
   fileCount = 0,
@@ -1705,6 +1709,7 @@ async function dispatchWithDeepSeekFlash({
   const tokens = approxTokens || estimateConversationTokens(messages.length ? messages : [{ role: 'user', content: prompt }]);
   const cls = await classifyWithDeepSeek({
     prompt,
+    words,
     messages,
     hasImages,
     estimatedTokens: tokens > 200000 ? tokens : (tokens > 120000 ? tokens : 0),
@@ -2019,6 +2024,7 @@ async function selectModelForTier({
 
 async function classifyAndSelect({
   messages = [],
+  words = '',
   attachments = [],
   provider = null,
   orchestrator = null,
@@ -2066,6 +2072,7 @@ async function classifyAndSelect({
   });
 
   let classification = classifyHeuristic({ messages, attachments, estimatedTokens });
+  let hostedNotice = null;
 
   if (effAutoCfg && effAutoCfg.hasKey) {
     // Preserve explicit media workflow routing (`image_gen` / `video_gen` / `audio_speech`),
@@ -2087,7 +2094,16 @@ async function classifyAndSelect({
       if (dsClass) classification = dsClass;
     }
   } else if (!classification) {
-    const classifierProvider = resolveClassifierProvider({
+    // No routing key of one's own: Akron's hosted decision maker, which is Pro's one extra, reads the person's own words.
+    // (From 19 Dec 2026 to 1.8.70 this line was missing and Auto never asked it.) No answer, for it is not in the plan,
+    // switched off or offline: the small classifier and the rules decide as before, and its one notice goes along.
+    // Nothing but models on this computer to choose from: the message stays here, and there is nothing to ask.
+    if (effAutoCfg && _managedRouter && roster.all.some((c) => !require('./akron-tiny').isLocalChat(c))) {
+      const hosted = await classifyWithDeepSeek({ words, messages, hasImages, estimatedTokens, roster, autoRouterConfig: effAutoCfg, timeoutMs, signal });
+      if (hosted && !hosted.fallback) classification = hosted;
+      else if (hosted && hosted.notice) hostedNotice = { notice: hosted.notice, ...(hosted.noticeAction ? { noticeAction: hosted.noticeAction } : {}) };
+    }
+    const classifierProvider = classification ? null : resolveClassifierProvider({
       provider,
       orchestrator,
       oauthAccounts,
@@ -2185,7 +2201,7 @@ async function classifyAndSelect({
   }
 
   return selectModelForTier({
-    classification,
+    classification: hostedNotice ? { ...classification, ...hostedNotice } : classification,
     provider,
     orchestrator,
     oauthAccounts,

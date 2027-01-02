@@ -44,6 +44,15 @@ test('the compose example publishes the port on loopback only and keeps a data v
   assert.doesNotMatch(c, /^\s+(AKRON_REMOTE_TOKEN|AKRON_SERVER_VAULT_KEY):\s*"?[0-9a-f]{16,}/m);
 });
 
+test('the image brings the video tools: npm has none any more, and its user cannot install any', () => {
+  const df = read('Dockerfile'); const ignore = read('Dockerfile.dockerignore').split('\n');
+  for (const m of df.matchAll(/^COPY (scripts\/\S+) /gm)) assert.ok(ignore.includes(`!${m[1]}`), `${m[1]} is let through`);
+  const fetched = df.indexOf('RUN node scripts/vendor-ffmpeg.js'); const taken = df.indexOf('COPY --from=build /app/vendor/runtimes/ffmpeg ./vendor/runtimes/ffmpeg');
+  assert.ok(fetched > 0 && taken > fetched && df.indexOf('\nFROM ', fetched) < taken, 'fetched in the first stage, taken into the second');
+  const needs = [...fs.readFileSync(path.join(__dirname, '..', 'scripts', 'vendor-ffmpeg.js'), 'utf8').matchAll(/require\('\.\/([^']+)'\)/g)].map((m) => `scripts/${m[1]}${path.extname(m[1]) ? '' : '.js'}`);
+  for (const n of needs) assert.match(df, new RegExp(`^COPY ${n.replace(/\./g, '\\.')} `, 'm'), `${n} is copied for it`);
+});
+
 test('everything the image copies exists and the server code it needs is inside it', () => {
   const df = read('Dockerfile');
   const root = path.join(__dirname, '..');

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, startTransition } from 'react';
 import { bestOfNFromText } from './utils/bestOfNIntent.js'; import { MentionChips, mentionsForText } from './components/chat/MentionChips.jsx'; // @-mention chips (Cursor parity)
-import { putInBox } from './utils/putInBox.js';
+import { putInBox } from './utils/putInBox.js'; import { appText, holdsAppText } from './utils/ownWords.js';
 import { marked } from 'marked';
 import hljs from 'highlight.js/lib/common';
 import DOMPurify from 'dompurify';
@@ -93,7 +93,7 @@ import { InteractiveTutorialModal, WelcomeQuickStartBar } from './components/Int
 import { TUTORIAL_SEEN_KEY, ORCH_SETUP_NOTICE, hasConfiguredOrchestratorModels, applyBeginnerPreset, shouldAutoOpenTutorial } from './utils/tutorialPresets.js';
 import { buildPhoneEntries, PHONE_SECTIONS } from './utils/phoneSettingsCatalog.js';
 import { resolveModelBrand } from './components/ModelLogo.jsx';
-import { phoneSettingsList, applyPhoneSetting } from './utils/phoneSettings.js';
+import { phoneSettingsList, applyPhoneSetting } from './utils/phoneSettings.js'; import { PHONE_MESSAGES, olderThan, phoneMsg } from './utils/phoneChat.js'; import { askOwnModels, chooseModel, phoneModelList, withCurrent } from './utils/phoneModels.js';
 import { linkPreference, setLinkPreference } from './utils/linkOpen.js';
 import { usePerConvSessionState, useSettingsBootSync, useWorkFolderGuard, pinnedFolder } from './hooks/usePerConvSessionState.js';
 import { addTaskNotification, stillWorthSending, addUnreadSteerNotes, steerRefused, answeredWhileBusy } from './utils/taskNotify.js';
@@ -606,7 +606,7 @@ export default function App() {
   // inputRef / bottomRef always point at the ones in the view on screen.
   const agentBottomRef = useRef(null);
   const ideBottomRef = useRef(null);
-  const { agentInputRef, ideInputRef, clearDraftText } = useComposerDrafts({ activeId, workbenchMode }); // the unsent text, kept per chat
+  const { agentInputRef, ideInputRef, clearDraftText, giveBackText } = useComposerDrafts({ activeId, workbenchMode }); // the unsent text, kept per chat
   const bottomRef = useMemo(() => ({
     get current() { return (workbenchModeRef.current === 'ide' ? ideBottomRef : agentBottomRef).current; },
     set current(v) { (workbenchModeRef.current === 'ide' ? ideBottomRef : agentBottomRef).current = v; },
@@ -630,6 +630,7 @@ export default function App() {
   const chatSurface = surfaceByConv[surfaceKey] || (messages.length ? 'chat' : (settings.defaultSurface === 'terminal' ? 'terminal' : 'chat'));
   const setChatSurface = useCallback((v) => setSurfaceByConv((m) => ({ ...m, [activeIdRef.current || 'draft']: v })), []);
   // Item 63: a task typed in the chat's box when its terminal opens is the terminal agent's first prompt.
+  const saidInChat = useCallback((id) => { const c = (convsRef.current || []).find((x) => x.id === id); return (c && c.messages) || []; }, []);
   const takeComposerDraft = useCallback(() => { const el = inputRef.current; const v = el ? String(el.value || '').trim() : ''; if (v) { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); } return v; }, []);
 
   const showSessionPane = useCallback((type) => {
@@ -847,7 +848,7 @@ export default function App() {
   }, [cwd]);
 
   // When the active conversation changes, switch the working folder to its
-  // project workspace (or create one) — Claude Desktop per-project parity.
+  // project workspace (or create one).
   useEffect(() => {
     if (!activeId) return;
     const targetId = activeId;
@@ -1113,14 +1114,14 @@ export default function App() {
   const dispatchedQueueIdsRef = useRef(new Set());
 
   const continueInChat = useContinueInChat({ activeIdRef, convsRef, setConvs, setActiveId, promoteDraftSessionConfig, getSessionBundle, setSessionCwd }); // item 63
-  const typedRef = useRef(new Set()); // what the user typed themselves (here, in Quick Entry, on the phone), also when it waits in the queue first; a command's text, an agent's report and a page's text go through send() too and are not among it
+  const ownRef = useRef(new Set()), typedRef = useRef(new Set()), theirs = (text, kind = { typed: true, own: true }) => { const s = String(text || '').trim(); if (kind.own) ownRef.current.add(s); if (kind.typed) typedRef.current.add(s); return s; }; // typedRef: what the user typed themselves (in the message box, in Quick Entry, on the phone), also when it waits in the queue first; ownRef: that and what they said aloud, without a text that the app has put into the box (utils/ownWords.js). A command's text, an agent's report and a page's text go through send() too and are in neither.
   const send = useCallback(async (textOverride, attsOverride, convOverride, opts = {}) => {
     const forceImmediate = Boolean(opts && opts.forceImmediate);
     const override = typeof textOverride === 'string' ? textOverride : undefined;
     const text = (override !== undefined ? override : (inputRef.current?.value || '')).trim();
     const atts = Array.isArray(attsOverride) ? attsOverride : attachments;
     if (!text && atts.length === 0) return;
-    if (override === undefined && text) typedRef.current.add(text); const typed = typedRef.current.has(text);
+    if (override === undefined && text) theirs(text, { typed: true, own: !holdsAppText(text) }); const typed = typedRef.current.has(text), own = Boolean(text) && ((opts && opts.own === true) || ownRef.current.has(text)); // own: the person's own words, the only ones that may go to Akron's server (electron/user-words.js)
 
     const targetConvId = (typeof convOverride === 'string' && convOverride) ? convOverride : activeIdRef.current;
     const targetBundle = getSessionBundle(targetConvId);
@@ -1135,7 +1136,7 @@ export default function App() {
     if (targetRun && targetRun.streaming && (targetRun.paused || (!forceImmediate && opts && opts.steer && !atts.length)) && text && targetRun.runId && window.autobot && window.autobot.resume) {
       if (needsOrchCheck) { setNotice(ORCH_SETUP_NOTICE); setSettingsInitialSection('orchestrator'); setShowSettings(true); return; }
       if (override === undefined && inputRef.current) inputRef.current.value = ''; setScrolledAway(false); // the answer shows at the end (7 Dec)
-      if (steerRefused(await window.autobot.resume(targetRun.runId, text, typed))) setQueued((q) => [...q, { id: uid(), text, atts: [], convId: targetConvId, paused: false }]); // item 59: the turn ended first: queue it
+      if (steerRefused(await window.autobot.resume(targetRun.runId, text, typed))) setQueued((q) => [...q, { id: uid(), text, atts: [], convId: targetConvId, paused: false, typed, own }]); // item 59: the turn ended first: queue it
       return;
     }
     if (!forceImmediate && ((targetRun && targetRun.streaming) || (targetConvId && sendingLocksRef.current.has(targetConvId)))) {
@@ -1143,7 +1144,7 @@ export default function App() {
       if (override === undefined && inputRef.current) inputRef.current.value = '';
       if (!Array.isArray(attsOverride)) setAttachments([]);
       setScrolledAway(false); if (await answeredWhileBusy(targetRun, text, atts)) return; // 7 Dec
-      setQueued((q) => [...q, { id: uid(), text, atts, convId: targetConvId, paused: false }]);
+      setQueued((q) => [...q, { id: uid(), text, atts, convId: targetConvId, paused: false, typed, own }]); // typed, own: also after a restart, and when it is changed in the queue
       return;
     }
     if (needsOrchCheck) { setNotice(ORCH_SETUP_NOTICE); setSettingsInitialSection('orchestrator'); setShowSettings(true); return; }
@@ -1170,7 +1171,7 @@ export default function App() {
       const userMsg = {
         id: uid(),
         role: 'user',
-        content: text || (atts.length ? '📎 ' + atts.map((a) => a.name).join(', ') : ''),
+        content: text || (atts.length ? '📎 ' + atts.map((a) => a.name).join(', ') : ''), ...(own ? { own: true } : {}),
         attachments: atts.map((a) => ({ name: a.name, size: a.size, isText: a.isText, content: a.content, isImage: a.isImage, dataUrl: a.dataUrl, ...(a.error ? { error: a.error } : {}) })), ...(text.includes('@') ? { mentions: mentionsForText(text) } : {}), // mentions: chips with the labels picked in the @ list
         ts: Date.now(),
         createdAt: Date.now(),
@@ -1232,7 +1233,7 @@ export default function App() {
 
       const started = await window.autobot.run({
         runId,
-        messages: payloadMessages, ...(typed ? { typed: text } : {}),
+        messages: payloadMessages, ...(typed ? { typed: text } : {}), ...(own ? { words: text } : {}),
         provider: effProvider,
         cwd: runCwd || undefined,
         useMemory: settings.useMemory,
@@ -1299,7 +1300,7 @@ export default function App() {
             try { const r = await window.autobot.providerModels(pv.id); if (r && r.ok && Array.isArray(r.models) && r.models.length) list = r.models; } catch (_) {}
             for (const m of list.slice(0, 40)) if (m && m.id) models.push({ id: m.id, label: m.label || m.name || m.id, provider: pv.label || pv.id, brand: resolveModelBrand({ model: m.id, provider: pv.id, label: m.label || m.name || '' }) });
           }
-        } catch (_) { /* keep the last list */ }
+        } catch (_) { /* keep the last list */ } const own = await askOwnModels(); models.splice(0, models.length, ...phoneModelList(models, own, (m) => resolveModelBrand({ model: m.id, baseURL: (m.row && m.row.preset && m.row.preset.baseURL) || '', label: m.label })));
         const list = models.length ? models : phoneModelsRef.current.list;
         phoneModelsRef.current = { at: models.length ? Date.now() : phoneModelsRef.current.at, list, pending: null };
         return list;
@@ -1323,7 +1324,7 @@ export default function App() {
     if (req.op === 'open') {
       if (!conv) return { error: 'chat not found' };
       // model / ms / tokens: what the reply's footer shows (all agents of the answer).
-      return { id: conv.id, title: conv.title || 'Untitled', running: running(conv.id), messages: (conv.messages || []).slice(-40).map((m) => ({ role: m.role, text: msgText(m).slice(0, 6000), ts: m.ts || 0, ...(m.role === 'assistant' ? { model: m.model || '', brand: m.model ? resolveModelBrand({ model: m.model }) : '', ms: m.durationMs || 0, tokens: agentUsage(m).reduce((n, a) => n + (a.total || 0), 0), models: [...new Set(agentUsage(m).map((a) => a.model).filter(Boolean))], ...(m.stopped ? { stopped: true } : {}) } : {}), tools: Array.isArray(m.tools) ? m.tools.filter((t) => !/^subagenthandback$/i.test(String((t && t.name) || ''))).slice(-20).map((t) => ({ name: String((t && t.name) || 'tool'), arg: toolArgText(t && t.args, 120), ...(t && (t.isError || t.status === 'error') ? { failed: true, ...(declinedResult(t.result || t.error) ? { declined: true } : {}) } : {}) })) : [] })) };
+      return { id: conv.id, title: conv.title || 'Untitled', running: running(conv.id), older: olderThan((conv.messages || []).length), messages: (conv.messages || []).slice(-PHONE_MESSAGES).map((m) => ({ role: m.role, ...phoneMsg(m, msgText(m)), ts: m.ts || 0, ...(m.role === 'assistant' ? { model: m.model || '', brand: m.model ? resolveModelBrand({ model: m.model }) : '', ms: m.durationMs || 0, tokens: agentUsage(m).reduce((n, a) => n + (a.total || 0), 0), models: [...new Set(agentUsage(m).map((a) => a.model).filter(Boolean))], ...(m.stopped ? { stopped: true } : {}) } : {}), tools: Array.isArray(m.tools) ? m.tools.filter((t) => !/^subagenthandback$/i.test(String((t && t.name) || ''))).slice(-20).map((t) => ({ name: String((t && t.name) || 'tool'), arg: toolArgText(t && t.args, 120), ...(t && (t.isError || t.status === 'error') ? { failed: true, ...(declinedResult(t.result || t.error) ? { declined: true } : {}) } : {}) })) : [] })) };
     }
     // Item 9b (owner, 3 Dec 14:30: "the android and ios app must have all kinds of features like
     // change settings remotely … also model selections and all"): what the composer shows, and
@@ -1338,7 +1339,7 @@ export default function App() {
       for (const p of storeProjects || []) if (p && p.path && !p.hidden && !p.missing) folders.add(p.path);
       for (const c of all.slice(0, 80)) { const d = cwdByConvRef.current && cwdByConvRef.current[c.id]; if (d) folders.add(d); }
       let models = [];
-      try { models = await phoneModels(); } catch (_) { models = []; }
+      try { models = await phoneModels(); } catch (_) { models = []; } models = withCurrent(models, { model: prov.model, brand: prov.model ? resolveModelBrand({ model: prov.model, provider: prov.oauthProvider || prov.id || '', baseURL: prov.baseURL || '' }) : '' });
       return {
         convId: cid || activeIdRef.current || null,
         mode, model: prov.model || '', brand: prov.model ? resolveModelBrand({ model: prov.model, provider: prov.oauthProvider || prov.id || '', baseURL: prov.baseURL || '' }) : '', provider: prov.oauthProvider || prov.id || '',
@@ -1410,7 +1411,7 @@ export default function App() {
         if (!['auto', 'low', 'medium', 'high'].includes(String(value))) return { error: 'unknown effort' };
         return focus().then(() => { setReasoningLevel(String(value)); return { ok: true }; });
       }
-      if (field === 'model') return focus().then(() => { window.dispatchEvent(new CustomEvent('akron:set-model', { detail: { query: String(value || '') } })); return new Promise((r) => setTimeout(() => r({ ok: true }), 1200)); });
+      if (field === 'model') return focus().then(() => chooseModel(String(value || ''), 1200)).then((found) => (found === false ? { error: `The computer has no model “${String(value || '').slice(0, 80)}” any more.` } : { ok: true }));
       if (field === 'mode') {
         if (!['auto', 'orchestrator'].includes(String(value))) return { error: 'unknown mode' };
         return focus().then(() => { window.dispatchEvent(new CustomEvent('akron:set-mode', { detail: { mode: String(value) } })); return new Promise((r) => setTimeout(() => r({ ok: true }), 600)); });
@@ -1425,12 +1426,12 @@ export default function App() {
     if (req.op === 'send' && req.newChat) {
       // A new chat from the phone, with this window's current model settings.
       const text = String(req.text || '').trim();
-      if (!text) return { error: 'empty message' }; typedRef.current.add(text);
+      if (!text) return { error: 'empty message' }; theirs(text);
       newChat();
       return new Promise((resolve) => setTimeout(async () => {
         // The phone may name the project folder and the model for the new chat (same matching as `/model <name>`).
         if (req.cwd) setSessionCwd(String(req.cwd), null);
-        if (req.model) { window.dispatchEvent(new CustomEvent('akron:set-model', { detail: { query: String(req.model) } })); await new Promise((r) => setTimeout(r, 1500)); }
+        if (req.model) await chooseModel(String(req.model), 1500);
         activeIdRef.current = null; resolve(await newChatResult(send(text, [], null), () => activeIdRef.current));
       }, 300));
     }
@@ -1439,7 +1440,7 @@ export default function App() {
       const id = conv ? conv.id : activeIdRef.current;
       const text = String(req.text || '').trim();
       if (!id) return { error: 'no chat is open on the desktop' };
-      if (!text) return { error: 'empty message' }; typedRef.current.add(text);
+      if (!text) return { error: 'empty message' }; theirs(text);
       send(text, [], id);
       return { ok: true, convId: id };
     }
@@ -1466,7 +1467,7 @@ export default function App() {
     if (!next || dispatchedQueueIdsRef.current.has(next.id) || (next.convId && sendingLocksRef.current.has(next.convId))) return;
     dispatchedQueueIdsRef.current.add(next.id);
     setQueued((q) => q.filter((x) => x.id !== next.id));
-    stillWorthSending(next, window.autobot).then((go) => (go ? send(next.text, next.atts, next.convId) : null)).finally(() => {
+    stillWorthSending(next, window.autobot).then((go) => (go ? send(theirs(next.text, next), next.atts, next.convId) : null)).finally(() => {
       dispatchedQueueIdsRef.current.delete(next.id);
     });
   }, [queued, queuePausedByConv, streamingConvIds, queueWakeTick, send]);
@@ -1605,9 +1606,9 @@ export default function App() {
       // Swarm in progress and showed "The provider rejected this run". Files cannot join a running turn, so
       // a message with attachments stays queued and sends when the turn ends.
       if (target.atts && target.atts.length) { setQueued((q) => [target, ...q]); setNotice('A message with files is sent when this turn ends; it cannot be added to a running turn.'); return; }
-      return void setTimeout(() => sendRef.current(target.text, [], cid, { steer: true }), 0);
+      return void setTimeout(() => sendRef.current(theirs(target.text, target), [], cid, { steer: true }), 0);
     }
-    send(target.text, target.atts, cid, { forceImmediate: true });
+    send(theirs(target.text, target), target.atts, cid, { forceImmediate: true });
   }, [queued, send, runsByConvRef, commitSessionLive]);
 
   // App menu commands (Settings… / ⌘,).
@@ -1622,7 +1623,7 @@ export default function App() {
   useEffect(() => {
     const off = window.autobot.onQuickEntry(({ text, mode }) => {
       if (mode === 'send') {
-        typedRef.current.add(String(text || '').trim()); send(text, []); // [] here and below: a message that is not from the composer leaves the files waiting there alone
+        send(theirs(text), []); // [] here and below: a message that is not from the composer leaves the files waiting there alone
       } else {
         if (inputRef.current) {
           inputRef.current.value = text;
@@ -1635,8 +1636,8 @@ export default function App() {
   }, [send]);
 
   // Item 46i: voice conversation (listen → send → read the answer aloud → listen again) lives in its hook.
-  const { voiceMode, startVoiceMode, stopVoiceMode } = useVoiceConversation({ send, messages, streaming, settings, convId: activeId, onError: setError });
-  const { setVoiceRead, voiceOpts } = useAppVoice({ send, stop, settings, setSettings, live: liveForActive, streaming, startedAt: runStartedAt, messages, convId: activeId, onError: setError, openSettingsAt });
+  const sendSaid = (text, ...more) => send(theirs(text, { own: true }), ...more); const { voiceMode, startVoiceMode, stopVoiceMode } = useVoiceConversation({ send: sendSaid, messages, streaming, settings, convId: activeId, onError: setError });
+  const { setVoiceRead, voiceOpts } = useAppVoice({ send: sendSaid, stop, settings, setSettings, live: liveForActive, streaming, startedAt: runStartedAt, messages, convId: activeId, onError: setError, openSettingsAt });
 
   const answerQuestion = useCallback(async (idOrAns, maybeAns) => {
     let targetId = idOrAns;
@@ -1796,7 +1797,7 @@ export default function App() {
   }, [streamingConvIds]);
   const newSubchat = (pid) => { const p = convsRef.current.find((c) => c.id === pid); if (!p) return; const { conv, attachment } = makeSubchat(p, uid()); cloneSessionConfig(pid, conv.id); setConvs((cs) => [conv, ...cs]); window.autobot?.getWorkspace?.(pid).then((dir) => { if (dir) window.autobot.setWorkspace(conv.id, dir); }).catch(() => {}); setActiveId(conv.id); setPanel('chats'); if (attachment) bindChatAttachments(conv.id)([attachment]); setNotice(`Sub-chat of “${p.title || 'Untitled'}”: same folder, parent summary attached.`); };
   const deleteConv = async (id) => {
-    // Compliance gate first — under an HIPAA / ZDR profile Desktop refuses the
+    // Compliance gate first — an HIPAA / ZDR profile refuses the
     // delete outright, and under a marked-retention profile it writes an audit
     // record first. Ask the main process before touching local state.
     if (window.autobot && window.autobot.complianceDeleteCheck) {
@@ -1884,7 +1885,7 @@ export default function App() {
     const seed = handoffSeed(conv, file);
     newChat();
     setTimeout(() => {
-      if (inputRef.current) { inputRef.current.value = seed; inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); inputRef.current.focus(); }
+      if (inputRef.current) { inputRef.current.value = appText(seed); inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); inputRef.current.focus(); }
       setModelMenuOpen(true);
       setNotice('Pick the model that takes over, then send. The whole chat is in ' + file + '.');
     }, 300);
@@ -2004,7 +2005,7 @@ export default function App() {
     else setError('❌ Export failed: ' + (r.error || 'unknown'));
   }, []);
   const editMessage = (m) => {
-    if (putInBox(inputRef.current, m.content)) setNotice('The message replaced the text you were writing. Undo brings your text back.');
+    if (putInBox(inputRef.current, m.own ? m.content : appText(m.content))) setNotice('The message replaced the text you were writing. Undo brings your text back.');
   };
   const deleteMessage = (convId, idx) => {
     setConvs((cs) => cs.map((c) => (c.id === convId ? { ...c, messages: c.messages.filter((_, i) => i !== idx) } : c)));
@@ -2019,7 +2020,7 @@ export default function App() {
     let userIdx = idx - 1;
     while (userIdx >= 0 && msgs[userIdx].role !== 'user') userIdx--;
     // After auto-compaction the request lives in the summary, not a user turn: retry from the history before the failed reply instead of doing nothing.
-    const lastAsk = userIdx >= 0 ? null : (await loadArchive(conv)).filter((m) => m && m.role === 'user').pop(); const kept = userIdx >= 0 ? msgs.slice(0, userIdx + 1) : [...msgs.slice(0, idx), { id: uid(), role: 'user', content: (lastAsk && lastAsk.content) || 'Please answer my last request again (it is in the summary above).', attachments: lastAsk && lastAsk.attachments, ts: Date.now() }];
+    const lastAsk = userIdx >= 0 ? null : (await loadArchive(conv)).filter((m) => m && m.role === 'user').pop(); const kept = userIdx >= 0 ? msgs.slice(0, userIdx + 1) : [...msgs.slice(0, idx), { id: uid(), role: 'user', content: (lastAsk && lastAsk.content) || 'Please answer my last request again (it is in the summary above).', attachments: lastAsk && lastAsk.attachments, ...(lastAsk && lastAsk.own ? { own: true } : {}), ts: Date.now() }], asked = kept.filter((m) => m && m.role === 'user').pop();
     setError('');
     setConvs((cs) => cs.map((c) => (c.id === convId ? { ...c, messages: kept } : c)));
     const targetBundle = getSessionBundle(convId);
@@ -2043,7 +2044,7 @@ export default function App() {
       model: effProvider.routingMode === 'auto' ? '' : (effProvider.model || sessProv.model || ''),
     });
     const started = await window.autobot.run({
-      runId, messages: payloadMessages, provider: effProvider,
+      runId, messages: payloadMessages, ...(asked && asked.own ? { words: asked.content } : {}), provider: effProvider,
       cwd: runCwd || undefined, useMemory: settings.useMemory, orchestrator: sessOrch, permissions, planPrevMode: lastNonPlanPermRef.current,
       convId, title: conv.title || '',
       swarm: sessSwarm,
@@ -2221,7 +2222,7 @@ export default function App() {
   });
 
   const appendAssistant = (content) => {
-    const msg = { id: uid(), role: 'assistant', content, ts: Date.now() };
+    const msg = { id: uid(), role: 'assistant', content, note: true, ts: Date.now() }; // note: written by the app (/diff, /help), not a reply: no recap
     const id = activeIdRef.current;
     // Self-heal: `activeId` can point at a conversation that no longer exists
     // (deleted chat, or a stale id restored from localStorage). Without this the
@@ -2342,7 +2343,7 @@ export default function App() {
       swarmEnabled={activeSwarmEnabled}
       onApplyPreset={handleApplyPreset}
       onOpenTutorial={openTutorial}
-      onFillPrompt={(txt) => { if (inputRef.current) { inputRef.current.value = txt; inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); inputRef.current.focus(); } }}
+      onFillPrompt={(txt) => { if (inputRef.current) { inputRef.current.value = appText(txt); inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); inputRef.current.focus(); } }}
     />
     <ClaudeImportBanner convs={convs} setNotice={setNotice} />
     </>
@@ -2464,7 +2465,7 @@ export default function App() {
                   messages={messages} drawAll={Boolean(pendingScroll)} live={liveForActive} thinking={liveForActive ? thinking : ''} paused={paused} waitingOk={waitingOkActive} onScrollAway={setScrolledAway}
                   subAgents={chatSubAgents} swarmInfo={chatSwarmInfo} swarmBoard={effectiveSwarmBoard} planMode={planMode}
                   copyBlock={copyBlock} applyBlock={applyBlock} bottomRef={ideBottomRef} convId={activeId} cwd={cwd}
-                  onPromptAction={(txt) => { if (inputRef.current) { inputRef.current.value = txt; inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); inputRef.current.focus(); } }}
+                  onPromptAction={(txt) => { if (inputRef.current) { inputRef.current.value = appText(txt); inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); inputRef.current.focus(); } }}
                   onOpenInIde={(fp) => openInIde(fp)}
                   onOpenMediaStudio={(fp) => { setMediaStudioFocusPath(fp || ''); setWorkbenchMode('agent'); setPanel('media'); }}
                   copyMessage={copyMessage} editMessage={editMessage} deleteMessage={deleteMessage} retryMessage={retryMessage}
@@ -2726,7 +2727,7 @@ export default function App() {
                 if (sh && sh.unstickDraft) {
                   setTimeout(() => {
                     if (inputRef.current) {
-                      inputRef.current.value = String(sh.unstickDraft);
+                      inputRef.current.value = appText(String(sh.unstickDraft));
                       inputRef.current.dispatchEvent(new Event('input', { bubbles: true }));
                       inputRef.current.focus();
                     }
@@ -2750,7 +2751,7 @@ export default function App() {
             <div className="main-content">
               {panel === 'chats' && chatSurface === 'terminal' && (
                 <AgentTerminal
-                  cwd={activeCwd} convId={activeId} settings={settings} takeDraft={takeComposerDraft}
+                  cwd={activeCwd} convId={activeId} settings={settings} takeDraft={takeComposerDraft} giveBack={giveBackText} getSaid={saidInChat}
                   agentId={termAgent}
                   theme={appAppearance.theme}
                   Icon={Icon}
@@ -2761,7 +2762,7 @@ export default function App() {
                   onContinueInChat={(r) => { const n = continueInChat(r); if (n) { setChatSurface('chat'); setNotice(continuedNotice(n, r.label)); } return n; }}
                 />
               )}
-              {panel === 'chats' && chatSurface !== 'terminal' && <ChatView onOpenTerminal={() => showSessionPane('terminal')} teammate={teammateForConv(activeId)} MessageComponent={MemoMessage} provider={activeProvider} messages={messages} drawAll={Boolean(pendingScroll)} live={liveForActive} thinking={liveForActive ? thinking : ''} paused={paused} waitingOk={waitingOkActive} onScrollAway={setScrolledAway} subAgents={chatSubAgents} swarmInfo={chatSwarmInfo} swarmBoard={effectiveSwarmBoard} planMode={planMode} copyBlock={copyBlock} applyBlock={applyBlock} bottomRef={agentBottomRef} convId={activeId} cwd={activeCwd} uiSettings={settings} copyMessage={copyMessage} editMessage={editMessage} deleteMessage={deleteMessage} retryMessage={retryMessage} forkFromMessage={forkFromMessage} shareFromMessage={shareFromMessage} conv={active} exportConv={exportConv} T={T} runStartedAt={runStartedAt} envOpen={sessionPane.type === 'env'} onToggleEnv={() => toggleSessionPane('env')} runLogOpen={sessionPane.type === 'runlog'} onToggleRunLog={() => showSessionPane('runlog')} reviewOpen={sessionPane.type === 'review'} sessionPaneType={sessionPane.type} onOpenReview={openReview} onTogglePane={(tp) => (tp ? showSessionPane(tp) : toggleSessionPane())} onOpenPlugins={() => openSettingsAt('skills')} onLearnSkill={() => learnCurrentSession('')} onRenameConv={(title) => active && renameConv(active.id, title)} onPinConv={() => active && pinConv(active.id)} onArchiveConv={() => active && archiveConv(active.id)} onSplitConv={() => (active ? splitConv(active.id) : openReview({ scope: 'all' }))} onHandOffConv={() => active && handOffConv(active.id)} onDeleteConv={() => active && deleteConv(active.id)} setError={setError} onPromptAction={(txt) => { if (inputRef.current) { inputRef.current.value = txt; inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); inputRef.current.focus(); } }} onOpenInIde={(fp) => openInIde(fp)} onOpenMediaStudio={(fp) => { setMediaStudioFocusPath(fp || ''); setPanel('media'); }} onConfigureMediaKey={(keyId) => openSettingsAt('media', { focusMediaKey: keyId || '' })} onRestoreArchive={(items) => { const id = activeId; setConvs((cs) => cs.map((c) => (c.id === id ? restoreArchived(c, items) : c))); clearArchive(id); setNotice(`Restored ${items.length} archived messages to this chat.`); }} welcomeExtra={welcomeExtraEl} />}
+              {panel === 'chats' && chatSurface !== 'terminal' && <ChatView onOpenTerminal={() => showSessionPane('terminal')} teammate={teammateForConv(activeId)} MessageComponent={MemoMessage} provider={activeProvider} messages={messages} drawAll={Boolean(pendingScroll)} live={liveForActive} thinking={liveForActive ? thinking : ''} paused={paused} waitingOk={waitingOkActive} onScrollAway={setScrolledAway} subAgents={chatSubAgents} swarmInfo={chatSwarmInfo} swarmBoard={effectiveSwarmBoard} planMode={planMode} copyBlock={copyBlock} applyBlock={applyBlock} bottomRef={agentBottomRef} convId={activeId} cwd={activeCwd} uiSettings={settings} copyMessage={copyMessage} editMessage={editMessage} deleteMessage={deleteMessage} retryMessage={retryMessage} forkFromMessage={forkFromMessage} shareFromMessage={shareFromMessage} conv={active} exportConv={exportConv} T={T} runStartedAt={runStartedAt} envOpen={sessionPane.type === 'env'} onToggleEnv={() => toggleSessionPane('env')} runLogOpen={sessionPane.type === 'runlog'} onToggleRunLog={() => showSessionPane('runlog')} reviewOpen={sessionPane.type === 'review'} sessionPaneType={sessionPane.type} onOpenReview={openReview} onTogglePane={(tp) => (tp ? showSessionPane(tp) : toggleSessionPane())} onOpenPlugins={() => openSettingsAt('skills')} onLearnSkill={() => learnCurrentSession('')} onRenameConv={(title) => active && renameConv(active.id, title)} onPinConv={() => active && pinConv(active.id)} onArchiveConv={() => active && archiveConv(active.id)} onSplitConv={() => (active ? splitConv(active.id) : openReview({ scope: 'all' }))} onHandOffConv={() => active && handOffConv(active.id)} onDeleteConv={() => active && deleteConv(active.id)} setError={setError} onPromptAction={(txt) => { if (inputRef.current) { inputRef.current.value = appText(txt); inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); inputRef.current.focus(); } }} onOpenInIde={(fp) => openInIde(fp)} onOpenMediaStudio={(fp) => { setMediaStudioFocusPath(fp || ''); setPanel('media'); }} onConfigureMediaKey={(keyId) => openSettingsAt('media', { focusMediaKey: keyId || '' })} onRestoreArchive={(items) => { const id = activeId; setConvs((cs) => cs.map((c) => (c.id === id ? restoreArchived(c, items) : c))); clearArchive(id); setNotice(`Restored ${items.length} archived messages to this chat.`); }} welcomeExtra={welcomeExtraEl} />}
               {panel === 'search' && <SearchView convs={convs} cwd={activeCwd} initialTab={searchTab} provider={activeProvider} onOpenSessionLink={openSessionDeepLink} onOpenConv={(convId, msgId) => { setActiveId(convId); setPanel('chats'); if (msgId) setPendingScroll(msgId); }} />}
               {panel === 'mission' && (
                 <MissionControlPane onNewChat={() => { setPanel('chats'); newChat(); }}
@@ -2777,7 +2778,7 @@ export default function App() {
                   onReply={(cid, txt) => {
                     // From the board: the reply goes to that chat (queued if it is still working) and the board stays.
                     const busy = !!(runsByConvRef.current[cid] && runsByConvRef.current[cid].streaming) || sendingLocksRef.current.has(cid);
-                    send(txt, [], cid);
+                    send(theirs(txt), [], cid);
                     setNotice(busy ? 'Queued: it goes to the chat when this turn ends' : 'Sent to the chat');
                     return busy;
                   }}
@@ -2790,7 +2791,7 @@ export default function App() {
                     const draftText = (row && (row.unstickDraft || row.diagnosis)) || 'Stop retrying and inspect recent tool errors.';
                     setTimeout(() => {
                       if (inputRef.current) {
-                        inputRef.current.value = String(draftText);
+                        inputRef.current.value = appText(String(draftText));
                         inputRef.current.dispatchEvent(new Event('input', { bubbles: true }));
                         inputRef.current.focus();
                       }
@@ -2801,7 +2802,7 @@ export default function App() {
                   Icon={Icon}
                 />
               )}
-              {panel === 'artifacts' && <ArtifactsView blocks={artifacts} tools={allActiveTools} cwd={activeCwd} onPromptAction={(txt) => { if (inputRef.current) { inputRef.current.value = txt; inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); inputRef.current.focus(); } setPanel('chats'); }} onOpenInIde={(fp) => openInIde(fp)} onOpenMediaStudio={(fp) => { setMediaStudioFocusPath(fp || ''); setPanel('media'); }} onConfigureMediaKey={(keyId) => openSettingsAt('media', { focusMediaKey: keyId || '' })} />}
+              {panel === 'artifacts' && <ArtifactsView blocks={artifacts} tools={allActiveTools} cwd={activeCwd} onPromptAction={(txt) => { if (inputRef.current) { inputRef.current.value = appText(txt); inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); inputRef.current.focus(); } setPanel('chats'); }} onOpenInIde={(fp) => openInIde(fp)} onOpenMediaStudio={(fp) => { setMediaStudioFocusPath(fp || ''); setPanel('media'); }} onConfigureMediaKey={(keyId) => openSettingsAt('media', { focusMediaKey: keyId || '' })} />}
               {panel === 'media' && <MediaStudioView cwd={activeCwd} provider={activeProvider} focusPath={mediaStudioFocusPath} onOpenInIde={(fp) => openInIde(fp)} onConfigureMediaKey={(keyId) => openSettingsAt('media', { focusMediaKey: keyId || '' })} setNotice={setNotice} setError={setError} />}
               {panel === 'memory' && <MemoryView memory={memory} addMemory={addMemory} clearMemory={clearMemory} convs={convs} provider={activeProvider} cwd={activeCwd} onMemoryChanged={refreshMemory} onJumpToMessage={(cid, mid) => { if (cid) selectConv(cid); if (mid) setPendingScroll(mid); }} />}
               {panel === 'skills' && <SkillsView skills={skills} toggleSkill={toggleSkill} setAllSkills={setAllSkills} refreshSkills={refreshSkills} />}
@@ -2881,7 +2882,7 @@ export default function App() {
                   onAttachInspect={(items, kind, instruction) => {
                     if (!items || !items.length) return;
                     // Item 41: an instruction typed on the picked element goes out at once with it.
-                    if (instruction && kind === 'inspect') { send(String(instruction), items, null); setNotice('Sent with the picked element'); return; }
+                    if (instruction && kind === 'inspect') { send(theirs(instruction), items, null); setNotice('Sent with the picked element'); return; }
                     setAttachments((a) => [...a, ...items]);
                     const isShot = kind === 'screenshot' || (items.length === 1 && items[0].isImage);
                     setNotice(isShot ? 'Browser screenshot attached to composer' : 'Inspected element attached to composer');
@@ -2969,7 +2970,7 @@ export default function App() {
                   renderMine={() => (
                     <AgentTerminal
                       inPane
-                      cwd={activeCwd} convId={activeId} settings={settings} takeDraft={takeComposerDraft}
+                      cwd={activeCwd} convId={activeId} settings={settings} takeDraft={takeComposerDraft} giveBack={giveBackText} getSaid={saidInChat}
                       agentId={termAgent}
                       theme={appAppearance.theme}
                       Icon={Icon}
@@ -3124,7 +3125,7 @@ export default function App() {
           onNewChat={newChat}
           onTogglePane={togglePaneInFront}
           onPickFolder={async () => { const d = await window.autobot.pickFolder(); if (d) setSessionCwd(d); }}
-          onFillPrompt={(txt) => { setPanel('chats'); setTimeout(() => { if (inputRef.current) { inputRef.current.value = txt; inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); inputRef.current.focus(); } }, 30); }}
+          onFillPrompt={(txt) => { setPanel('chats'); setTimeout(() => { if (inputRef.current) { inputRef.current.value = appText(txt); inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); inputRef.current.focus(); } }, 30); }}
           onRunPrompt={(txt) => { setPanel('chats'); setTimeout(() => send(txt, []), 30); }}
         />
       )}

@@ -1,11 +1,8 @@
 'use strict';
 require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
-// Organization compliance — the Desktop `taint:*` capability namespace.
-//
-// Every assertion below mirrors arithmetic extracted from the Desktop
-// 7.37095.0 bundle: retention tri-state, HIPAA tri-state, CMEK resolution, the
-// cloud-move policy map, chat gating, deployment overlays, deletion refusal and
-// the deletion-audit predicate. No network, no Electron.
+// An organization's data rules (electron/compliance.js): retention, HIPAA, own
+// keys, moving to a cloud, chat, deployment, refused deletion and the audit
+// record of a deletion. No network, no Electron.
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -146,9 +143,9 @@ eq('tool switch blocked under hipaa', c.mcpToolSwitch({ capabilities: ['taint:hi
 
 eq('delete allowed normally', c.sessionDeletion({ capabilities: ['chat'], dataRetention: 'default' }), { allowed: true, audit: false });
 eq('delete audits under marked retention', c.sessionDeletion({ capabilities: ['taint:cmek'], dataRetention: 'default' }), { allowed: true, audit: true });
-eq('delete refused under hipaa', c.sessionDeletion({ capabilities: ['taint:hipaa_regulated'] }), { allowed: false, reason: 'refused_under_hipaa_configuration' });
-eq('delete refused under zdr', c.sessionDeletion({ capabilities: ['taint:claude_code_zdr'] }), { allowed: false, reason: 'refused_under_claude_code_zdr' });
-eq('hipaa wins over zdr', c.sessionDeletion({ capabilities: ['taint:claude_code_zdr', 'taint:hipaa_regulated'] }).reason, 'refused_under_hipaa_configuration');
+eq('delete refused under hipaa', c.sessionDeletion({ capabilities: ['taint:hipaa_regulated'] }), { allowed: false, reason: 'hipaa' });
+eq('delete refused under zdr', c.sessionDeletion({ capabilities: ['taint:claude_code_zdr'] }), { allowed: false, reason: 'zero_retention' });
+eq('hipaa wins over zdr', c.sessionDeletion({ capabilities: ['taint:claude_code_zdr', 'taint:hipaa_regulated'] }).reason, 'hipaa');
 
 eq('feedback allowed normally', c.productFeedback({ capabilities: ['chat'] }), { allowed: true });
 eq('feedback off under ferpa', c.productFeedback({ capabilities: ['taint:ferpa_regulated'] }), { allowed: false, reason: 'org_policy' });

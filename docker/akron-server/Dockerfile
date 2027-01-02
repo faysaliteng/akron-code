@@ -17,6 +17,11 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
  && npm rebuild node-pty @vscode/ripgrep esbuild \
  && npm cache clean --force
+# The video tools: our own FFmpeg for this system, checked against scripts/ffmpeg/builds.json.
+COPY scripts/vendor-ffmpeg.js /app/scripts/
+COPY scripts/lib/tar-bin.js /app/scripts/lib/
+COPY scripts/ffmpeg/builds.json /app/scripts/ffmpeg/
+RUN node scripts/vendor-ffmpeg.js
 
 FROM node:22-bookworm-slim
 RUN apt-get update \
@@ -28,6 +33,7 @@ RUN apt-get update \
  && chown akron:akron /data /workspace
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/vendor/runtimes/ffmpeg ./vendor/runtimes/ffmpeg
 COPY package.json ./
 COPY bin/ ./bin/
 COPY electron/ ./electron/

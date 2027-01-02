@@ -28,7 +28,11 @@ const PY = '3.12.16';
 const ROOT = path.join(__dirname, '..');
 const DEST = path.join(ROOT, 'vendor', 'runtimes', 'python');
 const REQS = path.join(__dirname, 'python-requirements.txt');
+const ALONG = path.join(__dirname, 'python-constraints.txt'); // the packages those bring along, one version each
 const HOSTS = new Set(['github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com']);
+// The oldest macOS the app runs on (docs/SYSTEM-REQUIREMENTS.md). pip takes what fits the computer it runs on, and the
+// builders are newer: until 1.9.1 the Mac packages held a numpy for macOS 14, so pandas could fail on macOS 13.
+const MACOS = '13.0';
 const CHECK_IMPORTS = 'import lxml, defusedxml, pypdf, openpyxl, pptx, pdfplumber, PIL, pandas, reportlab, pypdfium2';
 
 function target() {
@@ -46,7 +50,7 @@ function assetName({ platform, arch }) {
 
 function pyIn(dir, platform) { return platform === 'win32' ? path.join(dir, 'python.exe') : path.join(dir, 'bin', 'python3'); }
 
-function stamp(t) { return `${PY}+${RELEASE} ${t.platform}-${t.arch} ${crypto.createHash('sha256').update(fs.readFileSync(REQS)).digest('hex').slice(0, 12)}`; }
+function stamp(t) { return `${PY}+${RELEASE} ${t.platform}-${t.arch}${t.platform === 'darwin' ? ` macos-${MACOS}` : ''} ${crypto.createHash('sha256').update(fs.readFileSync(REQS)).update(fs.readFileSync(ALONG)).digest('hex').slice(0, 12)}`; }
 
 function ready(t = target()) {
   try { return fs.readFileSync(path.join(DEST, 'VERSION'), 'utf8').trim() === stamp(t) && fs.existsSync(pyIn(DEST, t.platform)); } catch (_) { return false; }
@@ -86,6 +90,52 @@ function compileOnce(dir, t) {
   fs.writeFileSync(done, 'unchecked-hash\n');
 }
 
+/** Installs the packages; on a Mac the files made for MACOS or older, whatever this builder runs. */
+function addPackages(python, t, tmp) {
+  const pip = (...a) => execFileSync(python, ['-I', '-m', 'pip', ...a], { stdio: 'inherit' });
+  const from = [];
+  if (t.platform === 'darwin') {
+    const wheels = path.join(tmp, 'wheels');
+    pip('download', '--no-cache-dir', '--disable-pip-version-check', '--only-binary=:all:', '--platform', `macosx_${MACOS.replace('.', '_')}_${t.arch === 'x64' ? 'x86_64' : 'arm64'}`, '-d', wheels, '-r', REQS, '-c', ALONG);
+    from.push('--no-index', '--find-links', wheels);
+  }
+  pip('install', '--no-cache-dir', '--disable-pip-version-check', '--only-binary=:all:', ...from, '-r', REQS, '-c', ALONG);
+  // Nothing may come along that python-constraints.txt does not name.
+  const named = new Set([REQS, ALONG].flatMap((f) => fs.readFileSync(f, 'utf8').split('\n')).filter((l) => /^[\w.-]+==/.test(l)).map((l) => plain(l.split('==')[0])));
+  const extra = JSON.parse(execFileSync(python, ['-I', '-m', 'pip', 'list', '--format', 'json', '--disable-pip-version-check'], { encoding: 'utf8' })).map((p) => plain(p.name)).filter((n) => !named.has(n) && !['pip', 'setuptools', 'wheel'].includes(n));
+  if (extra.length) throw new Error(`add to scripts/python-constraints.txt: ${extra.join(', ')}`);
+}
+const plain = (name) => name.toLowerCase().replace(/[-_.]+/g, '-');
+
+/** Programs and libraries below `dir` that need a newer macOS than `max`: [path, '14.0'] each (Mach-O, also one for both chips). */
+function tooNew(dir, max = MACOS) {
+  const [a, b] = max.split('.').map(Number); const out = [];
+  const at = (fd, pos, n) => { const buf = Buffer.alloc(n); return fs.readSync(fd, buf, 0, n, pos) === n ? buf : null; };
+  const needs = (fd, pos) => {
+    const h = at(fd, pos, 32);
+    if (!h || h.readUInt32LE(0) !== 0xfeedfacf) return 0;
+    const cmds = at(fd, pos + 32, h.readUInt32LE(20));
+    for (let i = 0, p = 0; cmds && i < h.readUInt32LE(16); i++, p += cmds.readUInt32LE(p + 4)) {
+      const c = cmds.readUInt32LE(p); // LC_BUILD_VERSION, LC_VERSION_MIN_MACOSX
+      if (c === 0x32) return cmds.readUInt32LE(p + 12);
+      if (c === 0x24) return cmds.readUInt32LE(p + 8);
+    }
+    return 0;
+  };
+  const files = []; // links are not followed: one may lead out of the folder, or round in a circle
+  for (const todo = [dir]; todo.length;) { const d = todo.pop(); for (const e of fs.readdirSync(d, { withFileTypes: true })) { if (e.isDirectory()) todo.push(path.join(d, e.name)); else if (e.isFile()) files.push(path.join(d, e.name)); } }
+  for (const file of files) {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const h = at(fd, 0, 8); if (!h) continue;
+      const slices = h.readUInt32BE(0) === 0xcafebabe && h.readUInt32BE(4) < 20 ? Array.from({ length: h.readUInt32BE(4) }, (_, i) => { const s = at(fd, 8 + 20 * i, 20); return s ? s.readUInt32BE(8) : 0; }) : [0];
+      const v = Math.max(...slices.map((pos) => needs(fd, pos)));
+      if ((v >> 16) * 100 + ((v >> 8) & 255) > a * 100 + b) out.push([path.relative(dir, file), `${v >> 16}.${(v >> 8) & 255}`]);
+    } finally { fs.closeSync(fd); }
+  }
+  return out;
+}
+
 async function main() {
   const t = target();
   const native = `${process.platform}-${process.arch}` === `${t.platform}-${t.arch}`;
@@ -122,7 +172,9 @@ async function main() {
       try { fs.copyFileSync(path.join(stage, 'python.exe'), path.join(stage, 'python3.exe')); } catch (_) {}
     }
     if (native) {
-      execFileSync(pyIn(stage, t.platform), ['-I', '-m', 'pip', 'install', '--no-cache-dir', '--disable-pip-version-check', '--only-binary=:all:', '-r', REQS], { stdio: 'inherit' });
+      addPackages(pyIn(stage, t.platform), t, tmp);
+      const late = t.platform === 'darwin' ? tooNew(stage) : [];
+      if (late.length) throw new Error(`${late.length} files need a newer macOS than ${MACOS}: ${late.slice(0, 5).map((x) => x.join(' ')).join(', ')}`);
       execFileSync(pyIn(stage, t.platform), ['-I', '-c', CHECK_IMPORTS], { stdio: 'inherit' });
       compileOnce(stage, t);
     } else {
@@ -139,4 +191,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((e) => { console.error('vendor-python: ' + (e && e.message || e)); process.exit(1); });
-module.exports = { RELEASE, PY, assetName, target, ready, DEST, pyIn, CHECK_IMPORTS, compileAll };
+module.exports = { RELEASE, PY, assetName, target, ready, DEST, pyIn, CHECK_IMPORTS, MACOS, compileAll, tooNew };

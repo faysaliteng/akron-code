@@ -169,13 +169,15 @@ async function runTurn(opts, run) {
     }
     const { out, row } = q; const usage = quick.usageOf(out.used, row.model, q.from); mind.finish(mine, out);
     if (out.status !== 'stopped') setImmediate(() => { over(opts, { model: row.model, usage }).catch(() => {}); }); // after the answer, which does not wait for it
-    return say(opts, out.status === 'done' ? out.message : out.status === 'stopped' ? 'Stopped.' : `SwoopDive could not finish: ${out.message}`, { model: row.model, usage, told: out.told });
+    return say(opts, out.status === 'done' ? out.message : out.status === 'stopped' ? 'Stopped.' : `SwoopDive could not finish: ${out.message}`, { model: row.model, row, usage, told: out.told });
   } finally { mind.finish(mine, { status: 'stopped' }); words.delete(me); await steps.endSteps(me); if (isOn(me)) quick.warm(); }
 }
-/** An answer that no agent loop has written, with the events the chat expects. */
-function say(opts, text, { told = [], model = 'SwoopDive', usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, calls: 0, model: 'SwoopDive' } } = {}) {
+/** The event that names the model: one on this computer is marked, for nothing of such a reply goes to Akron's server. */
+const named = (row, model = row && row.model) => ({ type: 'model', model, ...(row && require('./akron-tiny').isLocalChat(row) ? { ownComputer: true } : {}) });
+/** An answer that no agent loop has written, with the events the chat expects. Without `row` no model wrote it. */
+function say(opts, text, { told = [], model = 'SwoopDive', row = null, usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, calls: 0, model: 'SwoopDive' } } = {}) {
   const emit = opts.emit || (() => {}); const messages = [...(opts.messages || []), { role: 'assistant', content: [...(told || []), text].join('\n\n') }];
-  emit({ type: 'model', model }); emit({ type: 'delta', text }); emit({ type: 'usage', usage, model }); emit({ type: 'done', messages, usage }); return messages;
+  emit(named(row, model)); emit({ type: 'delta', text }); emit({ type: 'usage', usage, model }); emit({ type: 'done', messages, usage }); return messages;
 }
 /** What is wrong with the program itself, and so with each of its models: the others are not asked. */
 const GONE = /did not answer|could not be started|is not (?:signed in|installed)/;
@@ -191,7 +193,7 @@ async function quickly(id, rows, { messages, cwd, emit = () => {}, signal = null
     const way = quick.wayFor(row); if ((!way && quickOnly(row)) || (way && dead.has(way.cli))) continue; if (!way) return null; // the order of the rows counts: this one is asked in the ordinary loop
     if (!asked) { asked = true; const no = await own.ask(job.task, signal); if (no === quick.STOPPED) return { out: { status: 'stopped', message: 'Stopped.' }, row, from: '' }; if (no) return { out: { status: 'failed', message: no }, row, from: '' }; }
     if (blind(row)) way.sees = false;
-    emit({ type: 'model', model: row.model });
+    emit(named(row));
     const out = await steps.withHands(id, { signal, pause: pauseController }, (tools) => quick.drive({ way, tools, ...job, emit, tell: own.tell, signal, pauseController, mind: mind.mind(mine) }));
     if (out && out.busy) return { out: { status: 'failed', message: out.busy }, row, from: '' };
     if (out && out.unasked && !(signal && signal.aborted)) { last = last || { out, row, from: way.cli }; if (GONE.test(out.message)) dead.add(way.cli); continue; } // the next model takes it, if there is one

@@ -10,20 +10,19 @@ Akron Code is in active development. This is what you can use today, what we are
 - **Browser Bot and computer use.** The agent can work in your own browser and in desktop apps, asking before risky steps.
 - **Your phone.** Pair your phone to follow a run live, answer questions and approve steps, end-to-end encrypted.
 - **Teammates and automations.** Agents that take on recurring work and check in, and tasks that run on a schedule.
-- **Skills, plugins and marketplaces.** Claude Code plugins and skills work as they are; add a marketplace and install from it.
+- **Skills, plugins and marketplaces.** Claude Code plugins and skills work as they are; add a marketplace and install from it. You can rate a plugin and read what others say about it before you install.
 - **Replies that survive a crash.** A reply cut off by a quit or crash is kept and can be retried, and a coding turn runs the project's checks before it says it is done.
-- **Privacy controls.** No telemetry. Every outside connection is listed in Settings with its own switch, and a local-only mode turns them all off.
+- **Privacy controls.** No telemetry. The connections Akron itself makes are listed in Settings, each optional one with its own switch, and a local-only mode turns all the optional ones off.
 - **Organisations.** Seats, roles, single sign-on, an audit log you can export, and a read-only API for your own tools.
+- **Installs without warnings.** The macOS app is signed and notarized by Apple, and the Windows app from the Microsoft Store is signed by Microsoft.
+- **A pre-release channel.** Choose it in Settings → Runtimes & Updates to be offered new versions early, when there is one.
+- **Optional crash reports.** Off unless you turn them on, and never with your prompts, code or files.
 - **Docs.** A [docs section](/docs/) with a page for every feature, troubleshooting, a plugin and skill authoring guide and the organisation API reference.
 
 ## Building now
 
-- **Installs without warnings.** Signed and notarized builds for macOS and signed builds for Windows, so the system no longer asks you to confirm the first launch, and macOS keeps Akron's permissions across updates.
 - **Phone notifications when the app is closed.** "Akron finished" and "Akron needs your answer" reach your phone even when the Akron app on it is not open. The notification carries no content; what the agent said stays end-to-end encrypted.
-- **Ratings and reviews.** Rate plugins and skills and read what others say about them before you install.
-- **The same quality on every system.** Our automated tester drives the real installed app on macOS today; Windows and Linux are next, and a release goes out only when all three pass.
-- **A beta channel.** Try new versions early from Settings and send problems straight from the app.
-- **Optional crash reports.** Off unless you turn them on, and never with your prompts, code or files.
+- **The same quality on every system.** Every release is installed and started by script on macOS, Windows and Linux. The next goal is that our automated tester, which clicks through the real installed app, does so on all three before each release.
 - **Recordings in the docs.** A short screen recording on every feature page.
 
 ## Next

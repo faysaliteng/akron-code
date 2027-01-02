@@ -73,7 +73,7 @@ const openai = {
     messages: bend.between ? talk.messages.flatMap((m, i, all) => (m.role === 'user' && i && all[i - 1].role === 'tool' ? [{ role: 'assistant', content: 'I see.' }, m] : [m])) : talk.messages,
   }),
   /** A step on a screen needs a quick look, not a long thought. */
-  wish: (model, hard = false, muse = false, deep = false) => (EFFORT.test(model) ? { reasoning_effort: hard ? 'high' : deep ? 'medium' : 'low' } : muse && /deepseek/i.test(model) ? { thinking: { type: 'enabled' } } : /deepseek|glm|kimi|qwen|hy\d/i.test(model) ? { thinking: { type: 'disabled' } } : {}),
+  wish: (model, hard = false, muse = false, deep = false, byEffort = false) => (EFFORT.test(model) ? { reasoning_effort: hard ? 'high' : deep ? 'medium' : 'low' } : byEffort ? (/deepseek|glm|kimi|qwen/i.test(model) ? { reasoning_effort: hard ? 'high' : deep || muse ? 'medium' : 'none' } : {}) : muse && /deepseek/i.test(model) ? { thinking: { type: 'enabled' } } : /deepseek|glm|kimi|qwen|hy\d/i.test(model) ? { thinking: { type: 'disabled' } } : {}),
   read(m) {
     m.first = () => m.calls[0] || null; // the call that is being written, as far as it is there
     return (j) => {

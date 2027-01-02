@@ -8,8 +8,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
-const { sealedEnv } = require('../../test/helpers/sealed-env');
+const { sealedForApp } = require('../../test/helpers/sealed-env');
 
+// The pages of tools that a test build need not have (scripts/licenses.js); release.js asks for all of them.
+const LOCAL = /^(?:python-packages|language-servers)\.txt$/;
 const LIMIT = 90000 * Math.max(1, Number(process.env.AKRON_SLOW) || 1);
 
 /** Where a program has its app part and app.seal: Resources on a Mac, beside it on Windows, ../lib/<name> on Linux. */
@@ -24,7 +26,7 @@ function resourcesOf(bin) {
 
 function start(bin, { shot = '' } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-check-')));
-  const env = sealedEnv(process.env, { root, realHome: os.homedir() });
+  const env = sealedForApp(process.env, { root, realHome: os.homedir() });
   Object.assign(env, { AKRON_COLD_BOOT_CHECK: '1', AKRON_NO_DIALOG: '1', AKRON_DISABLE_DOCTOR: '1', AKRON_TAURI_TRACE: '1', CFFIXED_USER_HOME: env.HOME });
   return new Promise((resolve) => {
     const t0 = Date.now(); let out = ''; let hung = false;
@@ -66,9 +68,18 @@ async function check(bin, { oneByte = false, shot = '' } = {}) {
   return good;
 }
 
-module.exports = { check, resourcesOf };
+/** The licence pages that are not beside the app. An AppImage and the portable version hold their files inside: null. */
+function licences(bin, platform = process.platform) {
+  let dir; try { dir = resourcesOf(bin); } catch (_) { return null; }
+  return require('../licenses').faults(path.join(dir, 'licenses'), platform).filter((f) => !LOCAL.test(f));
+}
+
+module.exports = { check, resourcesOf, licences };
 if (require.main === module) {
   const a = process.argv.slice(2); const i = a.indexOf('--shot');
   if (!a[0] || !fs.existsSync(a[0])) { console.error(`no program ${a[0] || ''}`); process.exit(1); }
+  const away = licences(path.resolve(a[0]));
+  if (away && away.length) { console.error(`FAIL licence pages are missing beside the app: ${away.join(', ')}`); process.exit(1); }
+  if (away) console.log('ok   the licences of all parts are beside the app');
   check(path.resolve(a[0]), { oneByte: a.includes('--one-byte'), shot: i >= 0 ? path.resolve(a[i + 1]) : '' }).then((ok) => process.exit(ok ? 0 : 1), (e) => { console.error(e.stack); process.exit(1); });
 }

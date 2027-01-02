@@ -58,7 +58,7 @@ test('1b complete(): system and user text are scrubbed before they are sent', as
 test('1b chat() and recap() go through the same scrub', async () => {
   tiny._resetBackoff();
   const r = recorder((body) => (body.schema ? { ok: true, json: { summary: 'Done.', prompts: ['Run the tests', 'Show the diff', 'Commit it'] } } : { ok: true, text: 'Hi!' }));
-  await tiny.chat([{ role: 'system', content: 'You are Akron Code.' }, { role: 'user', content: `hi, I am ${EMAIL}` }], { call: r.call });
+  await tiny.chat([{ role: 'system', content: 'You are Akron Code.' }, { role: 'user', content: `hi, I am ${EMAIL}` }], { call: r.call, words: `hi, I am ${EMAIL}` });
   await tiny.recap(`USER: deploy with ${KEY}\n\nASSISTANT: deployed`, { call: r.call });
   assert.equal(r.calls.length, 2);
   for (const c of r.calls) {
@@ -71,7 +71,7 @@ test('1b fails closed: a scrubber that fails means nothing is sent and the calle
   t.mock.method(ds, 'clean', () => '');
   const r = recorder();
   await assert.rejects(tiny.complete({ system: 's', user: 'hello there', call: r.call }), /could not be cleaned/);
-  await assert.rejects(tiny.chat([{ role: 'user', content: 'how are you?' }], { call: r.call }), /could not be cleaned/);
+  await assert.rejects(tiny.chat([{ role: 'user', content: 'how are you?' }], { call: r.call, words: 'how are you?' }), /could not be cleaned/);
   assert.equal(r.calls.length, 0, 'no request');
   assert.equal(tiny.status().pausedUntil, 0, 'a scrub failure does not pause Tiny');
   ds.clean.mock.mockImplementation(() => { throw new Error('scrubber crashed'); });
@@ -110,7 +110,7 @@ test('1a llm lean turn on a local model: Tiny is not asked, the local model answ
   t.mock.method(tiny, 'chat', async () => { asked += 1; return { role: 'assistant', content: 'tiny', tool_calls: [], finish_reason: 'stop', model: 'Akron Tiny', usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, local: true } }; });
   try {
     const row = llm.normalizeProvider({ baseURL: fp.baseURL, apiKey: 'x', model: 'llama3.1' });
-    const out = await llm.chatWithFailover({ list: [row], getIndex: () => 0, setIndex: () => {}, messages: [{ role: 'system', content: 'short' }, { role: 'user', content: 'how are you?' }], emit: () => {}, leanTurn: true });
+    const out = await llm.chatWithFailover({ list: [row], getIndex: () => 0, setIndex: () => {}, messages: [{ role: 'system', content: 'short' }, { role: 'user', content: 'how are you?' }], emit: () => {}, leanTurn: true, localModel: true });
     assert.equal(asked, 0, 'Tiny was not asked');
     assert.equal(out.content, 'from the local model');
     assert.equal(fp.bodies.length, 1);
@@ -165,7 +165,11 @@ test('1a replyRecap: a local-model chat gets { ok: false } (its own model writes
   const cloud = featuresHandlers({ transport: 'anthropic', model: 'claude-sonnet-5' }).get('autobot:replyRecap');
   assert.deepEqual(await cloud({}, { recent: 'r', provider: { providerId: 'lmstudio', model: 'q' } }), { ok: false });
   assert.equal(asked, 0);
-  const r = await cloud({}, { recent: 'USER: x\n\nASSISTANT: y' });
+  // A window that does not say which model the chat has, or says that the reply was written on this computer: nothing goes.
+  assert.deepEqual(await cloud({}, { recent: 'USER: x\n\nASSISTANT: y' }), { ok: false });
+  assert.deepEqual(await cloud({}, { recent: 'r', provider: { transport: 'anthropic', model: 'claude-sonnet-5' }, ownComputer: true }), { ok: false });
+  assert.equal(asked, 0);
+  const r = await cloud({}, { recent: 'USER: x\n\nASSISTANT: y', provider: { transport: 'anthropic', model: 'claude-sonnet-5' } });
   assert.equal(r.ok, true);
   assert.equal(asked, 1);
 });

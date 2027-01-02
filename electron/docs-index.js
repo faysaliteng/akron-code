@@ -6,6 +6,8 @@
 //   - robots.txt is read first and obeyed (Allow/Disallow, longest match wins, Crawl-delay up to 10 s);
 //     a robots.txt that cannot be read because the server fails (5xx, network) means "do not crawl"
 //   - one request at a time, at least DEFAULT_DELAY_MS apart; page, size and chunk caps
+//   - a page that gets no answer at all (the network is away) is asked for again after growing pauses; then the crawl
+//     waits with what it has and is tried again ever more seldom, for about a day
 //   - only links that stay under the starting URL's path on the same host are followed; no query strings
 //   - the Network & Privacy switch "Docs indexing" (net-policy `docsIndexing`) is checked before the
 //     crawl and before every request
@@ -14,6 +16,7 @@
 // (embedder.embedSparse384) for a second opinion, so search needs no network and no model.
 // `@docs:<name>` attaches the best chunks for the message (turn-mentions.js).
 
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -29,15 +32,27 @@ const CHUNK_CHARS = 1500;
 const DEFAULT_DELAY_MS = 400;
 const MAX_CRAWL_DELAY_MS = 10000;
 const REQUEST_TIMEOUT_MS = 15000;
+const WATCH_MS = 1000; // how often a crawl looks whether it was stopped or removed by another Akron
+const BEAT_MS = 20 * 1000; // how often it says that it is alive
+const BEAT_OLD_MS = 5 * 60 * 1000;
+const BEAT_AHEAD_MS = 60 * 1000; // a beat further in the future than this was written while the clock was wrong
+// No answer at all (no network, no such host, a time-out) is not an answer like 404: the page is asked for again.
+const PAUSE_MS = 2000; // the pause after the first page without an answer; it doubles with every further one in a row
+const NO_ANSWERS = 5; // so many in a row, and the crawl waits for the network: "interrupted", its frontier kept
+const RETRY_MS = 60 * 1000; // then this Akron tries again by itself: after a minute, two, four … an hour
+const RETRY_STEPS = 60; // the longest wait, in RETRY_MS
+const MAX_TRIES = 30; // about a day; a site that is gone is not asked for ever
+const PAGE_TRIES = 3; // after so many tries a page without an answer on a site that does answer is skipped
 const SKIP_EXT = /\.(png|jpe?g|gif|svg|webp|ico|bmp|pdf|zip|gz|tgz|tar|bz2|7z|dmg|exe|msi|mp4|mp3|wav|webm|mov|woff2?|ttf|otf|eot|css|js|mjs|map|json|xml|rss|atom|wasm)$/i;
 
 const docsDir = () => path.join(process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot'), 'docs-index');
 
 // ---------- names and URLs ----------
 
-/** A source name as used in `@docs:<name>`: lower case letters, digits, dot, dash, underscore. */
+/** A source name as used in `@docs:<name>`: lower case letters, digits, dot, dash, underscore. The end is trimmed
+ *  after the cut, so that the name of a name is the same name. */
 function slugName(name) {
-  return String(name || '').trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 40);
+  return String(name || '').trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+/, '').slice(0, 40).replace(/[-.]+$/, '');
 }
 
 /** The start URL, normalised, and the prefix every crawled page must start with. */
@@ -168,7 +183,7 @@ function robotsAllows(robots, pathWithQuery) {
 // ---------- fetching ----------
 
 const sleep = (ms, signal) => new Promise((resolve) => {
-  if (!ms) return resolve();
+  if (!ms || (signal && signal.aborted)) return resolve();
   const t = setTimeout(resolve, ms);
   if (signal) signal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
 });
@@ -324,17 +339,54 @@ function db() {
     CREATE TABLE IF NOT EXISTS vecs (id INTEGER PRIMARY KEY, source TEXT NOT NULL, vec BLOB);
     CREATE INDEX IF NOT EXISTS vecs_source ON vecs(source);
   `);
-  // Where an unfinished crawl stopped (the pages still to fetch), so it can resume after a quit.
-  if (!d.prepare('PRAGMA table_info(sources)').all().some((c) => c.name === 'frontier')) d.exec('ALTER TABLE sources ADD COLUMN frontier TEXT');
-  // A crawl that was running when Akron quit is marked interrupted; resumeInterrupted() (shortly after
-  // start, and on the next @docs use) carries on from its saved frontier.
-  d.prepare("UPDATE sources SET status = 'interrupted' WHERE status IN ('indexing', 'queued')").run();
+  // frontier: where an unfinished crawl stopped (the pages still to fetch), so it can resume after a quit.
+  // crawler: the ticket of the crawl that is at work, "<process>:<random>"; beat_at: when that crawl last said that it
+  // is alive; wish: 'stop' when another Akron was asked to stop it.
+  const there = new Set(d.prepare('PRAGMA table_info(sources)').all().map((c) => c.name));
+  for (const [col, type] of [['frontier', 'TEXT'], ['crawler', 'TEXT'], ['beat_at', 'INTEGER'], ['wish', 'TEXT']]) {
+    if (!there.has(col)) try { d.exec(`ALTER TABLE sources ADD COLUMN ${col} ${type}`); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; } // another Akron was first
+  }
+  markInterrupted(d);
   dbInst = d;
   dbFile = file;
   return d;
 }
 
-function closeDb() { if (dbInst) { try { dbInst.close(); } catch (_) {} } dbInst = null; dbFile = ''; }
+/** Does somebody still crawl this row? Another Akron (the app, the `akron` command, a server) may be at it. */
+function beingCrawled(r) {
+  const ticket = String(r.crawler || '');
+  const pid = Number(ticket.split(':')[0]) || 0;
+  if (!pid) return false;
+  if (pid === process.pid) return Boolean(running.get(r.name) && running.get(r.name).ticket === ticket);
+  const beat = Number(r.beat_at) || 0;
+  // A later program can have the same number: it does not write, and nothing that ran before this computer started does.
+  // Nor is a beat from the future one: the clock was wrong then, and a crawl that lives corrects its beat in a second.
+  if (Date.now() - beat > BEAT_OLD_MS || beat > Date.now() + BEAT_AHEAD_MS || beat < Date.now() - os.uptime() * 1000) return false;
+  try { process.kill(pid, 0); return true; } catch (e) { return Boolean(e && e.code === 'EPERM'); }
+}
+/** A crawl whose Akron has quit is marked interrupted; resumeInterrupted() (shortly after start, and on the next
+ *  @docs use) carries on from its saved frontier. One that another Akron is working on is left alone: it was
+ *  marked too, and then the same site was fetched twice. */
+function markInterrupted(d) {
+  for (const r of d.prepare("SELECT name, crawler, beat_at, wish, frontier FROM sources WHERE status IN ('indexing', 'queued')").all()) {
+    if (beingCrawled(r)) continue;
+    const stop = r.wish === 'stop'; // its Akron quit before it saw the wish
+    d.prepare(`UPDATE sources SET status = ?${stop ? ', frontier = NULL, crawler = NULL' : ''}, wish = NULL WHERE name = ? AND crawler IS ? AND beat_at IS ? AND status IN ('indexing', 'queued')`).run(stop ? stoppedAs(r) : 'interrupted', r.name, r.crawler, r.beat_at);
+  }
+}
+
+/** One change to the index as a whole; `ticket`: only while that crawl still owns the source. False: it does not. */
+function inOne(d, name, ticket, change) {
+  d.exec('BEGIN IMMEDIATE');
+  try {
+    const mine = !ticket || Boolean(d.prepare('SELECT 1 FROM sources WHERE name = ? AND crawler = ?').get(name, ticket));
+    if (mine) change();
+    d.exec('COMMIT');
+    return mine;
+  } catch (e) { try { d.exec('ROLLBACK'); } catch (_) {} throw e; }
+}
+
+function closeDb() { clearTimeout(retryTimer); if (dbInst) { try { dbInst.close(); } catch (_) {} } dbInst = null; dbFile = ''; }
 
 const rowToSource = (r) => r && ({
   name: r.name, url: r.url, prefix: r.prefix, status: r.status || 'ready', pages: Number(r.pages) || 0, chunks: Number(r.chunks) || 0,
@@ -343,11 +395,19 @@ const rowToSource = (r) => r && ({
 });
 
 function listSources() {
+  markInterrupted(db());
   return db().prepare('SELECT * FROM sources ORDER BY name').all().map(rowToSource);
 }
 
+/** The name a source is stored under. As given first: older versions stored names that slugName now makes shorter. */
+function storedName(d, name) {
+  const given = String(name || '');
+  return d.prepare('SELECT 1 FROM sources WHERE name = ?').get(given) ? given : slugName(given);
+}
+
 function getSource(name) {
-  return rowToSource(db().prepare('SELECT * FROM sources WHERE name = ?').get(slugName(name)));
+  const d = db();
+  return rowToSource(d.prepare('SELECT * FROM sources WHERE name = ?').get(storedName(d, name)));
 }
 
 function clearSourceRows(d, name) {
@@ -366,10 +426,13 @@ function blobVec(b) {
   return Array.from(new Float32Array(buf.buffer, buf.byteOffset, Math.floor(buf.byteLength / 4)));
 }
 
-function storePage(d, name, url, doc) {
+/** Save one page (`first`: in place of the old index). `andRow(passages)` writes the counts and the frontier in the same
+ *  step: a crawl killed between the two had the page, but not its links. Returns the number of passages, or -1 when the
+ *  crawl lost the source. */
+function storePage(d, name, ticket, url, doc, first, andRow) {
   const pieces = chunkDoc(doc);
-  d.exec('BEGIN');
-  try {
+  const saved = inOne(d, name, ticket, () => {
+    if (first) clearSourceRows(d, name);
     d.prepare('INSERT INTO pages (source, url, title) VALUES (?, ?, ?)').run(name, url, doc.title || '');
     const insChunk = d.prepare('INSERT INTO chunks (source, url, title, heading, body) VALUES (?, ?, ?, ?, ?)');
     const insVec = d.prepare('INSERT INTO vecs (id, source, vec) VALUES (?, ?, ?)');
@@ -377,80 +440,153 @@ function storePage(d, name, url, doc) {
       const r = insChunk.run(name, url, doc.title || '', c.heading || '', c.body);
       insVec.run(Number(r.lastInsertRowid), name, vecBlob(`${doc.title} ${c.heading} ${c.body}`));
     }
-    d.exec('COMMIT');
-  } catch (e) { try { d.exec('ROLLBACK'); } catch (_) {} throw e; }
-  return pieces.length;
+    andRow(pieces.length);
+  });
+  return saved ? pieces.length : -1;
 }
 
 // ---------- crawl ----------
 
-const running = new Map(); // name -> AbortController
+const running = new Map(); // name -> { ticket, ctl } of the crawl in this process
 
 function netAllowed() { return require('./net-policy').allowed('docsIndexing'); }
 
 const MAX_FRONTIER = 3000;
 
-/** The saved frontier of an interrupted crawl: { queue: [url] } or null. */
-function readFrontier(d, name) {
-  const r = d.prepare('SELECT frontier FROM sources WHERE name = ?').get(name);
-  if (!r || !r.frontier) return null;
-  try { const f = JSON.parse(r.frontier); return f && Array.isArray(f.queue) ? { queue: f.queue.filter((u) => typeof u === 'string').slice(0, MAX_FRONTIER) } : null; } catch (_) { return null; }
+/**
+ * The saved frontier of an unfinished crawl, or null: { queue: [url], before, tries, next }.
+ * before: there until the crawl has saved its first page, so the index still holds the old pages; the status to go back
+ *   to ('ready', 'partial' or ''). null: the pages are this crawl's own (older versions never wrote it).
+ * tries, next: the site gave no answer; how often that was so in a row, and when it is asked again.
+ */
+function readFrontier(text) {
+  try {
+    const f = JSON.parse(text);
+    if (!f || !Array.isArray(f.queue)) return null;
+    return { queue: f.queue.filter((u) => typeof u === 'string').slice(0, MAX_FRONTIER), before: typeof f.before === 'string' ? f.before : null, tries: Number(f.tries) || 0, next: Number(f.next) || 0 };
+  } catch (_) { return null; }
 }
+const writeFrontier = (queue, more) => JSON.stringify({ queue: queue.slice(0, MAX_FRONTIER), ...more });
+/** What a source is after Stop: what it was, when the old index is still whole, else stopped. */
+const stoppedAs = (row) => (readFrontier(row.frontier) || {}).before || 'stopped';
+/** Stop for a crawl that waits to be carried on. Without its ticket one that still lives (after a sleep) ends as well. */
+function stopWaiting(d, name) {
+  const row = d.prepare("SELECT crawler, frontier FROM sources WHERE name = ? AND status = 'interrupted'").get(name);
+  if (row) d.prepare("UPDATE sources SET status = ?, frontier = NULL, crawler = NULL, wish = NULL, error = NULL WHERE name = ? AND status = 'interrupted' AND crawler IS ?").run(stoppedAs(row), name, row.crawler);
+}
+
+/** The moment a waiting source is asked again. Never further away than the longest wait: the clock may have been wrong. */
+const waitFor = (f) => Math.min(RETRY_MS * RETRY_STEPS, Math.max(0, f.next - Date.now()));
+
+let retryTimer = null;
+/**
+ * While sources wait for their site, this Akron asks again by itself when the next one's time has come. The timer keeps
+ * no process alive, and there is none when nothing waits. retryMs: tests pass a short one.
+ */
+function retryLater({ fetchImpl, lookup, delayMs, pauseMs, retryMs = RETRY_MS } = {}) {
+  clearTimeout(retryTimer);
+  if (!dbInst) return; // closed meanwhile
+  let wait = retryMs;
+  try {
+    // Also one that another Akron is trying right now: that one may quit before it gets an answer.
+    const waiting = dbInst.prepare("SELECT frontier FROM sources WHERE status IN ('interrupted', 'indexing')").all().map((r) => readFrontier(r.frontier)).filter((f) => f && f.tries);
+    if (!waiting.length) return;
+    wait = Math.max(retryMs, Math.min(...waiting.map(waitFor)));
+  } catch (_) { /* the index is busy: looked at again in a minute */ }
+  retryTimer = setTimeout(() => { resumeInterrupted({ fetchImpl, lookup, delayMs, pauseMs, retryMs, due: true }).catch(() => {}); }, wait);
+  if (retryTimer.unref) retryTimer.unref();
+}
+
+const newTicket = () => `${process.pid}:${crypto.randomBytes(8).toString('hex')}`;
 
 /**
  * Crawl one source into the index. Resolves when done (callers that start it from the UI do not wait).
  * opts: fetchImpl (tests pass one; default the global fetch), delayMs (tests 0), maxPages, lookup (DNS, tests),
- * resume (carry on from the saved frontier of an interrupted crawl, keeping the pages already indexed).
+ * pauseMs and retryMs (tests pass short ones), ticket (the row was added with it: it is this crawl's already),
+ * resume (carry on from the saved frontier of an interrupted crawl, keeping the pages already indexed),
+ * asked (somebody used the docs: such a try does not count towards MAX_TRIES).
  */
 async function crawlSource(name, opts = {}) {
   const d = db();
   const src = getSource(name);
   if (!src) return { ok: false, error: 'No docs source named ' + name };
   const np = require('./net-policy');
-  const setStatus = (patch) => {
+  const mineNow = running.get(src.name);
+  const row = d.prepare('SELECT name, status, crawler, beat_at, frontier FROM sources WHERE name = ?').get(src.name);
+  // A crawl of this process whose ticket is gone (another Akron removed the source) is over; it just has not seen it yet.
+  const mineHolds = Boolean(mineNow && mineNow.ticket === row.crawler);
+  if (mineNow && !mineHolds) mineNow.ctl.abort();
+  const ticket = opts.ticket || newTicket();
+  if (row.crawler !== ticket) {
+    if (mineHolds ? !mineNow.ctl.signal.aborted : /^(indexing|queued)$/.test(row.status) && beingCrawled(row)) return { ok: false, other: true, error: 'Already indexing.' };
+    if (opts.resume && row.status !== 'interrupted') return { ok: false, other: true, error: 'Nothing to carry on.' };
+    // The crawl takes the source in one step: of two Akrons that want it at the same moment, one gets it. From here on
+    // it writes only while it holds the ticket, so a source that was removed, added again or taken over stays clean.
+    const got = d.prepare("UPDATE sources SET status = 'indexing', crawler = ?, beat_at = ?, wish = NULL WHERE name = ? AND status IS ? AND crawler IS ? AND beat_at IS ?").run(ticket, Date.now(), src.name, row.status, row.crawler, row.beat_at);
+    if (Number(got.changes) !== 1) return { ok: false, other: true, error: 'Already indexing.' };
+  }
+  const setStatus = (change) => {
+    const patch = { ...change, beat_at: Date.now() };
     const keys = Object.keys(patch);
-    d.prepare(`UPDATE sources SET ${keys.map((k) => k + ' = ?').join(', ')} WHERE name = ?`).run(...keys.map((k) => patch[k]), src.name);
+    d.prepare(`UPDATE sources SET ${keys.map((k) => k + ' = ?').join(', ')} WHERE name = ? AND crawler = ?`).run(...keys.map((k) => patch[k]), src.name, ticket);
   };
   if (!netAllowed()) { setStatus({ status: 'error', error: np.offMessage('docsIndexing') }); return { ok: false, error: np.offMessage('docsIndexing') }; }
   const scope = crawlScope(src.url);
   if (!scope) { setStatus({ status: 'error', error: 'Not an http(s) URL.' }); return { ok: false, error: 'Not an http(s) URL.' }; }
-  if (running.has(src.name)) return { ok: false, error: 'Already indexing.' };
   const ctl = new AbortController();
-  running.set(src.name, ctl);
   const signal = ctl.signal;
   const fetchImpl = opts.fetchImpl || globalThis.fetch;
   const maxPages = Math.min(HARD_MAX_PAGES, Math.max(1, Number(opts.maxPages || src.maxPages) || DEFAULT_MAX_PAGES));
   const baseDelay = opts.delayMs != null ? Math.max(0, Number(opts.delayMs) || 0) : DEFAULT_DELAY_MS;
-  const frontier = opts.resume && src.status === 'interrupted' ? readFrontier(d, src.name) : null;
+  const frontier = opts.resume ? readFrontier(row.frontier) : null;
   let pages = 0; let chunks = 0; let bytes = 0; let skipped = 0;
-  let queue = [scope.start];
+  let queue = frontier ? frontier.queue : [scope.start];
   let seen = new Set(queue);
-  if (frontier) {
-    // Carry on: the stored pages stay (each was saved in one transaction), the counts come from the tables.
-    const done = d.prepare('SELECT url FROM pages WHERE source = ?').all(src.name).map((r) => r.url);
-    pages = done.length;
-    chunks = Number((d.prepare('SELECT COUNT(*) AS n FROM chunks WHERE source = ?').get(src.name) || {}).n) || 0;
-    bytes = src.bytes; skipped = src.skipped;
-    seen = new Set([...done, ...frontier.queue]);
-    queue = frontier.queue.filter((u) => !done.includes(u) && inScope(u, scope) && u.startsWith(scope.origin));
-    setStatus({ status: 'indexing', pages, chunks, error: null });
-  } else {
-    // The old rows (and their counts) stay until robots.txt and a first page have been read, so an offline
-    // or refused re-index does not destroy a working index.
-    setStatus({ status: 'indexing', error: null, frontier: JSON.stringify({ queue }) });
-  }
-  let needClear = !frontier;
+  // The pages in the index are of an earlier crawl until the first page of this one is saved; `before` says so in the frontier.
+  let needClear = !frontier || frontier.before != null;
+  const before = frontier ? frontier.before : (/^(ready|partial)$/.test(src.status) ? src.status : '');
   const restoreOld = (msg) => {
     if (!needClear) return false;
-    const keep = src.status === 'ready' || src.status === 'partial' ? src.status : 'error';
-    setStatus({ status: keep, pages: src.pages, chunks: src.chunks, bytes: src.bytes, skipped: src.skipped, frontier: null, error: msg ? String(msg).slice(0, 400) : null });
+    setStatus({ status: before || (msg ? 'error' : 'stopped'), pages: src.pages, chunks: src.chunks, bytes: src.bytes, skipped: src.skipped, frontier: null, error: msg ? String(msg).slice(0, 400) : null });
     return true;
   };
+  /** How far it is, for a crawl that may be cut off here. */
+  const sofar = (more) => (needClear ? { frontier: writeFrontier(queue, { before, ...more }) } : { pages, chunks, bytes, skipped, frontier: writeFrontier(queue, more) });
+  let tries = frontier ? frontier.tries : 0;
+  const pauseMs = opts.pauseMs != null ? Number(opts.pauseMs) || 0 : PAUSE_MS;
+  const noAnswer = (msg) => Object.assign(new Error(msg), { noAnswer: true });
   let lastAt = 0;
   const hostState = {};
   const lookup = opts.lookup || defaultLookup;
   const rethrowRefused = (e) => { if (e && e.hostRefused) throw e; return { status: 0, error: e }; };
+  // Alive, and is it still wanted? Asked beside the crawl, so that a slow page or a long wait between pages changes nothing.
+  let beatAt = Date.now();
+  const watch = setInterval(() => {
+    try {
+      const r = d.prepare('SELECT wish, status FROM sources WHERE name = ? AND crawler = ?').get(src.name, ticket);
+      if (!r || r.wish === 'stop') { ctl.abort(); return; }
+      // Called interrupted after this computer slept: it goes on here. The clock may also have been set back.
+      if (Math.abs(Date.now() - beatAt) >= BEAT_MS || r.status === 'interrupted') { d.prepare("UPDATE sources SET beat_at = ?, status = 'indexing' WHERE name = ? AND crawler = ?").run(Date.now(), src.name, ticket); beatAt = Date.now(); }
+    } catch (_) { /* the index is busy or closed for a moment: asked again in a second */ }
+  }, WATCH_MS);
+  if (watch.unref) watch.unref();
+  running.set(src.name, { ticket, ctl });
   try {
+    if (frontier) queue = queue.filter((u) => inScope(u, scope) && u.startsWith(scope.origin));
+    if (!needClear) {
+      // Carry on: the stored pages stay (each was saved in one transaction), the counts come from the tables.
+      const done = d.prepare('SELECT url FROM pages WHERE source = ?').all(src.name).map((r) => r.url);
+      pages = done.length;
+      chunks = Number((d.prepare('SELECT COUNT(*) AS n FROM chunks WHERE source = ?').get(src.name) || {}).n) || 0;
+      bytes = src.bytes; skipped = src.skipped;
+      seen = new Set([...done, ...frontier.queue]);
+      queue = queue.filter((u) => !done.includes(u));
+      setStatus({ status: 'indexing', pages, chunks, error: null });
+    } else {
+      // The old rows (and their counts) stay until robots.txt and a first page have been read, so an offline
+      // or refused re-index does not destroy a working index.
+      setStatus({ status: 'indexing', error: null, ...(frontier ? {} : sofar()) });
+    }
     // robots.txt first.
     let robots = { rules: [], delayMs: 0 };
     let rr = null;
@@ -466,24 +602,35 @@ async function crawlSource(name, opts = {}) {
       nu.hash = '';
       robotsUrl = nu.toString();
     }
+    if (signal.aborted) throw new Error('stopped');
     if (rr.status >= 300 && rr.status < 400) throw new Error(`robots.txt of ${scope.origin} could not be read (HTTP ${rr.status}), so the site is not crawled.`);
     if (rr.status === 200) robots = parseRobots(rr.text);
-    else if (rr.status === 0 || rr.status >= 500) throw new Error(`robots.txt of ${scope.origin} could not be read (${rr.status ? 'HTTP ' + rr.status : 'no answer'}), so the site is not crawled.`);
+    else if (rr.status === 0 || rr.status >= 500) {
+      const msg = `robots.txt of ${scope.origin} could not be read (${rr.status ? 'HTTP ' + rr.status : 'no answer'}), so the site is not crawled.`;
+      throw src.status === 'interrupted' ? noAnswer(msg) : new Error(msg); // a crawl begun just now says so at once
+    }
     // 4xx: no robots.txt, everything allowed (RFC 9309).
     const delay = Math.max(baseDelay, robots.delayMs || 0);
-    while (queue.length && pages < maxPages && chunks < MAX_CHUNKS && bytes < MAX_SOURCE_BYTES) {
+    /** One request, politely late (never later than that: the clock may have been set back). */
+    const ask = async (u) => {
+      const wait = Math.min(delay, delay - (Date.now() - lastAt));
+      if (wait > 0) await sleep(wait, signal);
       if (signal.aborted) throw new Error('stopped');
       if (!netAllowed()) throw new Error(np.offMessage('docsIndexing'));
+      const r = await fetchOnce(u, { fetchImpl, signal, hostState, lookup }).catch(rethrowRefused);
+      lastAt = Date.now();
+      if (signal.aborted) throw new Error('stopped'); // a request given up is not a page without an answer
+      return r;
+    };
+    let unanswered = []; // the pages that got no answer, in a row
+    while (queue.length && pages < maxPages && chunks < MAX_CHUNKS && bytes < MAX_SOURCE_BYTES) {
+      if (signal.aborted) throw new Error('stopped');
       let url = queue.shift();
       const u0 = new URL(url);
       if (!robotsAllows(robots, u0.pathname + u0.search)) { skipped++; continue; }
       let res = null;
       for (let hop = 0; hop < 5; hop++) {
-        const wait = delay - (Date.now() - lastAt);
-        if (wait > 0) await sleep(wait, signal);
-        if (signal.aborted) throw new Error('stopped');
-        res = await fetchOnce(url, { fetchImpl, signal, hostState, lookup }).catch(rethrowRefused);
-        lastAt = Date.now();
+        res = await ask(url);
         if (res.status >= 300 && res.status < 400 && res.location) {
           let next;
           try { next = new URL(res.location, url); next.hash = ''; next = next.toString(); } catch (_) { res = null; break; }
@@ -496,17 +643,26 @@ async function crawlSource(name, opts = {}) {
         }
         break;
       }
+      const later = res && (res.status === 429 || res.status === 503); // the site says itself: not now
+      if (res && (res.status === 0 || later)) {
+        // Put back, behind the others: one page that never answers does not keep them waiting.
+        queue.push(url);
+        unanswered.push(url);
+        if (unanswered.length < NO_ANSWERS) { await sleep(pauseMs * 2 ** (unanswered.length - 1), signal); continue; }
+        if (tries < PAGE_TRIES || !(await ask(robotsUrl)).status) throw noAnswer(`${scope.origin} ${later ? `asks for a pause (HTTP ${res.status})` : 'gives no answer'}${pages ? '; the pages so far are kept' : ''}.`);
+        // It went on like this for several tries, and the site itself does answer: it is these pages, not the network.
+        skipped += new Set(unanswered).size;
+        queue = queue.filter((u) => !unanswered.includes(u));
+        unanswered = [];
+        continue;
+      }
+      unanswered = []; tries = 0;
       if (!res || res.status !== 200) { skipped++; continue; }
       const isHtml = /text\/html|application\/xhtml/.test(res.type);
       const isText = /text\/(plain|markdown|x-markdown)/.test(res.type);
       if (!isHtml && !isText) { skipped++; continue; }
       const doc = isHtml ? htmlToDoc(res.text, url) : textToDoc(res.text);
       bytes += Buffer.byteLength(res.text || '', 'utf8');
-      if (doc.text.length >= 40) {
-        if (needClear) { clearSourceRows(d, src.name); needClear = false; setStatus({ pages: 0, chunks: 0, bytes: 0, skipped: 0 }); }
-        chunks += storePage(d, src.name, url, doc);
-        pages++;
-      } else skipped++;
       for (const link of doc.links) {
         let l;
         try { const lu = new URL(link); lu.hash = ''; if (lu.search) continue; l = lu.toString(); } catch (_) { continue; }
@@ -515,55 +671,83 @@ async function crawlSource(name, opts = {}) {
         if (seen.size > maxPages * 20) break;
         queue.push(l);
       }
-      setStatus({ pages, chunks, bytes, skipped, frontier: JSON.stringify({ queue: queue.slice(0, MAX_FRONTIER) }) });
+      if (doc.text.length >= 40) {
+        const n = storePage(d, src.name, ticket, url, doc, needClear, (more) => setStatus({ pages: pages + 1, chunks: chunks + more, bytes, skipped, frontier: writeFrontier(queue) }));
+        if (n < 0) throw new Error('stopped'); // removed, or taken over by another Akron
+        needClear = false;
+        chunks += n;
+        pages++;
+      } else { skipped++; setStatus(sofar()); }
       if (opts.onProgress) { try { opts.onProgress({ name: src.name, pages, chunks }); } catch (_) {} }
     }
+    if (signal.aborted) throw new Error('stopped'); // at the last page known so far: not "ready"
     if (!pages && restoreOld('No pages could be indexed under ' + scope.prefix + '; the earlier index was kept.')) return { ok: false, pages: 0, chunks: 0, skipped, error: 'No pages could be indexed.' };
     const status = pages ? 'ready' : 'error';
     setStatus({ status, pages, chunks, bytes, skipped, indexed_at: Date.now(), frontier: null, error: pages ? null : 'No pages could be indexed under ' + scope.prefix });
     return { ok: pages > 0, pages, chunks, skipped, error: pages ? undefined : 'No pages could be indexed.' };
   } catch (e) {
-    const msg = String((e && e.message) || e);
+    let msg = String((e && e.message) || e);
     const stopped = msg === 'stopped';
+    if (e && e.noAnswer) {
+      tries = Math.max(1, tries + (opts.asked ? 0 : 1));
+      if (tries < MAX_TRIES) {
+        msg += ' Akron tries again by itself.';
+        const next = Date.now() + (opts.retryMs || RETRY_MS) * Math.min(RETRY_STEPS, 2 ** (tries - 1));
+        try {
+          setStatus({ status: 'interrupted', error: msg, ...sofar({ tries, next }) });
+          // Another Akron was asked to stop it in the last second, and the watcher above had no time to see it.
+          const r = d.prepare('SELECT wish FROM sources WHERE name = ? AND crawler = ?').get(src.name, ticket);
+          if (r && r.wish === 'stop') { stopWaiting(d, src.name); msg = 'Stopped.'; }
+        } catch (_) {}
+        retryLater(opts);
+        return { ok: false, pages, chunks, error: msg };
+      }
+      msg += ` Akron asked ${tries} times and has given up; re-index these docs when the site is back.`;
+    }
     try { if (restoreOld(stopped ? null : msg)) return { ok: false, pages: 0, chunks: 0, error: stopped ? 'Stopped.' : msg }; } catch (_) {}
     try { if (getSource(src.name)) setStatus({ status: stopped ? 'stopped' : (pages ? 'partial' : 'error'), pages, chunks, bytes, skipped, indexed_at: Date.now(), frontier: null, error: stopped ? null : msg.slice(0, 400) }); } catch (_) {}
     return { ok: false, pages, chunks, error: stopped ? 'Stopped.' : msg };
   } finally {
-    running.delete(src.name);
+    clearInterval(watch);
+    if (running.get(src.name) && running.get(src.name).ticket === ticket) running.delete(src.name);
   }
 }
 
 /** Add a source and start indexing it. With `wait` the promise resolves when the crawl ends. */
-async function addSource({ name, url, maxPages, wait = false, fetchImpl, delayMs, lookup } = {}) {
+async function addSource({ name, url, maxPages, wait = false, ...how } = {}) {
   const scope = crawlScope(url);
   if (!scope) return { ok: false, error: 'Enter a full http(s) address, for example https://react.dev/reference/react' };
   const slug = slugName(name) || slugName(new URL(scope.start).hostname.replace(/^www\./, '').split('.')[0]);
   if (!slug) return { ok: false, error: 'Enter a short name for these docs.' };
   if (!netAllowed()) return { ok: false, error: require('./net-policy').offMessage('docsIndexing') };
-  const d = db();
-  if (d.prepare('SELECT 1 FROM sources WHERE name = ?').get(slug)) return { ok: false, error: `Docs named "${slug}" already exist. Pick another name or re-index them.` };
   const mp = Math.min(HARD_MAX_PAGES, Math.max(1, Number(maxPages) || DEFAULT_MAX_PAGES));
-  d.prepare('INSERT INTO sources (name, url, prefix, status, max_pages, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(slug, scope.start, scope.prefix, 'queued', mp, Date.now());
-  const job = crawlSource(slug, { fetchImpl, delayMs, lookup });
+  // The row has its crawl's ticket from the first moment: without one another Akron called it interrupted before the
+  // crawl could take it. And of two that add the same name at once, one is told that it exists.
+  const ticket = newTicket();
+  const put = db().prepare("INSERT INTO sources (name, url, prefix, status, max_pages, created_at, crawler, beat_at) VALUES (?, ?, ?, 'indexing', ?, ?, ?, ?) ON CONFLICT (name) DO NOTHING").run(slug, scope.start, scope.prefix, mp, Date.now(), ticket, Date.now());
+  if (Number(put.changes) !== 1) return { ok: false, error: `Docs named "${slug}" already exist. Pick another name or re-index them.` };
+  const job = crawlSource(slug, { ...how, ticket });
   if (wait) { const r = await job; return { ...r, ok: r.ok, name: slug, source: getSource(slug) }; }
   job.catch(() => {});
   return { ok: true, name: slug, source: getSource(slug) };
 }
 
-async function reindexSource(name, { wait = false, fetchImpl, delayMs, lookup } = {}) {
+async function reindexSource(name, { wait = false, ...how } = {}) {
   const src = getSource(name);
   if (!src) return { ok: false, error: 'No docs source named ' + name };
-  if (running.has(src.name)) return { ok: false, error: 'Already indexing.' };
-  const job = crawlSource(src.name, { fetchImpl, delayMs, lookup });
+  const job = crawlSource(src.name, how);
   if (wait) return job;
+  // A crawl that cannot start says so at once; one that runs is not waited for.
+  const early = await Promise.race([job.catch(() => null), new Promise((r) => { setImmediate(() => r(null)); })]);
   job.catch(() => {});
-  return { ok: true, name: src.name };
+  return early && early.ok === false && early.pages === undefined ? early : { ok: true, name: src.name };
 }
 
 /**
- * Resume every crawl that Akron quit in the middle of (status "interrupted"), one source at a time.
- * Called shortly after start and when an interrupted source is used with @docs. A source without a
- * saved frontier (indexed by an older version) is crawled again from its start.
+ * Resume every crawl that Akron quit in the middle of or that waits for the network (status "interrupted"), one source
+ * at a time. Called shortly after start, when an interrupted source is used with @docs, and by retryLater (`due`: then
+ * a source that waits is left alone until its time). A source without a saved frontier (indexed by an older version)
+ * is crawled again from its start.
  */
 let resuming = null;
 function resumeInterrupted(opts = {}) {
@@ -572,15 +756,19 @@ function resumeInterrupted(opts = {}) {
     const done = [];
     try {
       if (!netAllowed()) return { ok: false, resumed: done, error: require('./net-policy').offMessage('docsIndexing') };
-      const names = db().prepare("SELECT name FROM sources WHERE status = 'interrupted' ORDER BY name").all().map((r) => r.name);
-      for (const n of names) {
-        if (opts.only && n !== slugName(opts.only)) continue;
-        if (running.has(n)) continue;
+      const d = db();
+      markInterrupted(d);
+      const only = opts.only ? storedName(d, opts.only) : '';
+      for (const { name: n, frontier } of d.prepare("SELECT name, frontier FROM sources WHERE status = 'interrupted' ORDER BY name").all()) {
+        if (only && n !== only) continue;
+        const f = readFrontier(frontier);
+        if (opts.due && f && f.tries && waitFor(f) > 0) continue;
         const r = await crawlSource(n, { ...opts, resume: true });
+        if (r.other) continue; // another Akron was quicker, or it is finished
         done.push({ name: n, ok: !!r.ok, pages: r.pages || 0 });
       }
       return { ok: true, resumed: done };
-    } catch (e) { return { ok: false, resumed: done, error: String((e && e.message) || e) }; }
+    } catch (e) { return { ok: false, resumed: done, error: String((e && e.message) || e) }; } finally { retryLater(opts); }
   })();
   resuming = p;
   p.finally(() => { if (resuming === p) resuming = null; }).catch(() => {});
@@ -596,18 +784,27 @@ function scheduleResume(delayMs = 25000) {
   return t;
 }
 
+/** Stop a crawl, also one that another Akron runs: that one reads the wish within a second and ends as if stopped there. */
 function stopSource(name) {
-  const ctl = running.get(slugName(name));
-  if (ctl) ctl.abort();
+  const d = db();
+  const slug = storedName(d, name);
+  const mine = running.get(slug);
+  if (mine) mine.ctl.abort();
+  // Its own crawl is told, unless another Akron has the source by now: then the wish is for that one.
+  if (mine && d.prepare('SELECT 1 FROM sources WHERE name = ? AND crawler = ?').get(slug, mine.ticket)) return { ok: true };
+  d.prepare("UPDATE sources SET wish = 'stop' WHERE name = ? AND status IN ('indexing', 'queued')").run(slug);
+  markInterrupted(d); // nobody crawls it any more: stopped at once
+  stopWaiting(d, slug);
   return { ok: true };
 }
 
 function removeSource(name) {
-  const slug = slugName(name);
-  stopSource(slug);
   const d = db();
-  clearSourceRows(d, slug);
-  d.prepare('DELETE FROM sources WHERE name = ?').run(slug);
+  const slug = storedName(d, name);
+  const mine = running.get(slug);
+  if (mine) mine.ctl.abort();
+  // With the row goes the ticket of a crawl at work, here or in another Akron: it cannot write any more.
+  inOne(d, slug, '', () => { clearSourceRows(d, slug); d.prepare('DELETE FROM sources WHERE name = ?').run(slug); });
   return { ok: true };
 }
 
@@ -659,13 +856,15 @@ function search(name, query, { k = 6 } = {}) {
 function contextFor(name, query, opts = {}) {
   const { maxChars = 6000, k = 6 } = opts;
   let r;
-  try { r = search(name, query, { k }); } catch (e) { return { ok: false, text: String((e && e.message) || e) }; }
+  try { markInterrupted(db()); r = search(name, query, { k }); } catch (e) { return { ok: false, text: String((e && e.message) || e) }; }
   if (!r.ok) return { ok: false, text: r.error };
   const s = r.source;
   let resumedNote = '';
   if (s.status === 'interrupted' && !running.has(s.name) && netAllowed()) {
-    resumeInterrupted(opts.resumeOpts || {}).catch(() => {});
-    resumedNote = ` Indexing was interrupted when Akron quit and has resumed in the background (${s.pages} pages so far).`;
+    resumeInterrupted({ ...(opts.resumeOpts || {}), asked: true }).catch(() => {});
+    resumedNote = s.error
+      ? ` Indexing is not finished because the site gave no answer; it is tried again in the background (${s.pages} pages so far).`
+      : ` Indexing was interrupted when Akron quit and has resumed in the background (${s.pages} pages so far).`;
   }
   if (!r.hits.length) return { ok: true, text: `No passages in the "${s.name}" docs (${s.url}) match this message${s.status !== 'ready' ? ` (index status: ${s.status})` : ''}.${resumedNote}` };
   const room = maxChars - (resumedNote ? resumedNote.length + 1 : 0);

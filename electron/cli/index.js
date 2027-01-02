@@ -208,6 +208,7 @@ async function findLastConversationId(sessionDb, cwd, dbOpts = {}) {
 
 async function runAgentCliTurn({
   prompt,
+  words = '', // the line as somebody typed it at the prompt; a text from a pipe or a script is not one
   cwd = process.cwd(),
   model = '',
   mode = '',
@@ -477,6 +478,7 @@ async function runAgentCliTurn({
         provider: runtime.provider,
         orchestrator: runtime.orchestrator,
         messages: turnMessages,
+        words,
         cwd: rootDir,
         maxSteps: Number(maxTurns) > 0 ? Number(maxTurns) : 0,
         permissionMode: normalizedPerm,
@@ -806,6 +808,7 @@ async function runRepl({ cwd = process.cwd(), model = '', mode = '', permissionM
     } else {
       const out = await runAgentCliTurn({
         prompt: trimmed,
+        words: trimmed,
         cwd,
         model: activeModel,
         mode: activeMode,

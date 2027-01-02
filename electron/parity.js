@@ -1,7 +1,7 @@
 'use strict';
-// Akron Bot — Claude Code parity tools.
+// Akron Code: the tools that models know by name from Claude Code.
 //
-// Every tool in Claude Code's surface that is NOT a plain file/shell primitive
+// Every one of them that is NOT a plain file/shell primitive
 // lives here, so `tools.js` stays readable and the parity surface is one file:
 //
 //   LS  Search  TaskOutput  EnterPlanMode  EnterWorktree  ExitWorktree  Mcp

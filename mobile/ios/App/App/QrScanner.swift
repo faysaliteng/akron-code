@@ -10,6 +10,7 @@ import UIKit
 class AkronBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(AkronQrScannerPlugin())
+        bridge?.registerPluginInstance(AkronSpeechPlugin())
     }
 }
 
@@ -19,8 +20,25 @@ class AkronQrScannerPlugin: CAPInstancePlugin, CAPBridgedPlugin {
     let identifier = "AkronQrScannerPlugin"
     let jsName = "AkronQrScanner"
     let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "scan", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "scan", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "ask", returnType: CAPPluginReturnPromise)
     ]
+
+    /// { camera: "granted" | "denied" | "prompt" }, for the page at the first start (src/permissions-ui.mjs).
+    @objc func status(_ call: CAPPluginCall) { call.resolve(["camera": Self.camera]) }
+
+    @objc func ask(_ call: CAPPluginCall) {
+        AVCaptureDevice.requestAccess(for: .video) { _ in call.resolve(["camera": Self.camera]) }
+    }
+
+    private static var camera: String {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized: return "granted"
+        case .notDetermined: return "prompt"
+        default: return "denied"
+        }
+    }
 
     @objc func scan(_ call: CAPPluginCall) {
         switch AVCaptureDevice.authorizationStatus(for: .video) {

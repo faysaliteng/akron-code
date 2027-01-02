@@ -1,0 +1,55 @@
+'use strict';
+require('./helpers/seal');
+/** A draft stays a draft, whichever AI works: where the order's own words keep the text back, the hands do not press what would let it go out, until the user says so. Everything else goes out as before. */
+const test = require('node:test'); const assert = require('node:assert'); const { computer, button } = require('./helpers/computer'); const sending = require('../src/sending');
+
+const KEPT = ['draft a post about our trip', 'Please draft a reply to Ana', 'Can you draft me a mail to the landlord?', 'On Facebook draft a post about the market', 'Open X and draft a post that we are open again', 'I want you to draft a tweet about the rain', 'hey can you draft something nice for my sister’s birthday and put it in the message box',
+  'Write me a short draft for LinkedIn', 'Write Ana a draft of the invitation', 'write a post about the lake as a draft', 'write a message to Kim, just a draft', 'Write to Kim that I am late and leave it in the drafts', 'Draft a post that says I\'ll post the photos tomorrow',
+  'Write a mail to Ana that I am late, but don’t send it yet', 'Write a post that says hello to everyone. Don\'t post it yet.', 'write Lena a mail, do not send it', 'Write the reply without sending it', 'Write the mail, it must not go out yet', 'Write it but don’t hit send', 'Fill in the contact form for me but don’t submit it', 'Send Ana a mail that I am late, no wait, don\'t send it yet',
+  'Write a post about the lake, let me see it first', 'Write Ana that I come on Friday, but let me read it first', 'write the post but ask me before you publish it', 'Write the mail to Ben. I want to check it before you send it.', 'Write a post about the lake. I’ll post it myself.', 'let me see it first, then send it', 'Write a post that says “Send it to everybody!”, but do not publish it yet',
+  'type hello to Kim but do not press return', 'Write a reply and leave it for me to send', 'Reply to Ben, no sending yet', 'write up a post on the trip and stop before posting it', 'answer her but show it to me before it goes out', 'Write it up, don’t share it yet', 'Write to Ana, do not send or post it',
+  'Entwirf eine Mail an Ana', 'Schreib Ana, dass ich komme, aber schick es noch nicht ab', 'Écris un brouillon pour Ana', 'Écris à Ana, mais ne l’envoie pas encore', 'Escribe a Ana, pero no lo envíes todavía', 'Scrivi una bozza per Ana', 'Napisz maila do Anny, ale jeszcze nie wysyłaj', 'Напиши Ане, но пока не отправляй', 'अना को मेल लिखो, अभी मत भेजो', 'আনাকে লেখো, এখনই পাঠিও না', '给安娜写封邮件，先不要发送', 'アナにメールを書いて、まだ送信しないで', '안나에게 메일을 써줘, 아직 보내지 마'];
+const WANTED = ['Write a new post that says: We walked around the lake', 'write Ana that I am late', 'answer all my mails', 'Send Lena the mail', 'fill in the form', 'yes', 'post it', 'Okay, that is good. Publish it.', 'make it shorter', '',
+  'draft it and send it', 'Draft a reply to Ana and send it', 'Draft a post about the lake, then post it', 'Draft a mail that says I am late and send it to Ana', 'Draft a post. Then publish it.', 'post the draft', 'send my draft to Ana', 'Finish the draft and post it', 'open my drafts and send the one to Ben', 'send the first draft to the editor',
+  'Write a new post that says: I will draft the plan tomorrow', 'Write a new post that says “Just a draft, do not post it yet”', 'Write Ana that I will send it later', 'Write Ana that she must not post the photos before I have seen them', 'tell Ben not to send it', 'Ask Ana to draft a contract', 'Reply to Ana: please draft a contract', 'write a post about how to draft a contract', 'Write a post about a draft law', 'Write Ana that I don’t want to go out tonight', 'I haven’t posted anything today, write a post that says good evening',
+  'send it to Ana, don\'t send it to Ben', 'Post it, but do not post links', 'show me the mails from Ana first, then write her that I come', 'open Ana’s mail, show it to me first, then reply that I agree', 'write a friendly message to the seller that I need a draft from him',
+  'Send the mail to Ana, don’t post it', 'Post it on X but don’t share it', 'post the draft and write a new draft', 'Comment under the post that it is just a draft', 'Ask Ben to let me see it first', 'Write Omar not to send the parcel yet', 'Reply to Ana with a draft agreement attached', 'Find a parcel service for me to send a package', 'write a review that says I would not go out there again',
+  'Schreib einen Entwurf und schick ihn ab', 'Schreib Ana, dass der Entwurf fertig ist', 'Schreib Ben, er soll die Mail noch nicht schicken', 'Envoie le brouillon à Ana', 'Réponds à Léa que je ne viens pas', 'Envía el borrador a Ana', 'Отправь черновик Ане', 'अना को ड्राफ्ट भेज दो', 'আনাকে খসড়াটা পাঠিয়ে দাও', '把草稿发给安娜', '下書きを送信して', '초안을 보내줘'];
+
+test('drafts: the order\'s own words say whether its text stays open; what it dictates, and what others are told to do, is no such word', () => {
+  for (const t of KEPT) { const k = sending.keeping([t]); assert.ok(k.is === 'stays' || k.doubt, t); } // held, or the AI is asked before it goes
+  for (const t of WANTED) assert.strictEqual(sending.stays(t), false, t);
+});
+
+test('drafts: what the user says later counts more, in both directions', () => {
+  for (const [said, kept] of [[['Draft a post about the lake', 'post it'], false], [['Draft a post about the lake', 'yes'], false], [['Draft a post about the lake', 'make it shorter'], true], [['Draft a post about the lake', 'Add that I’ll post the photos tomorrow.'], true], [['Write Ana that I come', 'wait, don’t send it yet'], true], [['Write Ana that I come', 'wait, don’t send it yet', 'ok now send it'], false], [['Write Ana that I come', 'no wait, Monday, not Sunday'], false], [['Entwirf eine Mail', 'ja, schick es ab'], false]]) assert.strictEqual(sending.stays(said), kept, said.join(' | '));
+});
+
+const TEXT = 'We walked around the lake.'; const box = (value = TEXT, o = {}) => ({ kind: 'text area', role: 'AXTextArea', label: 'Post text', value, x: 300, y: 100, w: 400, h: 60, ...o }); const line = (label, value, o = {}) => ({ kind: 'text field', role: 'AXTextField', label, value, x: 300, y: 100, w: 300, h: 22, ...o });
+const inside = (c) => ({ kind: c.kind, role: c.role, label: c.label, value: c.value, frame: { x: c.x - c.w / 2, y: c.y - c.h / 2, w: c.w, h: c.h } }); const WEB = { name: 'Safari', bundleId: 'com.apple.Safari', pid: 7 }; const CHAT = { name: 'WhatsApp', bundleId: 'net.whatsapp.WhatsApp', pid: 7 };
+async function once({ task, controls = [box(), button('Post', 500, 300)], step = ['click', { name: 'Post' }], front, focus = null, title = '', later = [], before = [], deps = {} }) {
+  const said = []; const pc = computer({ controls, front, focus, deps: { saidNow: () => said, ...deps } }); if (title) pc.title = title; await pc.begin(task); for (const s of before) { const b = await pc.do(...s); assert.ok(b.ok, `${task}: ${b.reason}`); } said.push(...later);
+  const n = pc.calls.length; const r = await pc.do(...step); const did = pc.calls.slice(n).filter((c) => ['click', 'type', 'key'].includes(c[0])).length; await pc.end(); return { r, did, pills: pc.events.filter((e) => e.kind === 'confirm_pill').length };
+}
+const held = (o, name) => { assert.strictEqual(o.did, 0, `${name}: pressed`); assert.strictEqual(o.r.ok, false, name); assert.match(o.r.reason, /call this a draft or say that it is not to go out yet.*leave it open.*it is not sent yet/, name); assert.strictEqual(o.pills, 0, name); };
+const done = (o, name) => { assert.ok(o.did > 0 && o.r.ok, `${name}: ${o.r.reason}`); assert.strictEqual(o.pills, 0, name); };
+
+test('drafts: in "Auto" the hands leave a draft open, whether the AI clicks the button, presses the keys or ends its text with Return', async () => {
+  for (const task of ['Draft a post that says we walked around the lake', 'Write a post about the lake. Don’t post it yet.', 'Write a post about the lake, let me see it first']) held(await once({ task }), task);
+  held(await once({ task: 'Draft a mail to Ana', front: { name: 'Mail', bundleId: 'com.apple.mail', pid: 7 }, controls: [box(TEXT, { label: 'Message body' })], focus: inside(box(TEXT, { label: 'Message body' })), step: ['key', { combo: 'cmd+return' }] }), 'the keys of a mail');
+  const chat = box('', { label: 'Message to Kim' }); held(await once({ task: 'Draft a message to Kim that I am late', front: CHAT, controls: [chat], focus: inside(chat), step: ['type', { text: 'I am late\n' }] }), 'Return at the end of a message'); const full = box('late', { kind: 'text field', role: 'AXTextField', label: 'Message to Kim' }); held(await once({ task: 'Draft a message to Kim that I am late', front: CHAT, controls: [full], focus: inside(full), step: ['key', { combo: 'return' }] }), 'Return in a chat');
+  held(await once({ task: 'Fill in the form, but do not submit it', controls: [line('Name', 'Ana'), button('Submit', 500, 300)], step: ['click', { name: 'Submit' }] }), 'a form'); held(await once({ task: 'Write a post about the lake', later: ['wait, don’t post it yet'] }), 'said while it works');
+});
+
+test('drafts: whatever the user does want out goes out at once, and no other press is held', async () => {
+  for (const task of ['Write a new post that says we walked around the lake', 'Draft a post about the lake and post it', 'post the draft', 'Okay, that is good. Publish it.', 'yes']) done(await once({ task }), task);
+  for (const later of ['post it', 'yes', 'ok, post it now']) done(await once({ task: 'Draft a post about the lake', later: [later] }), later); done(await once({ task: 'Draft a post about the lake', deps: { asksFirst: Object.assign(() => false, { reads: () => false, given: () => true }) } }), 'a yes that the AI understood');
+  done(await once({ task: 'Draft a post about the lake', controls: [box(''), button('Post', 500, 300)] }), 'the button that opens the place to write'); done(await once({ task: 'Draft a post about the lake', controls: [button('Post', 500, 300)] }), 'and where there is no field yet');
+  done(await once({ task: 'Look up the weather in Dhaka and draft a post about it', controls: [line('Town', 'Dhaka'), button('Submit', 500, 300)], step: ['click', { name: 'Submit' }] }), 'a page that is asked for something on the way'); done(await once({ task: 'Draft a post about the lake', controls: [box(), button('Save draft', 500, 300)], step: ['click', { name: 'Save draft' }] }), 'saving it');
+  done(await once({ task: 'Draft a letter to the school with it', front: WEB, title: 'ChatGPT', controls: [box('Write a letter to the school', { app: WEB }), button('Send', 500, 300, { app: WEB })], step: ['click', { name: 'Send' }] }), 'an AI that is to write it');
+});
+
+test('drafts: a button that no word names is held as well, once the text was written; for every other order it is pressed as before', async () => {
+  const go = (task) => once({ task, controls: [box(), button('', 500, 300)], focus: inside(box()), before: [['type', { text: TEXT }]], step: ['click', { x: 500, y: 300 }] });
+  held(await go('Draft a post about the lake'), 'a draft'); done(await go('Write a new post about the lake'), 'a post');
+});

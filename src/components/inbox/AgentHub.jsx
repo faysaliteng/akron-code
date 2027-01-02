@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { appText } from '../../utils/ownWords.js';
 import { ActivityInbox } from './ActivityInbox.jsx';
 import { JumpPalette } from '../palette/JumpPalette.jsx';
 import { matchesShortcut } from '../../ide/keybindings.js';
@@ -73,7 +74,7 @@ export function AgentHub({ convs = [], activeId = null, streamingConvIds, waitin
     if (onNewChat) onNewChat(r.cwd || '');
     setTimeout(() => {
       const el = inputRef && inputRef.current;
-      if (el) { el.value = r.seed; el.dispatchEvent(new Event('input', { bubbles: true })); el.focus(); }
+      if (el) { el.value = appText(r.seed); el.dispatchEvent(new Event('input', { bubbles: true })); el.focus(); }
       if (setNotice) setNotice(`Resuming “${r.title}”: check the summary in the box, then send.`);
     }, 300);
   }, [onNewChat, inputRef, setNotice]);

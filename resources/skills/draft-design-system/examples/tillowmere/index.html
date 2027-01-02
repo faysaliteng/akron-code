@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tillowmere Seeds - design system</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="components/button.css">
+  <link rel="stylesheet" href="components/field.css">
+  <style>
+    main { display: grid; gap: var(--space-xl); max-width: 64rem; margin: 0 auto; padding: var(--space-l); }
+    section { display: grid; gap: var(--space-m); justify-items: start; }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-l); }
+    ul { display: grid; gap: var(--space-s); margin: 0; padding: 0; list-style: none; }
+    li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-s); }
+    code { font-size: var(--size-small); font-weight: var(--weight-normal); }
+    .from { color: var(--color-text-quiet); font-size: var(--size-small); }
+    .chip { width: 3rem; height: 2rem; border: 1px solid var(--color-border-field); border-radius: var(--radius-control); }
+    .bar { height: 1rem; background: var(--color-action); }
+    .shape { padding: var(--space-m); background: var(--color-surface-quiet); }
+    .notice { padding: var(--space-m); border-radius: var(--radius-panel); background: var(--color-accent); color: var(--color-on-accent); }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="logos/tillowmere-mark.svg" alt="Tillowmere Seeds" width="96" height="96">
+    <div>
+      <h1>Tillowmere Seeds</h1>
+      <p>Design system, first draft. The brand book is in <a href="README.md">README.md</a>, the measured contrast in <a href="contrast.md">contrast.md</a>.</p>
+    </div>
+  </header>
+
+  <section>
+    <h2>Colours by meaning</h2>
+    <p>Pages use these names.</p>
+    <ul>
+      <li><span class="chip" style="background: var(--color-surface)"></span><code>--color-surface</code> <code data-token="--color-surface"></code> <span class="from">page</span></li>
+      <li><span class="chip" style="background: var(--color-surface-quiet)"></span><code>--color-surface-quiet</code> <code data-token="--color-surface-quiet"></code> <span class="from">quiet panels, disabled controls</span></li>
+      <li><span class="chip" style="background: var(--color-text)"></span><code>--color-text</code> <code data-token="--color-text"></code> <span class="from">running text</span></li>
+      <li><span class="chip" style="background: var(--color-text-quiet)"></span><code>--color-text-quiet</code> <code data-token="--color-text-quiet"></code> <span class="from">hints, captions</span></li>
+      <li><span class="chip" style="background: var(--color-text-link)"></span><code>--color-text-link</code> <code data-token="--color-text-link"></code> <span class="from">links</span></li>
+      <li><span class="chip" style="background: var(--color-text-error)"></span><code>--color-text-error</code> <code data-token="--color-text-error"></code> <span class="from">error messages</span></li>
+      <li><span class="chip" style="background: var(--color-action)"></span><code>--color-action</code> <code data-token="--color-action"></code> <span class="from">main buttons</span></li>
+      <li><span class="chip" style="background: var(--color-action-hover)"></span><code>--color-action-hover</code> <code data-token="--color-action-hover"></code> <span class="from">main buttons under the pointer</span></li>
+      <li><span class="chip" style="background: var(--color-on-action)"></span><code>--color-on-action</code> <code data-token="--color-on-action"></code> <span class="from">label on action</span></li>
+      <li><span class="chip" style="background: var(--color-accent)"></span><code>--color-accent</code> <code data-token="--color-accent"></code> <span class="from">icons, marks, notices; never words</span></li>
+      <li><span class="chip" style="background: var(--color-on-accent)"></span><code>--color-on-accent</code> <code data-token="--color-on-accent"></code> <span class="from">words on accent</span></li>
+      <li><span class="chip" style="background: var(--color-border-field)"></span><code>--color-border-field</code> <code data-token="--color-border-field"></code> <span class="from">edge of a field</span></li>
+      <li><span class="chip" style="background: var(--color-focus)"></span><code>--color-focus</code> <code data-token="--color-focus"></code> <span class="from">focus ring</span></li>
+      <li><span class="chip" style="background: var(--color-shadow)"></span><code>--color-shadow</code> <code data-token="--color-shadow"></code> <span class="from">part of shadow-raised</span></li>
+    </ul>
+    <p class="notice">Order by 12 March: packets are sent out once a week.</p>
+  </section>
+
+  <section>
+    <h2>Raw colours</h2>
+    <p>What the names above point to. "Brand" was found in the brand's own files, "Assumed" was added for this draft.</p>
+    <ul>
+      <li><span class="chip" style="background: var(--raw-color-pine)"></span><code>--raw-color-pine</code> <code data-token="--raw-color-pine"></code> <span class="from">Brand</span></li>
+      <li><span class="chip" style="background: var(--raw-color-marigold)"></span><code>--raw-color-marigold</code> <code data-token="--raw-color-marigold"></code> <span class="from">Brand</span></li>
+      <li><span class="chip" style="background: var(--raw-color-white)"></span><code>--raw-color-white</code> <code data-token="--raw-color-white"></code> <span class="from">Brand</span></li>
+      <li><span class="chip" style="background: var(--raw-color-pine-dark)"></span><code>--raw-color-pine-dark</code> <code data-token="--raw-color-pine-dark"></code> <span class="from">Assumed</span></li>
+      <li><span class="chip" style="background: var(--raw-color-soil)"></span><code>--raw-color-soil</code> <code data-token="--raw-color-soil"></code> <span class="from">Assumed</span></li>
+      <li><span class="chip" style="background: var(--raw-color-soil-clear)"></span><code>--raw-color-soil-clear</code> <code data-token="--raw-color-soil-clear"></code> <span class="from">Assumed</span></li>
+      <li><span class="chip" style="background: var(--raw-color-slate)"></span><code>--raw-color-slate</code> <code data-token="--raw-color-slate"></code> <span class="from">Assumed</span></li>
+      <li><span class="chip" style="background: var(--raw-color-pebble)"></span><code>--raw-color-pebble</code> <code data-token="--raw-color-pebble"></code> <span class="from">Assumed</span></li>
+      <li><span class="chip" style="background: var(--raw-color-mist)"></span><code>--raw-color-mist</code> <code data-token="--raw-color-mist"></code> <span class="from">Assumed</span></li>
+      <li><span class="chip" style="background: var(--raw-color-rust)"></span><code>--raw-color-rust</code> <code data-token="--raw-color-rust"></code> <span class="from">Assumed</span></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Type</h2>
+    <p><code>--font-text</code> <code data-token="--font-text"></code></p>
+      <p style="font-size: var(--size-title); line-height: var(--line-title); font-weight: var(--weight-strong)">Sow in late April <code>--size-title</code> <code data-token="--size-title"></code></p>
+      <p style="font-size: var(--size-heading); line-height: var(--line-title); font-weight: var(--weight-strong)">Sow in late April <code>--size-heading</code> <code data-token="--size-heading"></code></p>
+      <p style="font-size: var(--size-lead); line-height: var(--line-text); font-weight: var(--weight-strong)">Sow in late April <code>--size-lead</code> <code data-token="--size-lead"></code></p>
+      <p style="font-size: var(--size-body); line-height: var(--line-text); font-weight: var(--weight-normal)">Sow in late April <code>--size-body</code> <code data-token="--size-body"></code></p>
+      <p style="font-size: var(--size-small); line-height: var(--line-text); font-weight: var(--weight-normal)">Sow in late April <code>--size-small</code> <code data-token="--size-small"></code></p>
+    <p><code>--weight-normal</code> <code data-token="--weight-normal"></code>, <code>--weight-strong</code> <code data-token="--weight-strong"></code>, <code>--line-text</code> <code data-token="--line-text"></code>, <code>--line-title</code> <code data-token="--line-title"></code></p>
+  </section>
+
+  <section>
+    <h2>Space</h2>
+    <ul>
+      <li><span class="bar" style="width: var(--space-xs)"></span><code>--space-xs</code> <code data-token="--space-xs"></code></li>
+      <li><span class="bar" style="width: var(--space-s)"></span><code>--space-s</code> <code data-token="--space-s"></code></li>
+      <li><span class="bar" style="width: var(--space-m)"></span><code>--space-m</code> <code data-token="--space-m"></code></li>
+      <li><span class="bar" style="width: var(--space-l)"></span><code>--space-l</code> <code data-token="--space-l"></code></li>
+      <li><span class="bar" style="width: var(--space-xl)"></span><code>--space-xl</code> <code data-token="--space-xl"></code></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Shape and motion</h2>
+    <p class="shape" style="border-radius: var(--radius-control)"><code>--radius-control</code> <code data-token="--radius-control"></code></p>
+    <p class="shape" style="border-radius: var(--radius-panel)"><code>--radius-panel</code> <code data-token="--radius-panel"></code></p>
+    <p class="shape" style="border-radius: var(--radius-panel); box-shadow: var(--shadow-raised)"><code>--shadow-raised</code></p>
+    <p><code>--motion-quick</code> <code data-token="--motion-quick"></code> with <code>--motion-curve</code> <code data-token="--motion-curve"></code></p>
+  </section>
+
+  <section>
+    <h2>Components</h2>
+    <h3><a href="components/button.html">Button</a></h3>
+    <p><button class="button" type="button">Order a catalogue</button> <button class="button button-second" type="button">Open the sowing calendar</button></p>
+    <h3><a href="components/field.html">Text field</a></h3>
+    <div class="field">
+      <label for="ref">Packets</label>
+      <span class="hint" id="ref-hint">From 1 to 20</span>
+      <input id="ref" type="text" autocomplete="off" aria-describedby="ref-hint">
+    </div>
+  </section>
+</main>
+<script>
+  // The values come from tokens.css itself, so this page cannot show an old one.
+  var now = getComputedStyle(document.documentElement);
+  document.querySelectorAll('[data-token]').forEach(function (el) {
+    el.textContent = now.getPropertyValue(el.dataset.token).trim();
+  });
+</script>
+</body>
+</html>

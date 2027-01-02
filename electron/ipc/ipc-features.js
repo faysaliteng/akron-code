@@ -176,9 +176,11 @@ ipcMain.handle('autobot:replyRecap', async (event, payload) => {
   try {
     if (!akronTiny.isReady()) return { ok: false };
     // Hunt 47: a chat on a model served on this computer keeps its reply text here: the selected
-    // (local) model writes the recap. The window's provider when it sends one, else the selected one.
-    const prov = (payload && payload.provider) || (() => { try { return store.getSettings().provider || null; } catch (_) { return null; } })();
-    if (akronTiny.isLocalChat(prov)) return { ok: false };
+    // (local) model writes the recap. The window says which model the chat has, and whether the one that wrote this
+    // reply runs here (Auto and the Orchestrator can pick one). Without that nothing is sent: the default model of
+    // the settings can be another one than this chat's.
+    const prov = payload && payload.provider;
+    if (!prov || typeof prov !== 'object' || payload.ownComputer === true || akronTiny.isLocalChat(prov)) return { ok: false };
     const r = await akronTiny.recap(String((payload && payload.recent) || ''));
     if (r.prompts.length < 2) return { ok: false }; // an incomplete recap: let the selected model write it
     return { ok: true, summary: (payload && payload.withSummary) ? r.summary : '', prompts: r.prompts, local: true };
@@ -524,7 +526,7 @@ ipcMain.handle('autobot:refreshRegistry', (e, opts) => pluginsDir.refreshRegistr
 ipcMain.handle('autobot:registryStatus', () => pluginsDir.registryStatus());
 
 // ---------------------------------------------------------------------------
-// Connector OAuth sign-in (Desktop `oauth:*` / `custom-3p` parity)
+// Connector OAuth sign-in
 // ---------------------------------------------------------------------------
 ipcMain.handle('autobot:pluginAuthStatus', (e, id) => {
   const entry = pluginsDir.get(id);
@@ -682,7 +684,7 @@ ipcMain.handle('autobot:slackConfigSet', (e, patch) => require('../slack-reply')
 ipcMain.handle('autobot:slackTest', (e, token) => require('../slack-reply').defaultSlack().test(typeof token === 'string' ? token : ''));
 
 ipcMain.handle('autobot:getSettings', () => store.getSettings());
-// ── Sandbox / network policy (Desktop `sandbox.*` + `network.*` parity) ──
+// ── Sandbox / network policy ──
 ipcMain.handle('autobot:getSandbox', () => sandbox.describe());
 ipcMain.handle('autobot:setSandbox', async (e, patch) => {
   const cur = store.getSettings() || {};
@@ -836,7 +838,7 @@ const stopChatJobs = (id) => {
   const cid = String(id);
   try { require('../bg').stopOwnedBy(cid); } catch (_) { /* never block the delete */ }
   try { require('../cli-runner').disposeCliSession(cid, 'deleted'); } catch (_) {}
-  try { require('../claude-resume').forget(cid); } catch (_) {}
+  try { require('../claude-resume').forgetChat(cid); } catch (_) {}
   try { require('../codex-app-server').forgetThread(cid); } catch (_) {}
   try { require('../opencode-cli').forgetSession(cid); } catch (_) {}
 };
@@ -895,8 +897,8 @@ ipcMain.handle('autobot:setSettings', async (e, patch) => {
       try { broadcastToOthers(e && e.sender, { type: 'settings-saved', settings: require('../key-boundary').maskDeep(saved) }); } catch (_) {}
     }
   }
-  // Launch-at-login is an OS setting, not just a stored flag (Desktop parity:
-  // its General pane toggles the login item directly).
+  // Launch-at-login is an OS setting, not just a stored flag: the switch changes
+  // the login item itself.
   let loginNote = null;
   if (patch && Object.prototype.hasOwnProperty.call(patch, 'launchAtLogin') && process.env.AKRON_COLD_BOOT_CHECK !== '1') {
     try {

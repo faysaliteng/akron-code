@@ -1,4 +1,4 @@
-'use strict'; require('./helpers/seal');
+'use strict';
 require('./helpers/seal');
 /** A job that listens along: what a prepared line answers to, what the AI is told, and when. The ear is made up. */
 const test = require('node:test'); const assert = require('node:assert'); const { createListening, meets, readWords, namesIn, speaksOfSound } = require('../src/listening');

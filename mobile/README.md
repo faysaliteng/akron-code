@@ -3,18 +3,33 @@
 The phone app for Akron Code's Remote Control. It runs the same page as
 `akroncode.dev/remote` (built into `www/` by `scripts/build-www.mjs`) inside Capacitor, and adds
 what a browser tab cannot: the pairing secret in the Keychain / Keystore, the QR scanner, the
-Face ID / fingerprint lock, and notifications.
+Face ID / fingerprint lock, speaking a message, and notifications.
 
 The QR scanner is two things: Google's ML Kit on Android, and `ios/App/App/QrScanner.swift` on
 iPhone and iPad, because the ML Kit plugin does not support Swift packages (`cap sync` warns about
 it; that is expected). On iPhone and iPad the app also asks once, before the first message, whether
 what is typed may go to the AI service chosen on the computer, and has *Privacy and support* in the
-menu (`src/privacy-ui.mjs`; App Review Guidelines 5.1.1, 5.1.2 and 1.5). `test/store.test.mjs`
-keeps both.
+menu (`src/privacy-ui.mjs`; App Review Guidelines 5.1.1, 5.1.2 and 1.5). Android has *Privacy and
+support*, too, without the question. `test/store.test.mjs` keeps both. *Report a harmful answer* is
+in the same place (`src/report-ui.mjs`; Google Play asks for it inside the app): what stands in the box
+goes to the website's problem reports (`POST /api/crash`), with the version and the kind of phone.
+
+- **First start** (`src/permissions-ui.mjs`): one page says what the app may use and why; *Continue*
+  then lets the phone ask for everything in one go (iPhone: camera, microphone and speech
+  recognition, notifications, Face ID; Android: microphone, notifications, fingerprint). Android is
+  not asked for the camera, because Google's code reader brings its own. After a no the page says
+  what to use instead and the app opens: the stores do not allow an app to insist. The same list and
+  the app lock's switch are in the menu under *Permissions and app lock*.
+- **Speaking** (`src/speech-ui.mjs`, `ios/App/App/Speech.swift`, `AkronSpeechPlugin.java`): the
+  phone's own speech recognition, on the phone itself where it can. The page gets text only, and
+  nothing is sent before the person presses Send.
+- **Demo** (`src/demo.mjs`): *Try the demo* on the first screen starts a made-up computer inside the
+  app, for people who have no computer with Akron Code at hand. It makes no connection, and a bar on
+  every screen says that it is a demo.
 
 ```sh
 npm ci
-npm test            # build checks (no device needed)
+npm test            # the page and the app in Node, build checks (no device needed)
 npm run sync        # build www/ and copy it into android/ and ios/
 npm run android:debug
 npm run ios:sim
@@ -41,7 +56,7 @@ encrypted between your computer and your phone.
 
 How it works:
 
-1. After pairing, the app asks for permission and gets a push token (APNs on iPhone, FCM on
+1. After pairing, the app gets a push token (permission was asked at the first start) (APNs on iPhone, FCM on
    Android) through `@capacitor/push-notifications` (`src/native.js`, `pushToken()`).
 2. The page sends the token to the relay at `akroncode.dev` over its TLS socket. The relay stores
    it encrypted, under a hash of the pairing room (`website/app/lib/push.js`,

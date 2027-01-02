@@ -1,0 +1,66 @@
+name: all tests
+
+# The whole test suite in eight parts at once. Started by hand or by a push to a branch alltests-*.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['alltests-*']
+
+permissions:
+  contents: read
+
+jobs:
+  part:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix mobile --ignore-scripts --no-audit --no-fund
+      - run: node scripts/vendor-ffmpeg.js || node scripts/vendor-ffmpeg.js
+      - run: npm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+      - name: Tests
+        run: |
+          node -e '
+            const { collectTests } = require("./scripts/run-tests.js"); const path = require("path");
+            const all = [["test"], ["swoopdive", "test"], ["mobile", "test"]].flatMap((d) => collectTests(path.join(process.cwd(), ...d), path.join(...d)));
+            require("fs").writeFileSync("part.txt", all.filter((f, i) => i % 8 === ${{ matrix.part }}).join("\n") + "\n"); console.log(all.length, "files in all");'
+          set +e
+          node scripts/run-tests.js $(cat part.txt) > out.txt 2>&1
+          code=$?
+          grep -E '^(ℹ|#) (tests|pass|fail|cancelled|skipped)' out.txt
+          sed -n '/failing tests:/,$p' out.txt | head -300
+          exit $code
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: part-${{ matrix.part }}
+          path: |
+            out.txt
+            part.txt
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: docker build -f docker/akron-server/Dockerfile -t akron-server .
+      - name: The video tools work in it, as its own user
+        run: |
+          docker run --rm --entrypoint node akron-server -e '
+            const m = require("/app/electron/media-bins.js"); const f = m.resolveFfmpeg(), p = m.resolveFfprobe(); console.log(process.getuid(), f, p);
+            const { execFileSync } = require("child_process"); execFileSync(f, ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=64x64:rate=5:duration=1", "-c:v", "libx264", "-y", "/tmp/a.mp4"]);
+            console.log(String(execFileSync(p, ["-v", "error", "-show_entries", "stream=codec_name,width", "-of", "csv=p=0", "/tmp/a.mp4"])));'
+      - name: The server starts and is well
+        run: |
+          docker run -d --name akron-try akron-server; for i in $(seq 1 30); do docker exec akron-try node /app/bin/akron.js server health && exit 0; sleep 2; done; docker logs akron-try | tail -40; exit 1

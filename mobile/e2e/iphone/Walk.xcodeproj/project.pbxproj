@@ -1,0 +1,112 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+		A7C0E20130AA000100000001 /* Walk.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7C0E20130AA000100000002 /* Walk.swift */; };
+		A7C0E20130AA000100000002 /* Walk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Walk.swift; sourceTree = "<group>"; };
+		A7C0E20130AA000100000003 /* Walk.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = Walk.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A7C0E20130AA000100000004 = {
+			isa = PBXGroup;
+			children = (
+				A7C0E20130AA000100000002 /* Walk.swift */,
+				A7C0E20130AA000100000005 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A7C0E20130AA000100000005 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A7C0E20130AA000100000003 /* Walk.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A7C0E20130AA000100000006 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A7C0E20130AA000100000001 /* Walk.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A7C0E20130AA000100000007 /* Walk */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A7C0E20130AA000100000010 /* Build configuration list for PBXNativeTarget "Walk" */;
+			buildPhases = (
+				A7C0E20130AA000100000006 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Walk;
+			productName = Walk;
+			productReference = A7C0E20130AA000100000003 /* Walk.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		A7C0E20130AA000100000008 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastUpgradeCheck = 2600;
+			};
+			buildConfigurationList = A7C0E20130AA000100000009 /* Build configuration list for PBXProject "Walk" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = A7C0E20130AA000100000004;
+			productRefGroup = A7C0E20130AA000100000005 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A7C0E20130AA000100000007 /* Walk */,
+			);
+		};
+		A7C0E20130AA000100000009 /* Build configuration list for PBXProject "Walk" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A7C0E20130AA000100000011 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A7C0E20130AA000100000010 /* Build configuration list for PBXNativeTarget "Walk" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A7C0E20130AA000100000012 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A7C0E20130AA000100000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A7C0E20130AA000100000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.akroncode.remote.walk;
+				PRODUCT_NAME = Walk;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+	};
+	rootObject = A7C0E20130AA000100000008 /* Project object */;
+}

@@ -590,7 +590,7 @@ export async function runTurn({
       type: "status",
       running: true,
       step,
-      text: "Compacting our conversation so we can keep chatting…",
+      text: "Shortening the older part of this chat to make room…",
     });
     const summary = await writeSummary();
     if (!summary) {

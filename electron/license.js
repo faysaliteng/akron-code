@@ -559,7 +559,9 @@ async function route({ prompt = '', roster = {} } = {}, timeoutMs = 3000) {
   // Hunt 47: the prompt leaves this computer, so keys, emails, home paths and phone numbers come out
   // first (tiny-dataset clean()). Fails closed: a scrubber that fails (or empties the text) sends
   // nothing and the caller routes with the local heuristic (null).
-  const raw = String(prompt || '');
+  // Only what the person wrote: no note of the last steps and no attached file (user-words.js). Nothing written: no request.
+  const raw = require('./user-words').plainWords(String(prompt || ''));
+  if (!raw) return null;
   let safe = '';
   try { safe = require('./tiny-dataset').clean(raw, 1200); } catch (_) { safe = ''; }
   if (raw.trim() && !safe) return null;

@@ -67,7 +67,7 @@ function cardWindow() {
 
 function register({ ipcMain, electron = null, computer, computeruse, pendingComputerUseRef, broadcast, store, createNative, journalDir, grantsFile, platform = process.platform,
   hud = null, confirm = null, audit = null, listAudit = null, model = null, openApp = undefined, speaker = null,
-  monitor: monitorDep = undefined, watcher: watcherDep = undefined, web: webDep = undefined, judge: judgeDep = undefined, live: liveDep = undefined, tiny = undefined, helperDir = '', warmOnStart = undefined, createStepAgent = null, execFile = null, badge: badgeDep = undefined } = {}) {
+  monitor: monitorDep = undefined, watcher: watcherDep = undefined, web: webDep = undefined, judge: judgeDep = undefined, live: liveDep = undefined, helperDir = '', warmOnStart = undefined, createStepAgent = null, execFile = null, badge: badgeDep = undefined } = {}) {
   const keysHeld = () => { try { const rt = realtime(); return (rt && rt.has) || {}; } catch (_) { return {}; } };
   const send = (evt) => { try { broadcast && broadcast(evt && evt.kind === 'ended' && evt.type === 'swoopdive' ? host.withKeyHint(evt, keysHeld()) : evt); } catch (_) {} };
   // One switch in Settings; whoever had turned the older Computer Use off keeps it off.
@@ -140,13 +140,12 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       return inner(String(name).trim());
     };
   }
-  /** The model layer: an injected one (tests), else Akron's provider adapter with Tiny / a saved fast model as the fast tier. */
+  /** The model layer: an injected one (tests), else Akron's provider adapter, with a saved fast model as the fast tier. */
   let fastProviderPromise = null;
   function theModel() {
     if (model) return model;
     const main = host.createAkronProvider();
-    const tn = tiny !== undefined ? tiny : undefined;
-    // The fast tier is resolved once, lazily (Tiny's readiness and the saved fast model can change between runs).
+    // The fast tier is resolved once, lazily (the saved fast model can change between runs).
     let fast = null;
     const fastProxy = {
       get isReady() { return () => !!fast && (typeof fast.isReady !== 'function' || fast.isReady()); },
@@ -154,7 +153,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       decide: undefined,
       warm: () => (fast && typeof fast.warm === 'function' ? fast.warm() : Promise.resolve(null)),
     };
-    fastProviderPromise = host.fastProviderFor({ settings: settings(), mainProvider: main, tiny: tn }).then((f) => { fast = f; if (f && typeof f.decide === 'function') fastProxy.decide = (q) => f.decide(q); return f; }).catch(() => null);
+    fastProviderPromise = host.fastProviderFor({ settings: settings(), mainProvider: main }).then((f) => { fast = f; if (f && typeof f.decide === 'function') fastProxy.decide = (q) => f.decide(q); return f; }).catch(() => null);
     return swoopdive.createModel({ provider: main, fastProvider: fastProxy });
   }
   // What the person sees while either agent works: the sign, the pointer, and a Stop that reaches both.
@@ -181,12 +180,13 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   const ownPid = () => shellProcess().pid || process.pid;
   /** The window makes itself narrow while it is still the one in front; then the app underneath has the front again. */
   async function goUnder() { try { if (ownSign && theHud && typeof theHud.showAction === 'function') await Promise.race([theHud.showAction({ label: 'SwoopDive' }), new Promise((r) => setTimeout(r, 1000))]); } catch (_) {} await underneath.begin(); }
+  const givesWay = () => true; // whoever clicks, types or scrolls has the computer; it goes on by itself the moment they let go
   function getAgent() {
     if (agent) return agent;
     const eng = engine();
     const nat = theNative();
     agent = swoopdive.createAgent({
-      platform, native: nat, engine: eng, model: theModel(), journal, grants, enabled: flagOn, systemQuestions: answersSystem,
+      platform, native: nat, engine: eng, model: theModel(), journal, grants, enabled: flagOn, systemQuestions: answersSystem, givesWay,
       monitor: monitorDep !== undefined ? monitorDep : (nat && nat.monitorBin ? swoopdive.createMonitor({ binPath: nat.monitorBin(), ...(nat.monitorSpawn ? { spawnFn: nat.monitorSpawn } : {}) }) : null),
       watcher: watcherDep, judge: judgeDep, realtime,
       web: webDep !== undefined ? webDep : swoopdive.createWebSurface({ browser: (() => { try { return require('../browser'); } catch (_) { return null; } })() }),
@@ -197,7 +197,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       hud: hudHooks,
       handoverMs: 180000, // a password, a code, "I'm not a robot": the person does it, then the run goes on by itself
       audit: theAudit, emit: (e) => { minded(e); sign.emit(e); }, mail: theMail(),
-      asksFirst: (goes) => abilities.asksFirst(goes), saidBefore: () => abilities.saidBefore(),
+      asksFirst: abilities.asksFirst, saidBefore: abilities.saidBefore, saidNow: abilities.saidNow, unsent: abilities.unsent,
     });
     return agent;
   }
@@ -319,12 +319,12 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   const hand = (e) => { if (!e) return; if (e.kind === 'paused') { if (!handAt) handAt = Date.now(); } else if (handAt && ['resumed', 'ended', 'started'].includes(e.kind)) { handMs += Date.now() - handAt; handAt = 0; } };
   function makeTools(more = {}) {
     return createSwoopDiveTools({
-      ...more, marks, idleMs: 4 * 3600000, badge: noSign, confirm: (o) => theConfirm({ ...o, title: 'SwoopDive asks' }),
+      ...more, marks, unsent: abilities.unsent, idleMs: 4 * 3600000, badge: noSign, confirm: (o) => theConfirm({ ...o, title: 'SwoopDive asks' }),
       createAgent: (o) => {
         const nat = theNative();
         const a = (createStepAgent || swoopdive.createAgent)({
-          ...o, platform, native: nat, enabled: flagOn, systemQuestions: answersSystem, openApp: theOpenApp(), excludeBundle: ownBundle(), ownPid: ownPid(), ownName: 'Akron', hud: hudHooks, audit: theAudit, mail: theMail(),
-          asksFirst: abilities.asksFirst, saidBefore: abilities.saidBefore,
+          ...o, platform, native: nat, enabled: flagOn, systemQuestions: answersSystem, givesWay, openApp: theOpenApp(), excludeBundle: ownBundle(), ownPid: ownPid(), ownName: 'Akron', hud: hudHooks, audit: theAudit, mail: theMail(),
+          asksFirst: abilities.asksFirst, saidBefore: abilities.saidBefore, saidNow: abilities.saidNow,
           emit: (e) => { hand(e); minded(e); sign.emit(e); if (e && e.kind === 'ended' && e.status === 'stopped') { try { require('../swoopdive-drive').stop(); } catch (_) {} } }, // Esc twice: the AI is not waited for
           ...(monitorDep !== undefined ? { monitor: monitorDep } : {}), ...(watcherDep !== undefined ? { watcher: watcherDep } : {}),
         });
@@ -332,7 +332,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
         return { ...a, stop: (why) => (halted === '' ? !!(halted = why || 'user') : a.stop(why)), run: (r) => {
           const claim = computer && typeof computer.claimInput === 'function' ? computer.claimInput('swoopdive') : { ok: true }; // a job that goes on after its proof begins here too
           if (!claim.ok) return Promise.resolve({ status: 'failed', message: claim.error || 'Computer Use is busy.', actions: 0, ms: 0 });
-          stepping = true; begun = true;
+          stepping = true; begun = true; abilities.unsent.begin({ order: stepWords || (r && r.task) || '' }); // a job of a chat has begun its own
           const look = setInterval(() => { if (!flagOn()) { windDown('switched off'); stopSteps('switched off'); } }, 250); if (look.unref) look.unref();
           try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: true, bareEscape: !ownSign, ownSign }); } catch (_) {}
           halted = '';
@@ -376,11 +376,12 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       },
     };
   }
-  function stepsUnavailable() {
+  // `quiet`: only asked (which tools a chat gets, also while a person types); nobody wants SwoopDive yet, so neither the card opens nor macOS asks.
+  function stepsUnavailable({ quiet = false } = {}) {
     const off = require('../org-policy').blockedTool('mcp__computer__swoopdive'); if (off) return off;
     if (!flagOn()) return 'SwoopDive is switched off (Settings → Permissions & Privacy → SwoopDive).';
     if (!SUPPORTED_PLATFORMS.has(platform)) return 'SwoopDive runs on macOS, Windows and Linux; this platform has no native layer.';
-    return withheld().length ? missingMacPermissions() : '';
+    return withheld().length ? (quiet ? 'macOS does not let SwoopDive work yet.' : missingMacPermissions()) : '';
   }
   async function step(name, args, { signal = null, words = '' } = {}) {
     const no = (text) => ({ content: [{ type: 'text', text }], isError: true });
@@ -438,7 +439,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     if (first.why) { over(); return { ok: false, code: 'stopped', error: 'Stopped.' }; }
     let mine; let started;
     try {
-      mine = abilities.begin({ id: 'live', task, words: said, agent: !!p.granted }); const extra = abilities.asking() ? abilities.context(mine, { lines: false }) : '';
+      mine = abilities.begin({ id: 'live', task, words: said, agent: !!p.granted }); const extra = abilities.asking() ? abilities.context(mine, { lines: false }) : abilities.endless(mine);
       started = a.run({ task: extra ? `${task}\n\n(${extra})` : task, app: typeof p.app === 'string' ? p.app : '', mode, maxMs: Math.min(600000, Math.max(30000, Number(p.maxMs) || 300000)), speed, ...(typeof p.words === 'string' || extra ? { words: said } : {}) });
     } catch (e) { over(); throw e; } // nothing began: the window is as it was
     started.then((x) => abilities.finish(mine, x), () => abilities.finish(mine, { status: 'failed' }));

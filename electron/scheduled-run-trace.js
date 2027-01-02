@@ -41,6 +41,7 @@ function unattendedNote(permMode) {
 // reports `model`, `tool` and `toolResult`; older names are accepted as well.
 function recordScheduledEvent(evt, state) {
   if (!evt) return;
+  if (evt.ownComputer === true) state.localModel = true; // part of it was written by a model on this computer: the saved chat says so
   // finalOut: the text written after the last tool call, i.e. the answer rather than the
   // "Waiting for … to finish." narration before a command (item 46f's finished alert uses it).
   // A sub-agent's (or a Swarm worker's / Supervisor's) own words stream through the same emit, tagged

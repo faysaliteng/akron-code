@@ -252,9 +252,10 @@ test('video edits: .webm in and out, sound kept, sizes, portrait phone video, We
   assert.ok(ff('-i', swapped.path, '-vn', '-ac', '1', '-f', 's16le', '-').every((b) => b === 0 || b === 255 || b === 1), 'only the new, silent track');
   // Portrait phone video: stored 64x32, shown 32x64.
   ff('-f', 'lavfi', '-i', 'color=c=blue:size=64x32:rate=10:duration=1', '-pix_fmt', 'yuv420p', at('flat.mp4'));
-  ff('-i', at('flat.mp4'), '-c', 'copy', '-metadata:s:v:0', 'rotate=90', at('phone.mp4'));
+  ff('-display_rotation', '90', '-i', at('flat.mp4'), '-c', 'copy', at('phone.mp4'));
   const probe = await mg.probeVideo(at('phone.mp4'));
   assert.deepEqual([probe.width, probe.height], [32, 64]);
+  for (const a of [{ operation: 'trim', end_sec: 0.5 }, { operation: 'compress' }]) { const r = await mg.editVideo({ input_path: 'phone.mp4', ...a }, ctx); assert.deepEqual([r.width, r.height], [32, 64], a.operation); }
   // Two cues, WebVTT times without hours: the second one is on the picture only in its own time.
   ff('-f', 'lavfi', '-i', 'color=c=blue:size=320x120:rate=10:duration=2', '-pix_fmt', 'yuv420p', at('blue.mp4'));
   const sub = await mg.editVideo({ input_path: 'blue.mp4', operation: 'add_subtitles', subtitles_srt: 'WEBVTT\n\n00:00.000 --> 00:00.500\nA\n\n00:01.000 --> 00:02.000\nHELLO\n' }, ctx);

@@ -13,7 +13,7 @@ const { createOneEar } = require('./lib/one-ear');
 const { join } = require('./writer');
 
 const NEXT = 45000; const ANSWER = 120000; // called by name, it listens this long for what comes next; after a question of its own longer
-const PAUSE = 1300; // ms of silence that end a message in a talk
+const PAUSE = 2000; // ms of silence that end a message in a talk: half a message is worse than one that is sent a second later
 const TAIL = 250; // the microphone button is often pressed while the last word is still in the air
 const IDLE = 5 * 60000; // the speech process gives its memory back after this long without use
 const WAITS = [1000, 3000, 10000, 30000, 60000]; const STEADY = 30000;
