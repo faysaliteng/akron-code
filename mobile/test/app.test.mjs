@@ -10,6 +10,16 @@ const connected = (p) => until(() => p.$('dot').classList.contains('on'), 'conne
 const button = (p, text, at = p.doc) => until(() => at.querySelectorAll('button').find((b) => b.textContent.trim() === text), `the button "${text}"`);
 const ENTRY = process.env.AKRON_NATIVE ? { entry: process.env.AKRON_NATIVE } : {}; // another native.js, to see these tests fail on it
 
+// ---------- the notice ----------
+for (const platform of ['android', 'ios']) test(`${platform}: the app is away, and the notice comes at once: an answer is ready, one failed, a question, a command`, async () => {
+  const phone = makePhone({ platform }); const p = await openApp(phone, { ...ENTRY }); phone.has.notifications = 'granted'; await connected(p); await wait(50); phone.did.length = 0;
+  p.away(); const notes = () => phone.did.filter((d) => /^(note|open)/.test(d));
+  await p.say({ ev: 'done', convId: 'c1' }); await wait(50); assert.deepEqual(notes(), ['note Akron finished']);
+  await p.say({ ev: 'done', convId: 'c1', failed: true }); await p.say({ ev: 'question', convId: 'c1', qId: 'q', questions: [] }); await p.say({ ev: 'permission', convId: 'c1', permId: 'p', tool: 'Bash', summary: 'ls' }); await wait(50);
+  assert.deepEqual(notes(), ['note Akron finished', 'note Akron stopped', 'note Akron needs your answer', 'note Akron needs your answer']);
+  p.back(); await wait(20); phone.did.length = 0; await p.say({ ev: 'done', convId: 'c1' }); await wait(50); assert.deepEqual(notes(), [], 'in front of the person no notice');
+});
+
 // ---------- the first start ----------
 test('first start, iPhone: one page, one button, then camera, microphone, notifications and the lock in one go; the app opens by itself', async () => {
   const phone = makePhone({ platform: 'ios' }); const p = await openApp(phone, { asked: false, paired: false, ...ENTRY });

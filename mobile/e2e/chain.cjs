@@ -78,7 +78,7 @@ async function chain({ phone, pc, relay, steps, offline }) {
   });
 
   await step('the line breaks in the middle of an answer: the phone comes back by itself and has the whole of it', async () => {
-    pc.ai.slow = 1000; const before = await count(sun); await order('A break: tomatoes'); await until(async () => /Tomatoes/.test((await msgs()).split('A break: tomatoes').pop()), 'the first word', 40000);
+    pc.ai.slow = 1000; const before = await count(sun); await order('A break: tomatoes'); await until(async () => /A break: tomatoes[\s\S]*Tomatoes/.test(await msgs()), 'the first word', 40000);
     relay.drop(); await until(async () => !/^Connected to /.test(await sub()), 'the phone to notice', 5000).catch(() => {}); await online(); await until(async () => (await count(sun)) === before + 1, 'the whole answer', 40000); await idle(); pc.ai.slow = 0; await pc.linked(1);
   });
   await step('no connection for a while: it says so, keeps what is typed, and sends nothing twice', async () => {

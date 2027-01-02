@@ -134,7 +134,9 @@ window.AkronNative = {
   pushToken,
   async notify(title, body, extra = {}) {
     if (!(await canNotify())) return;
-    await LocalNotifications.schedule({ notifications: [{ id: Math.floor(Date.now() % 2147483647), title: String(title).slice(0, 80), body: String(body || '').slice(0, 240), extra }] });
+    // Inexact: otherwise Android 12 and later first opens its "Alarms & reminders" page, which cannot open behind another app, and the
+    // notice came only when the person was back anyway (walk of 2 Jan: 30 s late). Without a time it shows at once all the same.
+    await LocalNotifications.schedule({ notifications: [{ isExactNotification: false, id: Math.floor(Date.now() % 2147483647), title: String(title).slice(0, 80), body: String(body || '').slice(0, 240), extra }] });
   },
 };
 

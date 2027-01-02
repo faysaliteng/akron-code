@@ -35,7 +35,11 @@ export function makePhone({ platform = 'android', says = {}, screenLock = true, 
       installGoogleBarcodeScannerModule: async () => { did.push('fetch the reader'); }, scan: async () => { did.push('scan'); return { barcodes: [{ rawValue: code }] }; },
     },
     BiometricAuth: { checkBiometry: async () => ({ isAvailable: screenLock, deviceIsSecure: screenLock }), authenticate: async () => { did.push('unlock'); const a = typeof phone.says.lock === 'function' ? await phone.says.lock() : phone.says.lock; if (a === 'denied') throw new Error('cancelled'); } },
-    LocalNotifications: { checkPermissions: async () => ({ display: has.notifications }), requestPermissions: async () => ({ display: ask('notifications') }), addListener: listen('notes'), schedule: async (n) => { did.push(`note ${n.notifications[0].title}`); } },
+    LocalNotifications: { checkPermissions: async () => ({ display: has.notifications }), requestPermissions: async () => ({ display: ask('notifications') }), addListener: listen('notes'), schedule: async (n) => {
+      // As the plugin does on Android 12 and later: what is not marked as inexact opens the phone's "Alarms & reminders" first, and behind another app that page cannot open.
+      if (platform === 'android' && n.notifications.some((x) => x.isExactNotification !== false)) { did.push('open the alarm settings'); if (globalThis.document.hidden) await new Promise(() => {}); }
+      did.push(`note ${n.notifications[0].title}`);
+    } },
     PushNotifications: { addListener: listen('push'), checkPermissions: async () => ({ receive: has.notifications }), requestPermissions: async () => ({ receive: ask('notifications') }), register: async () => { did.push('push'); } },
     StatusBar: { setStyle: async () => {} }, Style: { Dark: 'DARK', Light: 'LIGHT' },
     App: { addListener: listen('app'), getLaunchUrl: async () => null, minimizeApp: async () => { did.push('left'); } },
