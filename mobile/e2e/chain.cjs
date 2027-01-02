@@ -40,12 +40,13 @@ async function chain({ phone, pc, relay, steps, offline }) {
     assert.match(said, /nobody there|refused/); return said;
   });
 
-  await step('a new chat from the phone: the order runs on the computer and the answer grows on the phone', async () => {
+  const first = await step('a new chat from the phone: the order runs on the computer and the answer grows on the phone', async () => {
     pc.ai.slow = 700; await phone.tap('#newChatBtn'); await phone.until("document.querySelector('#sheetBody textarea')", 'the box for the new chat'); await sleep(1000); await steps.shot('new-chat-sheet');
     await phone.type('#sheetBody textarea', 'How much sun do tomatoes need?'); await phone.tap('#sheetBody .primary'); const sizes = new Set();
     await until(async () => { const t = await msgs(); const m = /Tomatoes[a-z ]*/.exec(t); if (m) sizes.add(m[0].trim().length); return t.includes(sun); }, 'the whole answer', 60000);
     await idle(); assert.ok(sizes.size >= 3, `the answer came in ${sizes.size} pieces`); await pc.reads(sun); pc.ai.slow = 0; return `${sizes.size} sizes seen`;
   });
+  if (!first) throw new Error('without a first chat every step below would only wait');
 
   await step('a second order in the same chat', async () => { await order('And tomatoes in autumn?'); await until(async () => (await count(sun)) === 2, 'a second answer', 40000); await idle(); });
 
@@ -137,7 +138,7 @@ function stepper({ shots, take, tidy = async () => {} }) {
   const shot = async (name) => { try { await take(file(name)); } catch (e) { console.log(`     no picture: ${e.message}`); } };
   return {
     shot, done() { console.log(`${good} of ${good + bad.length}`); if (bad.length) console.log(`FAILED: ${bad.join(' | ')}`); fs.writeFileSync(path.join(shots, 'result.txt'), `${good} of ${good + bad.length}\n${bad.join('\n')}\n`); return !bad.length; },
-    async step(name, fn) { const t = Date.now(); try { const note = await fn(); good += 1; console.log(`ok   ${name} (${Date.now() - t} ms)${note ? `: ${String(note).slice(0, 300)}` : ''}`); } catch (e) { bad.push(name); console.log(`FAIL ${name} (${Date.now() - t} ms): ${String((e && e.message) || e).split('\n').slice(0, 3).join(' | ').slice(0, 700)}`); await shot(name); await tidy().catch(() => {}); return; } await shot(name); },
+    async step(name, fn) { const t = Date.now(); try { const note = await fn(); good += 1; console.log(`ok   ${name} (${Date.now() - t} ms)${note ? `: ${String(note).slice(0, 300)}` : ''}`); } catch (e) { bad.push(name); console.log(`FAIL ${name} (${Date.now() - t} ms): ${String((e && e.message) || e).split('\n').slice(0, 3).join(' | ').slice(0, 700)}`); await shot(name); await tidy().catch(() => {}); return false; } await shot(name); return true; },
   };
 }
 module.exports = { chain, stepper };

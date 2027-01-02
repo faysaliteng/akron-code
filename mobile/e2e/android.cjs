@@ -66,8 +66,15 @@ async function phone({ shots, port }) {
     end() { if (page) page.close(); },
   };
   for (const k of ['ask', 'js', 'until', 'text', 'sees', 'tap', 'type']) p[k] = (...a) => page[k](...a);
-  /** As a person does: the keyboard has come to rest before the next touch. */
-  p.type = async (...a) => { await page.type(...a); let was = ''; await until(async () => { const now = await page.js("innerHeight + ' ' + (window.visualViewport ? Math.round(visualViewport.height) : 0)"); const same = now === was; was = now; if (!same) await sleep(350); return same; }, 'the keyboard to rest', 8000); };
+  /** As a person does: the next touch comes when the keyboard is up and has come to rest. It starts to move up to a second after
+   *  the touch into the box; a finger that lies on the page while it moves makes no click, in this app as in every other. */
+  p.type = async (...a) => {
+    const size = () => page.js('innerHeight'); const full = await page.js('Math.max(window.__full || 0, innerHeight)'); await page.js(`window.__full = ${full}`);
+    await page.type(...a); await until(async () => (await size()) < full - 80, 'the keyboard', 5000).catch(() => {});
+    await p.rest(400);
+  };
+  p.rest = async (ms = 150) => { let was = 0; await until(async () => { const now = await page.js('innerHeight'); const same = now === was; was = now; if (!same) await sleep(ms); return same; }, 'the keyboard to rest', 8000); };
+  p.tap = async (...a) => { await p.rest(); return page.tap(...a); };
   p.heard = async () => { try { return [await page.js("(window.__heard || []).slice(-14).join(' | ')"), `reverse: ${adb('reverse', '--list').trim().replace(/\s+/g, ' ')}`].join('\n     '); } catch (e) { return e.message; } };
   return p;
 }
@@ -94,7 +101,10 @@ async function before({ phone: p, steps, relay }) {
     await p.until("document.querySelector('#msgs .perm .allow')", 'the question', 40000); await sleep(500); await p.shot('demo-question'); await p.tap('#msgs .perm .allow'); await p.until("/You allowed it/.test(document.getElementById('msgs').innerText)", 'it goes on'); await p.tap('#stopBtn'); await p.until("document.getElementById('stopBtn').hidden", 'the stop'); assert.match(await p.text('#demoBar'), /Demo: no computer is connected/);
     assert.equal(relay.phones(), 0, 'no connection'); await p.tap('#demoBar button'); await sleep(1500); await p.unlock(); await p.until("!document.getElementById('unpaired').hidden && !document.getElementById('demoBar')", 'the first screen');
   });
+  // A step above went wrong and left the app in the demo or at its first page: everything from the start, so that the rest can be seen.
+  if (await p.js("Boolean(document.getElementById('demoBar') || document.getElementById('firstStart')) || document.getElementById('unpaired').hidden").catch(() => true)) { await p.start({ fresh: true, unlock: false }); await allowAll(p); }
 }
+async function allowAll(p) { await p.tap('#firstStart button', 'Continue', 30000); await p.answer(true); await p.unlock(); }
 
 /** What only an app on a phone has: in the background, closed, Back, a link, the microphone. */
 async function after({ phone: p, pc, relay, steps }) {
