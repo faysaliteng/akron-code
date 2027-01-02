@@ -7,8 +7,9 @@
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
-	<!-- The one thing akroncode.dev keeps about the phone: its push token, to send "Akron finished" and
-	     "Akron needs your answer". Chats pass the relay end-to-end encrypted and are not kept there. -->
+	<!-- What akroncode.dev keeps: the phone's push token, to send "Akron finished" and "Akron needs your answer",
+	     and a report of a harmful answer, if somebody writes one, without a name or a device. Chats pass the relay
+	     end-to-end encrypted and are not kept there. -->
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array>
 		<dict>
@@ -16,6 +17,18 @@
 			<string>NSPrivacyCollectedDataTypeDeviceID</string>
 			<key>NSPrivacyCollectedDataTypeLinked</key>
 			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeCustomerSupport</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<false/>
 			<key>NSPrivacyCollectedDataTypeTracking</key>
 			<false/>
 			<key>NSPrivacyCollectedDataTypePurposes</key>

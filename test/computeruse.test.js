@@ -1,6 +1,6 @@
 'use strict';
 require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
-// Computer Use surface (Desktop `computer:*` consent + `cu:*` capture). The
+// Computer Use surface (consent + pictures of the screen). The
 // module keeps grant/mask state under ~/.autobot/computeruse.json; the test
 // points HOME at a temp dir BEFORE requiring it so the real store is untouched.
 // No Electron, no screen capture: everything here is the pure state machine,
@@ -25,9 +25,8 @@ const eq = (name, actual, expected) => ok(name, JSON.stringify(actual) === JSON.
 // ---------------------------------------------------------------------------
 console.log('\ncomputeruse — channel inventory');
 // ---------------------------------------------------------------------------
-eq('17 Desktop channels', cu.CHANNELS.length, 17);
-eq('3 consent channels', cu.CHANNELS.filter((c) => c.startsWith('computer:')).length, 3);
-eq('14 cu channels', cu.CHANNELS.filter((c) => c.startsWith('cu:')).length, 14);
+eq('17 requests, all named screen:*', cu.CHANNELS.filter((c) => c.startsWith('screen:')).length, 17);
+eq('3 of them ask for consent', cu.CHANNELS.filter((c) => c.startsWith('screen:ask-')).length, 3);
 ok('file lives under the temp home', cu.FILE.startsWith(tmp), cu.FILE);
 
 // The three consent tiers exist and are ordered narrow -> wide.
@@ -156,37 +155,37 @@ console.log('\ncomputeruse — dispatcher contract');
 // ---------------------------------------------------------------------------
 (async () => {
   cu.reset();
-  let d = await cu.invoke('computer:request_access', {});
+  let d = await cu.invoke('screen:ask-see', {});
   ok('dispatch request_access pending', d.ok && d.pending, d);
-  d = await cu.invoke('computer:request_teach_access', {});
+  d = await cu.invoke('screen:ask-watch', {});
   ok('dispatch request_teach_access → teach', d.requested === 'teach_access', d);
 
-  d = await cu.invoke('cu:mask_rects', { mask: { x: 5, y: 5, w: 50, h: 50 } });
+  d = await cu.invoke('screen:masks', { mask: { x: 5, y: 5, w: 50, h: 50 } });
   ok('dispatch mask_rects add', d.ok && d.masks.length === 1, d);
-  d = await cu.invoke('cu:mask_rects', { clear: true });
+  d = await cu.invoke('screen:masks', { clear: true });
   ok('dispatch mask_rects clear', d.ok && d.masks.length === 0, d);
 
-  d = await cu.invoke('cu:mask_rects', {});
+  d = await cu.invoke('screen:masks', {});
   ok('mask_rects with no args lists', Array.isArray(d.masks), d);
 
-  d = await cu.invoke('cu:nope', {});
+  d = await cu.invoke('screen:nope', {});
   ok('unknown channel is an error, not a throw', d.ok === false && /Unknown/.test(d.error), d);
 
   // These need no Electron and no permission: they must always answer.
-  d = await cu.invoke('cu:side_panel_move', { x: 11, y: 22 });
+  d = await cu.invoke('screen:panel-move', { x: 11, y: 22 });
   ok('side_panel_move', d.ok && d.panel.x === 11, d);
-  d = await cu.invoke('cu:side_panel_unpin', { pin: false });
+  d = await cu.invoke('screen:panel-pin', { pin: false });
   ok('side_panel_unpin', d.ok && d.panel.pinned === false, d);
-  d = await cu.invoke('cu:side_panel_unpin', { pin: true });
+  d = await cu.invoke('screen:panel-pin', { pin: true });
   ok('side_panel_unpin re-pins', d.ok && d.panel.pinned === true, d);
 
   // save_panel_probe / content_protection / key_focus probe the real OS, so the
   // dispatcher is exercised here only on paths that need neither Electron nor a
   // TCC grant (getSources answers a structured error without Electron).
-  d = await cu.invoke('cu:get_sources', {});
+  d = await cu.invoke('screen:list', {});
   ok('get_sources without Electron is a clean error', d.ok === false && Array.isArray(d.sources), d);
 
-  d = await cu.invoke('cu:mask_rects');
+  d = await cu.invoke('screen:masks');
   ok('mask_rects with no payload at all', d && Array.isArray(d.masks), d);
 
   // -------------------------------------------------------------------------

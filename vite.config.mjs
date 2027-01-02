@@ -1,9 +1,11 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const PATCHED_DOMPURIFY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'node_modules/dompurify/dist/purify.es.mjs');
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PATCHED_DOMPURIFY = path.resolve(HERE, 'node_modules/dompurify/dist/purify.es.mjs');
 
 // Monaco ships its own copy of DOMPurify (3.4.17, below the 3.4.18 fix of GHSA advisories for that line). Point
 // its import at the patched dompurify package we depend on, so the editor's markdown hovers are sanitised by it.
@@ -18,8 +20,26 @@ const monacoPatchedDompurify = {
   },
 };
 
+// Which npm packages are in dist/, by name and version: build/bundled-packages.json, which is not shipped. scripts/licenses.js
+// puts the licences of these packages beside the app.
+const listPackages = {
+  name: 'akron-list-packages',
+  apply: 'build',
+  generateBundle() {
+    const found = new Map();
+    for (const id of this.getModuleIds()) {
+      const m = /^\0?(.*\/node_modules\/(?:@[^/]+\/)?[^/?]+)/.exec(id.replace(/\\/g, '/'));
+      if (!m || found.has(m[1]) || !fs.existsSync(`${m[1]}/package.json`)) continue;
+      const { name, version } = JSON.parse(fs.readFileSync(`${m[1]}/package.json`, 'utf8'));
+      found.set(m[1], `${name}@${version}`);
+    }
+    const list = [...new Set(found.values())].sort().map((n) => ({ name: n.slice(0, n.lastIndexOf('@')), version: n.slice(n.lastIndexOf('@') + 1) }));
+    fs.writeFileSync(path.join(HERE, 'build', 'bundled-packages.json'), `${JSON.stringify(list, null, 1)}\n`);
+  },
+};
+
 export default defineConfig({
-  plugins: [monacoPatchedDompurify, react()],
+  plugins: [monacoPatchedDompurify, listPackages, react()],
   base: './',
   build: {
     outDir: 'dist',

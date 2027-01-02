@@ -166,7 +166,7 @@ test('Auto on Free: Akron Tiny and the rules decide, the notice says the hosted 
     tr._resetPaidPlanNotice();
     try {
       const ask = () => tr.dispatchWithDeepSeekFlash({
-        prompt: 'Refactor the auth module',
+        prompt: 'Refactor the auth module', words: 'Refactor the auth module',
         availableModels: ['claude-opus-5-5', 'gpt-5.5-mini'],
         autoSwitchConfig: { source: 'openrouter_free', apiKey: '' },
         fetchImpl: async () => { throw new Error('no provider call without a key'); },

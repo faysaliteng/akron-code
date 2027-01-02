@@ -3,6 +3,8 @@ node_modules/
 
 # build output (regenerate with `npm run build` / `npm run dist`)
 dist/
+# what npm packages are in dist/ (vite.config.mjs writes it, scripts/licenses.js reads it)
+build/bundled-packages.json
 # the macOS Computer Use helper binary (scripts/build-computer-helper.sh)
 build/computer-helper/
 build/computer-helper-linux/

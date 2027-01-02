@@ -26,10 +26,9 @@ async function test(name, fn) {
 (async () => {
   console.log('\n=== FREELMAPI 1,575-MODEL CATALOG & CROSS-PLATFORM ENGINE TESTS ===');
 
-  await test('Unlocked catalog contains exact 1,575 models (1,345 chat / 74p + 150 multimodal / 7 mod + 80 embed / 16p)', () => {
+  await test('The list holds exactly 1,575 models (1,345 chat / 74p + 150 multimodal / 7 mod + 80 embed / 16p)', () => {
     const summary = catMod.getCatalogSummary();
     assert.strictEqual(summary.ok, true);
-    assert.strictEqual(summary.unlocked, true);
     assert.strictEqual(summary.totals.totalModels, 1575);
     assert.strictEqual(summary.totals.chatModels, 1345);
     assert.strictEqual(summary.totals.chatPlatforms, 74);
@@ -51,6 +50,22 @@ async function test(name, fn) {
     assert.ok(catMod.listMediaModels({ modality: 'decision' }).length === 20);
     assert.ok(catMod.listMediaModels({ modality: 'translation_summarization' }).length === 7);
     assert.strictEqual(catMod.listEmbeddingModels().length, 80);
+  });
+
+  await test('The list holds facts and our own short lines, no notes of another maker', () => {
+    const cat = catMod.loadCatalog();
+    assert.match(cat.about.from, /tashfeenahmed\/freellmapi.*cheaper-inference\/OmniRoute/);
+    assert.match(cat.about.changes, /change/);
+    for (const m of [...cat.chatModels, ...cat.mediaModels, ...cat.embeddingModels]) {
+      for (const k of ['quota', 'note', 'notes', 'description', 'tips']) assert.ok(!(k in m), `${m.id} has ${k}`);
+    }
+    for (const p of Object.values(cat.platforms)) {
+      assert.ok(p.freeTier && p.freeTier.length <= 160, `${p.id}: a short line`);
+      assert.doesNotMatch(p.freeTier, /https?:|Live tested|Requires app/i, p.id);
+    }
+    for (const f of ['electron/freellmapi-catalog.json', 'electron/freellmapi-catalog.js', 'docs/FREELLMAPI-GUIDE.md']) {
+      assert.doesNotMatch(fs.readFileSync(path.join(ROOT, f), 'utf8'), /unlocked|activation gate/i, f);
+    }
   });
 
   await test('Cross-platform FreeLLMAPI desktop detector handles macOS, Windows, and Linux paths without crashes', () => {

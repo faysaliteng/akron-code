@@ -323,7 +323,7 @@ test('the prompt rewrite never replaces text typed meanwhile or another chat\'s 
   const at = src.indexOf('const runWand = async');
   const body = src.slice(at, src.indexOf('\n  };', at));
   const guard = body.indexOf("if (String(el.value || '') !== text)");
-  assert.ok(guard > body.indexOf('await window.autobot.enhancePrompt') && guard < body.indexOf('setComposerText(res.text)'));
+  assert.ok(guard > body.indexOf('await window.autobot.enhancePrompt') && guard < body.indexOf('setComposerText(appText(res.text))'));
   assert.match(src, /useEffect\(\(\) => \{ setWandUndo\(null\); \}, \[convId\]\);/);
 });
 

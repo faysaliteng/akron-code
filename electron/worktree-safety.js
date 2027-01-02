@@ -22,7 +22,8 @@ const REGENERABLE = [
   /\.(log|pyc|pyo|o|obj|class|tsbuildinfo)$/, /(^|\/)\.DS_Store$/, /(^|\/)Thumbs\.db$/, /(^|\/)npm-debug\.log/, /(^|\/)yarn-error\.log/,
 ];
 
-function git(args, cwd, timeout = 30000) {
+function git(args, cwd, timeout = 30000) { return require('./git-turns').inTurn(args, cwd, (a) => gitOnce(a, cwd, timeout), (r) => (r.ok ? '' : r.err || 'failed')); }
+function gitOnce(args, cwd, timeout) {
   return new Promise((resolve) => {
     execFile('git', require('./git-safe').gitArgsFor(args, cwd), { cwd, timeout, killSignal: 'SIGKILL', maxBuffer: 32 * 1024 * 1024, windowsHide: true, encoding: 'utf8' }, (err, stdout, stderr) => {
       resolve({ ok: !err, out: String(stdout || ''), err: String((stderr || (err && err.message)) || '') });

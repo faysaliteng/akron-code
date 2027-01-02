@@ -104,4 +104,4 @@ function takeInbox(id) {
   return items;
 }
 
-module.exports = { route, onSchedulerEvent, takeInbox, freshPrompt, resultLine, INBOX_KEEP };
+module.exports = { route, onSchedulerEvent, takeInbox, freshPrompt, resultLine, teammateForTask, INBOX_KEEP };

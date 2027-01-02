@@ -203,6 +203,8 @@ function setDot() {
 // the desktop (hunt 43), the delay is reset only once a socket has stayed open STABLE_MS; otherwise it keeps doubling to
 // RETRY_MAX, and the relay's rate limit gets at least RATE_LIMIT_WAIT.
 export const RETRY_MIN = 1000, RETRY_MAX = 30000, STABLE_MS = 30000, RATE_LIMIT_WAIT = 5000;
+/** So long an answer to a new connection is waited for; twice and four times as long after one and two failures. */
+export const CONNECT_MS = 10000;
 /** After a close with `code`: the { delay } before the next connect and the { retry } that follows it. */
 export function retryAfterClose(retry, code) {
   let delay = Math.min(RETRY_MAX, Math.max(RETRY_MIN, Number(retry) || RETRY_MIN));
@@ -229,9 +231,9 @@ function connect() {
   // Hunt 43: the auth goes in the Sec-WebSocket-Protocol header, out of URLs that proxies and the CDN may log.
   // Hunt 53 (3): never in the URL. The app's fallback to ?auth= after two failed opens fired whenever the computer was
   // merely offline (a WebSocket cannot tell a 404 from a refused header), and the relay has taken the header since hunt 43.
-  const ws = new WebSocket(`${base}/v1/relay?room=${state.room.roomId}&role=phone`, [RELAY_PROTOCOL, `auth.${state.auth}`]);
+  const ws = state.room.demo ? new NATIVE.demo.Socket() : new WebSocket(`${base}/v1/relay?room=${state.room.roomId}&role=phone`, [RELAY_PROTOCOL, `auth.${state.auth}`]);
   state.ws = ws;
-  ws.onopen = () => { state.up = true; state.failed = 0; setDot(); pushRegister(ws); clearTimeout(state.stableTimer); state.stableTimer = setTimeout(() => { state.stableTimer = null; if (state.ws === ws && state.up) state.retry = RETRY_MIN; }, STABLE_MS); };
+  ws.onopen = () => { state.up = true; state.failed = 0; turnsOver.clear(); /* what began while this page was away was not heard */ setDot(); pushRegister(ws); clearTimeout(state.stableTimer); state.stableTimer = setTimeout(() => { state.stableTimer = null; if (state.ws === ws && state.up) state.retry = RETRY_MIN; }, STABLE_MS); };
   // Item 82 F45: each frame's opening was awaited on its own, so live events could be handled out of
   // order (text pieces swapped, a "✗" before its row). Frames are opened one after another.
   let openChain = Promise.resolve();
@@ -246,7 +248,7 @@ function connect() {
     openChain = openChain.then(() => open(state.key, text, { guard })).then((msg) => {
       if (!msg) return;
       if (msg.re && state.pending.has(msg.re)) { const p = state.pending.get(msg.re); state.pending.delete(msg.re); clearTimeout(p.t); msg.ok ? p.resolve(msg.result) : p.reject(new Error(msg.error === 'unknown request' ? OLD_DESKTOP : (msg.error || 'failed'))); return; }
-      if (msg.ev) onEvent(msg);
+      if (msg.ev) { noteTurn(msg); onEvent(msg); }
     }).catch(() => {});
   };
   ws.onclose = (e) => {
@@ -265,7 +267,44 @@ function connect() {
     clearTimeout(state.retryTimer); state.retryTimer = setTimeout(connect, state.retry); state.retry = next.retry;
   };
   ws.onerror = () => {};
+  // A phone that wakes or changes its network can begin a connection that nobody ever answers: neither "open" nor "close" comes,
+  // and the page stood at "Connecting…". It is given up; each time it gets longer, so a slow network is not shut out.
+  setTimeout(() => {
+    if (state.ws !== ws || ws.readyState !== 0) return;
+    const closed = ws.onclose; ws.onopen = ws.onmessage = ws.onclose = null; try { ws.close(); } catch (_) {}
+    closed({ code: 1006 });
+  }, CONNECT_MS * 2 ** Math.min(2, state.failed || 0));
 }
+
+// Coming back to the app, or the phone changing networks: a phone freezes an app it does not show and drops its connection,
+// often without a word. The page then waited for the rest of its back-off (up to 30 s), or went on with a socket that only
+// looked open until a request ran out after 20 s. Now a missing connection is made at once, and an open one has to answer
+// within WAKE_MS or is replaced. A living one is kept, and nothing is drawn again.
+export const WAKE_MS = 4000;
+let waking = false;
+function renewSocket() {
+  const ws = state.ws;
+  if (ws) { ws.onclose = null; ws.onmessage = null; try { ws.close(); } catch (_) {} state.ws = null; }
+  state.up = false; state.hostUp = false; setDot();
+  clearTimeout(state.stableTimer); state.stableTimer = null;
+  failPending(closeReason(0));
+  clearTimeout(state.retryTimer); state.retryTimer = null; state.retry = RETRY_MIN;
+  connect();
+}
+async function wake() {
+  if (waking || !state.room || !state.key) return;
+  const ws = state.ws;
+  if (!ws || ws.readyState > 1 || (ws.readyState === 1 && !state.hostUp)) { renewSocket(); return; } // without the computer nobody can answer a question
+  waking = true;
+  try {
+    const late = new Promise((r) => { setTimeout(() => r(false), WAKE_MS); });
+    const alive = ws.readyState === 1 ? await Promise.race([request('hello').then(() => true, () => false), late]) : (await late, ws.readyState === 1);
+    if (!alive && state.ws === ws) renewSocket();
+  } finally { waking = false; }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+window.addEventListener('online', () => wake());
+if (NATIVE) window.addEventListener('akron-app-state', (ev) => { if (ev.detail && ev.detail.active) wake(); });
 
 // Phone push (roadmap Phase 8): the app gives the relay its push token after each connect, and
 // says when it leaves the screen and comes back. akroncode.dev then sends "Akron finished" or
@@ -296,7 +335,8 @@ function localNotify(title, body, extra) {
 // new send with a new rid, so a deliberate repeat is never swallowed as a duplicate.
 function sendRid(scope, text, field = null) {
   const t = state.sendTry;
-  if (t && t.scope === scope && t.text === text && t.field === field && Date.now() - t.at < 9 * 60000) return t.rid;
+  if (t && t.scope === scope && t.text === text && t.field === field && Date.now() - t.at < 9 * 60000) { t.again = true; return t.rid; }
+  if (t) t.again = false;
   const rid = `${SESSION_ID}.s${state.nextId++}`;
   const attempt = { scope, text, rid, at: Date.now(), field };
   state.sendTry = attempt;
@@ -307,16 +347,17 @@ function sendRid(scope, text, field = null) {
 }
 async function request(op, extra = {}) {
   if (!state.ws || !state.up) throw new Error('not connected');
+  if (state.hostUp === false) throw new Error('Your computer is offline or Akron is closed. Nothing was sent.'); // the relay has nobody to give it to: this took 20 s to say
   if (op === 'send' && typeof extra.text === 'string' && extra.text.length > MESSAGE_MAX) throw new Error(TOO_LONG); // hunt 53 (2): the computer would refuse it
   // The iPhone app asks once before what is typed here goes on to the AI service (App Store rule 5.1.2; mobile/src/privacy-ui.mjs).
-  if (NATIVE && NATIVE.allowSend && (op === 'send' || (op === 'question' && extra.answers)) && !(await NATIVE.allowSend())) throw new Error('Not sent. Your permission is needed first.');
+  if (NATIVE && NATIVE.allowSend && !(state.room && state.room.demo) && (op === 'send' || (op === 'question' && extra.answers)) && !(await NATIVE.allowSend())) throw new Error('Not sent. Your permission is needed first.');
   const id = `${SESSION_ID}.${state.nextId++}`; // unique per page load: a replayed answer to an old request cannot resolve a new one
   const frame = await seal(state.key, { id, op, ...extra });
   if (frame.length > FRAME_MAX) throw new Error(TOO_LONG); // the relay would close the socket (1009) instead of passing it on
   const ws = state.ws; // hunt 53 (7): the socket may have closed while the frame was sealed (it threw a TypeError before)
   if (!ws || !state.up || ws.readyState !== 1) throw new Error('not connected');
   return new Promise((resolve, reject) => {
-    const t = setTimeout(() => { state.pending.delete(id); reject(new Error('Your computer did not answer')); }, 20000);
+    const t = setTimeout(() => { state.pending.delete(id); reject(new Error('Your computer did not answer')); wake(); }, 20000);
     state.pending.set(id, { resolve, reject, t });
     try { ws.send(frame); } catch (_) { clearTimeout(t); state.pending.delete(id); reject(new Error('not connected')); }
   });
@@ -360,6 +401,7 @@ function inline(t) {
     .replace(/(<code>[^<]*<\/code>)|&lt;br\s*\/?&gt;/gi, (m, code) => code || '<br>')
     .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
     .replace(/(^|[^*\w])\*([^*\n]+)\*(?![*\w])/g, '$1<i>$2</i>')
+    .replace(/(<code>[^<]*<\/code>)|!\[([^\]\n]*)\]\(([^)\n]*)\)/g, (m, code, alt, to) => code || (/^https?:\/\/[^\s"]+$/.test(to) ? `[Picture${alt ? `: ${alt}` : ''}](${to})` : `<i>Picture${alt ? `: ${alt}` : ''} (on your computer)</i>`))
     .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s"]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
 }
 // Item 82 F46 (hand test 4 Dec, by 13:29): a reply's table ("| File | Model | Lines |", "|---|---|---|")
@@ -460,7 +502,7 @@ function show(view) {
   const m = $('main');
   if (state.view && state.view !== view) (state.scrollPos || (state.scrollPos = {}))[state.view] = m.scrollTop;
   const changed = state.view !== view;
-  state.view = view;
+  state.view = view; if (view !== 'chat') state.drawn = null;
   $('unpaired').hidden = view !== 'unpaired';
   $('chats').hidden = view !== 'chats';
   $('chat').hidden = view !== 'chat';
@@ -483,11 +525,11 @@ async function loadChats() {
 function drawChats() {
   const ul = $('chatList');
   ul.innerHTML = '';
-  if (!state.chats.length) { ul.innerHTML = '<li class="muted">No chats yet. Start one on your computer.</li>'; return; }
+  if (!state.chats.length) { ul.innerHTML = '<li class="muted">No chats yet. Start one here or on your computer.</li>'; return; }
   for (const c of state.chats) {
     const li = document.createElement('li');
     const asks = [...state.perms.values(), ...state.asks.values()].some((p) => p.convId === c.id);
-    li.innerHTML = `<button type="button"><span class="t">${esc(c.title)}</span><span class="m">${c.running ? '<span class="badge">working</span>' : ''}${asks ? '<span class="badge ask">needs you</span>' : ''}${esc(ago(c.updatedAt))} · ${c.messages} messages</span></button>`;
+    li.innerHTML = `<button type="button"><span class="t">${esc(c.title)}</span><span class="m">${c.running && !turnsOver.has(c.id) ? '<span class="badge">working</span>' : ''}${asks ? '<span class="badge ask">needs you</span>' : ''}${esc(ago(c.updatedAt))} · ${c.messages} messages</span></button>`;
     li.firstChild.onclick = () => openChat(c.id);
     ul.appendChild(li);
   }
@@ -498,6 +540,9 @@ function renderMsg(m) {
   d.className = 'msg ' + (m.role === 'user' ? 'user' : 'assistant');
   if (m.role === 'user') d.dataset.text = String(m.text || '').trim();
   d.innerHTML = md(m.text);
+  for (const f of m.files || []) { const p = document.createElement('div'); p.className = 'muted'; p.textContent = `${/\.(?:png|jpe?g|gif|webp|heic|svg|bmp)$/i.test(f) ? 'Picture' : 'File'}: ${f} (on your computer)`; d.appendChild(p); }
+  if (m.cut) { const p = document.createElement('div'); p.className = 'muted'; p.textContent = '… The whole message is on your computer.'; d.appendChild(p); }
+  if (m.role !== 'user' && m.stopped && !m.model) { const p = document.createElement('div'); p.className = 'muted'; p.textContent = 'stopped by you'; d.appendChild(p); }
   if (m.role !== 'user' && m.model) { // who answered, with its logo (as under a reply on the desktop)
     const f = document.createElement('div'); f.className = 'msg-foot';
     f.appendChild(brandMark(m.brand));
@@ -513,6 +558,10 @@ function renderMsg(m) {
 // away and the chat ended at the question. A copy taken right after a turn now counts only when it has
 // the answer; until then the page keeps what it showed and asks again, a few times.
 export const ANSWER_WAITS = [300, 700, 1500, 3000];
+// The chats whose turn is over, as the computer said. It says "done" a moment before it has put the turn away: its copy (and its
+// list) still reads "running" then, without the question and the answer. Drawn, that stood at "Akron is working…" for good.
+const turnsOver = new Set();
+function noteTurn(e) { if (e.ev === 'done' || e.ev === 'error') turnsOver.add(e.convId); else if (e.ev === 'user' || e.ev === 'delta' || e.ev === 'tool') turnsOver.delete(e.convId); }
 /** Whether the computer's copy of a chat has the end of its last turn (the newest message is not the question). */
 export function answerKept(c) {
   if (!c || c.running) return true; // a turn running again: draw it as it is
@@ -531,25 +580,31 @@ async function openChat(convId, { afterTurn = 0 } = {}) {
     // Another chat (or the list) was opened while this one was on its way: it must not be drawn over it.
     if (state.view !== 'chat' || state.convId !== convId) return;
     if (afterTurn && movedOn()) return;
-    if (afterTurn && afterTurn <= ANSWER_WAITS.length && !answerKept(c)) {
-      setTimeout(() => openChat(convId, { afterTurn: afterTurn + 1 }), ANSWER_WAITS[afterTurn - 1]);
-      return;
+    const early = Boolean(c.running) && turnsOver.has(convId); // the finished turn is not put away yet: asked again until it is, less and less often
+    if (early || (afterTurn && afterTurn <= ANSWER_WAITS.length && !answerKept(c))) {
+      const k = Math.max(1, afterTurn); setTimeout(() => openChat(convId, { afterTurn: k + 1 }), ANSWER_WAITS[k - 1] || Math.min(30000, 3000 * 2 ** (k - ANSWER_WAITS.length)));
+      if (afterTurn) return;
     }
     $('title').textContent = c.title;
     const box = $('msgs');
+    const stay = state.drawn === convId && state.atEnd === false ? $('main').scrollTop : null; // the same chat drawn again under a reader
+    state.drawn = convId;
     box.innerHTML = '';
     // Hunt 43: a chat too big for one relay frame comes without its oldest messages (or with long ones cut).
     if (c.truncated) { const n = document.createElement('div'); n.className = 'muted cut-note'; n.textContent = 'Older messages are on your computer (this chat is too long to show in full here).'; box.appendChild(n); }
+    else if (c.older) { const n = document.createElement('div'); n.className = 'muted cut-note'; n.textContent = `${c.older} older message${c.older === 1 ? ' is' : 's are'} on your computer.`; box.appendChild(n); }
     for (const m of c.messages) {
       for (const tl of (m.tools || []).filter((x) => !OWN_LIST.test(x.name || ''))) box.appendChild(toolRow(tl.name, tl.arg, '', tl.failed, tl.declined));
-      if (m.text) box.appendChild(renderMsg(m));
+      if (m.text || (m.files || []).length || m.stopped) box.appendChild(renderMsg(m));
     }
+    // An order of this phone that waits for its turn is not in the copy yet: it is drawn when its turn begins.
+    if (state.ownSend) { const last = c.messages.filter((m) => m.role === 'user').pop(); state.ownSend.drawn = Boolean(last) && sameUserText(last.text, state.ownSend.text); }
     state.live = null;
-    setRunning(Boolean(c.running));
+    setRunning(Boolean(c.running) && !early);
     refreshSetLabel();
     for (const p of state.perms.values()) if (p.convId === convId) showPerm(p);
     for (const q of state.asks.values()) if (q.convId === convId) showAsk(q);
-    scrollDown();
+    if (stay === null) scrollDown(); else { $('main').scrollTop = stay; state.atEnd = false; }
   } catch (e) { if (state.convId === convId) toast(e.message); return; }
   if (!afterTurn) syncPending(convId); // hunt 46: and any the computer still waits on that this page never heard of
 }
@@ -605,7 +660,25 @@ function setRunning(on) {
   if (on && !w) { w = document.createElement('div'); w.className = 'working'; w.textContent = 'Akron is working…'; $('msgs').appendChild(w); }
   if (!on && w) w.remove();
 }
-function scrollDown() { const m = $('main'); m.scrollTop = m.scrollHeight; }
+function scrollDown() { const m = $('main'); m.scrollTop = m.scrollHeight; state.atEnd = true; }
+// A growing answer takes the page along only for somebody who is at its end: who scrolled up to read stays there.
+$('main').addEventListener('scroll', () => { const m = $('main'); state.atEnd = m.scrollHeight - m.scrollTop - m.clientHeight < 80; }, { passive: true });
+function follow() { if (state.atEnd !== false) scrollDown(); }
+// An iPhone, and a phone's browser, lay the keyboard over the page and push the page up so that the box is seen: the chat's
+// name, the connection and the menu were gone while typing. So the page ends where the keyboard starts (--above and --below in
+// remote.css: what is out of sight at the top and at the bottom). The Android app's page gets smaller by itself: both are 0 there.
+function fitKeyboard() {
+  const v = window.visualViewport; const root = document.documentElement; const body = document.body;
+  if (v) {
+    const hidden = Math.round(root.clientHeight - v.height * v.scale); const open = hidden > 2; const was = body.classList.contains('keyboard');
+    if (was || open) { if (v.offsetTop > 0 || (was && !open)) window.scrollTo(0, 0); }
+    const above = open && v.scale < 1.01 ? Math.min(hidden, Math.max(0, Math.round(v.offsetTop))) : 0;
+    root.style.setProperty('--above', `${above}px`); root.style.setProperty('--below', `${open ? hidden - above : 0}px`); body.classList.toggle('keyboard', open);
+  }
+  if (state.view === 'chat') follow();
+}
+if (window.visualViewport) for (const k of ['resize', 'scroll']) window.visualViewport.addEventListener(k, fitKeyboard);
+window.addEventListener('resize', fitKeyboard);
 
 function liveBubble() {
   if (!state.live) {
@@ -747,6 +820,7 @@ function showAsk(a) {
     });
     if (one) box.querySelector('.other').oninput = (ev) => { d.querySelector('.send-typed').hidden = !ev.target.value.trim(); };
   });
+  if (NATIVE && NATIVE.addMic) d.querySelectorAll('.other').forEach((box) => NATIVE.addMic(box));
   d.querySelector('.deny').onclick = () => send({ skipped: true });
   const sendBtn = d.querySelector('.allow');
   if (sendBtn) sendBtn.onclick = () => {
@@ -794,30 +868,32 @@ function onEvent(e) {
     localNotify('Akron needs your answer', 'Open Akron Remote to answer.', { convId: e.convId });
     return;
   }
-  if (e.ev === 'done') localNotify('Akron finished', 'A task finished', { convId: e.convId });
+  if (e.ev === 'done' && e.failed) localNotify('Akron stopped', 'A task ended with an error', { convId: e.convId });
+  else if (e.ev === 'done') localNotify('Akron finished', 'A task finished', { convId: e.convId });
   if (!here) { if (e.ev === 'done' || e.ev === 'user') relist(); return; }
   // A turn started: the message that started it (hand test of item 82, 4 Dec 06:52: one typed on the
   // computer showed here only when its answer had ended). The phone's own message is drawn by the phone.
   if (e.ev === 'user') {
     const text = String(e.text || '').trim();
     // Hunt 46: the computer sends at most USER_TEXT_MAX characters of it, so both sides are compared at that cut.
-    const own = state.ownSend && sameUserText(state.ownSend.text, text) && Date.now() - state.ownSend.at < 60000;
+    const own = state.ownSend && sameUserText(state.ownSend.text, text) && Date.now() - state.ownSend.at < 60000 ? state.ownSend : null;
     const users = document.querySelectorAll('#msgs .msg.user');
     const lastMsg = [...document.querySelectorAll('#msgs .msg')].pop();
     const shown = lastMsg && lastMsg.classList.contains('user') && users.length && sameUserText(users[users.length - 1].dataset.text, text);
     if (own) state.ownSend = null;
-    if (text && !own && !shown) {
-      state.live = null;
-      $('msgs').insertBefore(renderMsg({ role: 'user', text }), document.querySelector('.working'));
+    if (text && (own ? !own.drawn : !shown)) { // one's own, too, when the turn began before the computer's yes to it was here
+      state.live = null; if (own) own.drawn = true;
+      $('msgs').insertBefore(renderMsg({ role: 'user', text: own ? own.text : text }), document.querySelector('.working'));
     }
     setRunning(true); scrollDown();
     return;
   }
-  if (e.ev === 'delta') { const b = liveBubble(); b.text += e.text; b.el.innerHTML = md(b.text); setRunning(true); scrollDown(); }
-  else if (e.ev === 'tool') { liveTool(e); setRunning(true); scrollDown(); }
+  if (e.ev === 'delta') { const b = liveBubble(); b.text += e.text; b.el.innerHTML = md(b.text); setRunning(true); follow(); }
+  else if (e.ev === 'tool') { liveTool(e); setRunning(true); follow(); }
   else if (e.ev === 'toolFailed') failTool(e.id, e.declined);
   else if (e.ev === 'done') { setRunning(false); state.live = null; openChat(state.convId, { afterTurn: 1 }); }
-  else if (e.ev === 'error') { toast(e.message); }
+  // An error is the end of a turn. The computer said no "done" after it, so "Akron is working…" and Stop stayed for good.
+  else if (e.ev === 'error') { toast(e.message); setRunning(false); state.live = null; openChat(state.convId, { afterTurn: 1 }); }
 }
 
 /** The phone link (electron/phone-link.js) cuts a turn's message to 4000 characters; compare both at the cut. */
@@ -834,7 +910,7 @@ function chatName(id) {
   return t ? `“${t.length > 40 ? t.slice(0, 39) + '…' : t}”` : 'a chat';
 }
 function toast(text) {
-  const t = $('toast'); t.textContent = text; t.hidden = false;
+  const t = $('toast'); t.textContent = text === 'not connected' ? 'You are not connected right now. Nothing was sent. Try again in a moment.' : text; t.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 3500);
 }
 
@@ -908,7 +984,7 @@ function segment(sec, choices, current, onPick) {
 async function setOne(field, value, patch) {
   const before = state.settings;
   if (patch && before) { state.settings = { ...before, ...patch }; showSetting(state.settings); redrawSettings(); }
-  try { await request('set', { convId: state.convId, field, value }); }
+  try { await choosing(request('set', { convId: state.convId, field, value })); }
   catch (e) {
     toast(e.message);
     if (patch && before) { state.settings = before; showSetting(before); redrawSettings(); }
@@ -916,6 +992,11 @@ async function setOne(field, value, patch) {
   }
   confirmSettings();
   return true;
+}
+// A message sent right after a choice waits for it (the composer's onsubmit): the model shown is the one that answers.
+function choosing(asked) {
+  const all = Promise.all([state.choosing, asked]); const over = () => { if (state.choosing === all) state.choosing = null; };
+  state.choosing = all; all.then(over, over); return asked;
 }
 // The composer applies a mode or model a moment after it answers, and some changes bring
 // others with them (Orchestrator turns Swarm off, as at the computer): ask twice.
@@ -1022,7 +1103,7 @@ async function openNewChat() {
     if (!(st.folders || []).length) ul.innerHTML = '<li class="muted">The chat uses the computer\'s current folder.</li>';
     fsec.appendChild(ul);
     const tsec = section(body, 'Message');
-    const ta = document.createElement('textarea'); ta.placeholder = 'What should Akron do?'; ta.setAttribute('aria-label', 'Message'); tsec.appendChild(ta);
+    const ta = document.createElement('textarea'); ta.placeholder = 'What should Akron do?'; ta.setAttribute('aria-label', 'Message'); tsec.appendChild(ta); if (NATIVE && NATIVE.addMic) NATIVE.addMic(ta);
     const go = document.createElement('button'); go.type = 'button'; go.className = 'primary'; go.textContent = 'Start chat';
     go.onclick = async () => {
       const text = ta.value.trim();
@@ -1172,13 +1253,17 @@ $('composer').onsubmit = async (ev) => {
   if (!text || !convId) return;
   if (text.length > MESSAGE_MAX) { toast(TOO_LONG); return; } // hunt 53 (2): refused here, with the counter saying by how much
   $('sendBtn').disabled = true;
-  state.ownSend = { text, at: Date.now() }; // the computer's word that the turn started does not draw it twice
+  if (state.choosing) try { await state.choosing; } catch (_) { $('sendBtn').disabled = showCount().over; return; } // refused: it said why, the message stays in the box
+  const tried = state.sendTry;
+  state.ownSend = { text, at: Date.now() }; const own = state.ownSend; // the computer's word that the turn started does not draw it twice
   try {
-    await request('send', { convId: state.convId, text, rid: sendRid(state.convId, text, $('input')) });
+    await request('send', { convId, text, rid: sendRid(convId, text, $('input')) });
     state.sendTry = null;
     if ($('input').value.trim() === text) { $('input').value = ''; autoGrow(); }
-    if (state.convId === convId) { // another chat may have been opened while this was on its way
-      state.live = null;
+    // Sent before, and the line broke before the yes: the computer may have answered it long ago. The chat as it is there.
+    if (tried && tried.again && !own.drawn && state.convId === convId) openChat(convId, { afterTurn: 1 });
+    else if (state.convId === convId && !own.drawn) { // (not drawn when its turn began first) another chat may have been opened while this was on its way
+      state.live = null; own.drawn = true;
       $('msgs').insertBefore(renderMsg({ role: 'user', text }), document.querySelector('.working'));
       setRunning(true); scrollDown();
     }
@@ -1186,7 +1271,7 @@ $('composer').onsubmit = async (ev) => {
   $('sendBtn').disabled = showCount().over;
 };
 $('stopBtn').onclick = async () => { try { await request('stop', { convId: state.convId }); toast('Stopping…'); } catch (e) { toast(e.message); } };
-const autoGrow = () => { const i = $('input'); i.style.height = 'auto'; i.style.height = Math.min(140, i.scrollHeight) + 'px'; };
+const autoGrow = () => { const i = $('input'); i.style.height = 'auto'; i.style.height = Math.min(140, i.scrollHeight + ((i.offsetHeight - i.clientHeight) || 0)) + 'px'; $('composer').classList.toggle('empty', !i.value.trim()); }; // empty: the app's microphone stands where Send was
 // Hunt 53 (2): the composer's counter: from 90 % of MESSAGE_MAX it shows how much is typed; over it, by how much, and Send waits.
 export function composerCount(len, max = MESSAGE_MAX) {
   const n = Number(len) || 0;
@@ -1217,8 +1302,9 @@ let forgetArmed = false;
 $('forget').onclick = () => {
   if (!forgetArmed) { forgetArmed = true; $('forgetText').textContent = 'Tap again to forget this computer'; setTimeout(() => { forgetArmed = false; $('forgetText').textContent = 'Forget this computer…'; }, 4000); return; }
   // This phone stops getting pushes for the computer it forgets.
+  // An iPhone that Apple gives no push address waits 20 s for one: nothing was ever put on the list then.
   const unpush = NATIVE && NATIVE.pushToken && state.ws && state.ws.readyState === 1
-    ? NATIVE.pushToken().then((p) => { if (p && p.token && state.ws) state.ws.send(JSON.stringify({ t: 'push-unregister', token: p.token })); }).catch(() => {})
+    ? Promise.race([NATIVE.pushToken(), new Promise((r) => setTimeout(r, 1500))]).then((p) => { if (p && p.token && state.ws) state.ws.send(JSON.stringify({ t: 'push-unregister', token: p.token })); }).catch(() => {})
     : Promise.resolve();
   unpush.then(() => forgetAll()).then(() => location.reload());
 };
@@ -1514,9 +1600,10 @@ $('pasteForm').onsubmit = (e) => {
 // the passcode sheet timed out and the app stayed white).
 async function unlockGate() {
   if (!(NATIVE && NATIVE.unlock)) return;
-  state.locked = true;
+  if (state.unlocking) return; // asked already: a second question would stand behind the first
+  state.locked = true; state.unlocking = true;
   for (;;) {
-    try { await NATIVE.unlock(); $('lock').hidden = true; document.body.classList.remove('locked'); state.locked = false; if (state.deepUrl) showPairConfirm(); if (state.wantChat) wantChat(state.wantChat); return; }
+    try { await NATIVE.unlock(); state.unlocking = false; $('lock').hidden = true; document.body.classList.remove('locked'); state.locked = false; if (state.deepUrl) showPairConfirm(); if (state.wantChat) wantChat(state.wantChat); return; }
     catch (_) {
       document.body.classList.add('locked'); $('lock').hidden = false;
       await new Promise((r) => { $('unlockBtn').onclick = r; });
@@ -1526,7 +1613,27 @@ async function unlockGate() {
 // Coming back after five minutes away asks again (native.js).
 if (NATIVE) window.addEventListener('akron-lock', () => { document.body.classList.add('locked'); state.locked = true; const c = document.getElementById('pairConfirm'); if (c) c.remove(); unlockGate(); }); // an open pairing question waits for the unlock
 
+// The app's own words (speech-ui.mjs), its demo (demo.mjs), and Android's Back: closes what is open, then goes back to the
+// chats; true when there was nothing to close, and the app goes to the background.
+if (NATIVE) {
+  window.addEventListener('akron-say', (ev) => { if (ev.detail && ev.detail.text) toast(ev.detail.text); });
+  window.addEventListener('akron-demo', () => { if (!state.room && NATIVE.demo) start(NATIVE.demo.pairing); });
+  window.addEventListener('akron-back', (ev) => { if (goBack()) ev.preventDefault(); });
+}
+function goBack() {
+  if (state.locked || document.getElementById('firstStart')) return false;
+  const asking = [...document.querySelectorAll('body > .sheet-back .sheet-close')].pop(); // a question or screen the app laid over the page: its Cancel or Done
+  if (asking) { asking.click(); return true; }
+  if (!$('sheet').hidden) { closeSheet(); return true; }
+  if (!$('menu').hidden) { $('menuBtn').click(); return true; }
+  const synced = $('syncView');
+  if (synced && !synced.hidden) { ($('syncBack').hidden ? $('syncClose') : $('syncBack')).click(); return true; }
+  if (!$('back').hidden) { $('back').click(); return true; }
+  return false;
+}
+
 (async () => {
+  if (NATIVE && NATIVE.firstStart) { try { await NATIVE.firstStart(); } catch (_) {} } // everything the phone asks for, in one go
   await unlockGate();
   const launch = NATIVE && NATIVE.launchUrl ? await NATIVE.launchUrl() : '';
   if (launch && isPairingText(launch)) offerDeepLink(launch); // asked in the page, never paired silently

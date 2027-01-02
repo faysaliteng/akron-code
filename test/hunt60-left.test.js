@@ -163,7 +163,7 @@ test('4: account.json unreadable for a moment after this session saw Pro: not an
 
 test('4: Auto routing shows the "could not confirm" notice without "Add a key" and keeps the paid notice unused', async () => {
   const ask = () => tr.dispatchWithDeepSeekFlash({
-    prompt: 'Refactor the auth module',
+    prompt: 'Refactor the auth module', words: 'Refactor the auth module',
     availableModels: ['claude-opus-5-5', 'gpt-5.5-mini'],
     autoSwitchConfig: { source: 'openrouter_free', apiKey: '' },
     fetchImpl: async () => { throw new Error('no provider call'); },

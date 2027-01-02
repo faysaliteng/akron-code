@@ -621,7 +621,7 @@ export function normalizeNavigationTarget(raw) {
   if (lower === "back" || lower === "forward") return { history: lower };
   if (/^https?:\/\//i.test(url)) return { url };
   if (/^[\w.-]+\.[a-z]{2,}([/:?#].*)?$/i.test(url)) return { url: `https://${url}` };
-  return { error: "URL must start with http:// or https://." };
+  return { error: "Only an address that begins with http:// or https:// can be opened." };
 }
 
 export function hostAllowed(url, settings = {}) {
@@ -847,7 +847,7 @@ const isGroupId = (id) => Number.isInteger(id) && id !== -1;
 // direct tool call from the native bridge has no task and is not confined.
 const isTask = (ctx) => Array.isArray(ctx?.taskTabIds);
 
-// Like Claude's extension, a task works only in its own tabs: the tab it is
+// A task works only in its own tabs: the tab it is
 // on, the tabs grouped with it, and the tabs it has been on or opened itself.
 // Every other tab is the user's and stays out of reach.
 async function taskTabs({ tabId, groupId, taskTabIds = [] }) {

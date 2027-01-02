@@ -2,7 +2,7 @@
  * Turning whatever the user pastes into the Claude reconnect box into the one
  * string the Claude Code CLI's login exchange accepts.
  *
- * Ground truth, observed from `claude auth login` on this machine:
+ * What `claude auth login` does, tried out on a computer:
  *   - `abc123`         -> "That doesn't look like the full code. Copy all of
  *                         it, including the # in the middle." and the CLI keeps
  *                         waiting (it never exits, so no result event fires)

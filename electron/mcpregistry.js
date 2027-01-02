@@ -147,6 +147,8 @@ async function fetchPage(cursor, timeoutMs) {
 }
 
 async function refresh(opts) {
+  const policy = require('./net-policy');
+  if (!policy.allowed('connectorIcons')) return { ok: false, error: policy.offMessage('connectorIcons'), count: entries.length };
   if (inflight) return inflight;
   const maxPages = Math.min((opts && opts.maxPages) || MAX_PAGES, MAX_PAGES);
   const timeoutMs = opts && opts.timeoutMs;

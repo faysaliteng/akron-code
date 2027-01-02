@@ -46,7 +46,8 @@ const GIT_TIMEOUTS = {
 const USER_HOOK_COMMANDS = new Set(['commit', 'push', 'pull', 'merge']);
 const safeArgs = (args, cwd) => require('./git-safe').safeGitArgs(args, { hooks: USER_HOOK_COMMANDS.has(String((args || [])[0])), cwd })
 
-function gitExec(args, { cwd, timeout = GIT_TIMEOUTS.default, input } = {}) {
+function gitExec(args, opts = {}) { return require('./git-turns').inTurn(args, opts.cwd, (a) => gitOnce(a, opts)); }
+function gitOnce(args, { cwd, timeout = GIT_TIMEOUTS.default, input } = {}) {
   return new Promise((resolve, reject) => {
     let child;
     try {

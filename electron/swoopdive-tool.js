@@ -42,7 +42,7 @@ const isStep = (name) => STEP_NAMES.includes(String(name || ''));
 const isRetired = (name) => /^(?:mcp__computer__|computer_)(?!swoopdive|replay_desktop_skill|desktop_record)/.test(String(name || ''));
 const RETIRED_NOTE = 'That tool is gone: Akron uses the computer through SwoopDive only. Call mcp__computer__swoopdive with the whole job: { "task": "what to do, and what the screen shows when it is finished" }.';
 /** Why no step can be done now, in words for the person, or ''. */
-function stepsUnavailable() { try { return service && service.stepsUnavailable ? service.stepsUnavailable() : 'SwoopDive needs the Akron Code window; it is not available here.'; } catch (e) { return String((e && e.message) || e); } }
+function stepsUnavailable(how) { try { return service && service.stepsUnavailable ? service.stepsUnavailable(how) : 'SwoopDive needs the Akron Code window; it is not available here.'; } catch (e) { return String((e && e.message) || e); } }
 // The chat whose job is on the screen. Another chat neither steps in it nor ends it.
 let owner = null; let driving = false; // owner: also read by swoopdive-abilities.js; driving: a driver of the package has the hands for a whole job
 async function endSteps(conv = '') { if (owner !== String(conv || '')) return; owner = null; try { if (service && service.endSteps) await service.endSteps(); } catch (_) {} }

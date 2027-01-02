@@ -61,7 +61,7 @@ class Menu extends EventEmitter {
   static setApplicationMenu(menu) {
     appMenu = menu || null;
     // null keeps the standard app/Edit/Window menus: without them the macOS WebView has no Cmd+C / Cmd+V.
-    channel.hostQuiet('menu.setApplication', { template: menu ? menu._wire() : null });
+    channel.hostInTurn('menu', 'menu.setApplication', { template: menu ? menu._wire() : null });
   }
   static getApplicationMenu() { return appMenu; }
   static sendActionToFirstResponder() {}
@@ -85,19 +85,19 @@ class Tray extends EventEmitter {
     this._id = `tray${traySeq++}`;
     this._destroyed = false;
     trays.set(this._id, this);
-    channel.hostQuiet('tray.create', { id: this._id, ...imageWire(image) });
+    channel.hostInTurn(this._id, 'tray.create', { id: this._id, ...imageWire(image) });
   }
-  setImage(image) { channel.hostQuiet('tray.setImage', { id: this._id, ...imageWire(image) }); }
+  setImage(image) { channel.hostInTurn(this._id, 'tray.setImage', { id: this._id, ...imageWire(image) }); }
   setPressedImage() {}
-  setToolTip(t) { channel.hostQuiet('tray.setToolTip', { id: this._id, text: String(t || '') }); }
+  setToolTip(t) { channel.hostInTurn(this._id, 'tray.setToolTip', { id: this._id, text: String(t || '') }); }
   setTitle() {} getTitle() { return ''; }
-  setContextMenu(menu) { this._menu = menu; channel.hostQuiet('tray.setMenu', { id: this._id, template: menu ? menu._wire() : [] }); }
+  setContextMenu(menu) { this._menu = menu; channel.hostInTurn(this._id, 'tray.setMenu', { id: this._id, template: menu ? menu._wire() : [] }); }
   popUpContextMenu() {} closeContextMenu() {}
   setIgnoreDoubleClickEvents() {}
   getBounds() { return { x: 0, y: 0, width: 0, height: 0 }; }
   displayBalloon() {} removeBalloon() {} focus() {}
   isDestroyed() { return this._destroyed; }
-  destroy() { if (this._destroyed) return; this._destroyed = true; trays.delete(this._id); channel.hostQuiet('tray.destroy', { id: this._id }); }
+  destroy() { if (this._destroyed) return; this._destroyed = true; trays.delete(this._id); channel.hostInTurn(this._id, 'tray.destroy', { id: this._id }); }
 }
 
 function imageWire(image) {

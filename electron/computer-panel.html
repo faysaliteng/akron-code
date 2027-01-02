@@ -126,7 +126,7 @@
 
   async function refresh() {
     let res = null;
-    try { res = await cu('cu:to_bitmap', {}); } catch (_) {}
+    try { res = await cu('screen:picture', {}); } catch (_) {}
     if (res && res.ok && res.dataUrl) {
       if (res.dataUrl !== shot.src) shot.src = res.dataUrl;
       shot.classList.add('ready');
@@ -170,7 +170,7 @@
   $('pin').addEventListener('click', async () => {
     pinned = !pinned;
     $('pin').classList.toggle('on', pinned);
-    await cu('cu:side_panel_unpin', { pin: pinned });
+    await cu('screen:panel-pin', { pin: pinned });
   });
 
   $('maskbtn').addEventListener('click', () => {
@@ -218,21 +218,21 @@
     $('maskbtn').classList.remove('on');
     overlay.classList.remove('arming');
     if (rect.w > 4 && rect.h > 4) {
-      const res = await cu('cu:mask_rects', { mask: rect });
+      const res = await cu('screen:masks', { mask: rect });
       if (res && Array.isArray(res.masks)) masks = res.masks;
       renderMasks();
     }
   });
 
   overlay.addEventListener('dblclick', async () => {
-    const res = await cu('cu:mask_rects', { clear: true });
+    const res = await cu('screen:masks', { clear: true });
     if (res && Array.isArray(res.masks)) masks = res.masks;
     renderMasks();
   });
 
   $('stop').addEventListener('click', async () => {
     try { await api.computerUseRevoke(); } catch (_) {}
-    try { await cu('cu:unhide_apps'); } catch (_) {}
+    try { await cu('screen:show-apps'); } catch (_) {}
     dot.classList.remove('live');
     tierEl.textContent = 'Stopped';
   });

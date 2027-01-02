@@ -58,4 +58,28 @@ function sealedEnv(baseEnv, { root, realHome, keepHome = false, execPath = proce
   return env;
 }
 
-module.exports = { sealedEnv, isCredentialEnv, CREDENTIAL_ENV };
+const AI_PROGRAMS = ['claude', 'codex', 'grok', 'agent', 'cursor-agent', 'copilot', 'kimi', 'opencode', 'gemini', 'agy', 'antigravity', 'zcode'];
+/** A folder with a program for each of these names that says what it is and ends; whoever started one stands in stand-ins.log beside it. */
+function standIns(root) {
+  const dir = path.join(root, 'stand-ins'); const log = path.join(root, 'stand-ins.log'); fs.mkdirSync(dir, { recursive: true });
+  for (const n of AI_PROGRAMS) {
+    const says = `a stand-in for ${n}: no AI program is started with a made-up home`;
+    if (process.platform === 'win32') fs.writeFileSync(path.join(dir, `${n}.cmd`), `@echo ${n} %* >> "${log}"\r\n@echo ${says} 1>&2\r\n@exit /b 1\r\n`);
+    else fs.writeFileSync(path.join(dir, n), `#!/bin/sh\necho "${n} $*" >> "${log}"\necho "${says}" >&2\nexit 1\n`, { mode: 0o755 });
+  }
+  return dir;
+}
+
+/**
+ * The same for a script that starts the app: it looks by itself which AI programs are there and who is signed in. A program of
+ * the person at this computer that is started with a made-up home finds no sign-in, and some then open their maker's
+ * login page in the person's browser (1 Jan 2027, Cursor). So stand-ins are found first. GitHub's machines are nobody's.
+ */
+function sealedForApp(baseEnv, opts) {
+  const env = sealedEnv(baseEnv, opts); if (process.env.GITHUB_ACTIONS) return env;
+  const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+  env[key] = [standIns(opts.root), env[key]].filter(Boolean).join(path.delimiter);
+  return env;
+}
+
+module.exports = { sealedEnv, sealedForApp, standIns, isCredentialEnv, CREDENTIAL_ENV };

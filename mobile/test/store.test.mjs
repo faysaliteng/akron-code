@@ -25,7 +25,7 @@ test('2.1: "Scan the code" has a scanner in the iPhone build (the ML Kit plugin 
 
 test('the permission texts, the push entitlement and the privacy manifest are in the app', () => {
   const plist = read(...IOS, 'Info.plist');
-  for (const k of ['NSCameraUsageDescription', 'NSFaceIDUsageDescription', 'NSLocalNetworkUsageDescription']) assert.match(plist, new RegExp(`<key>${k}</key>\\s*<string>Akron Remote uses [^<]{30,}</string>`), k);
+  for (const k of ['NSCameraUsageDescription', 'NSFaceIDUsageDescription', 'NSLocalNetworkUsageDescription', 'NSMicrophoneUsageDescription', 'NSSpeechRecognitionUsageDescription']) assert.match(plist, new RegExp(`<key>${k}</key>\\s*<string>Akron Remote uses [^<]{30,}</string>`), k);
   assert.doesNotMatch(plist, /NSAllowsArbitraryLoads|UIBackgroundModes/);
   assert.match(read(...IOS, 'App.entitlements'), /<key>aps-environment<\/key>/);
   assert.equal((pbx.match(/CODE_SIGN_ENTITLEMENTS = App\/App\.entitlements;/g) || []).length, 2, 'Debug and Release');
@@ -33,6 +33,21 @@ test('the permission texts, the push entitlement and the privacy manifest are in
   assert.match(pbx, /PrivacyInfo\.xcprivacy in Resources \*\/,/);
   assert.match(m, /<key>NSPrivacyTracking<\/key>\s*<false\/>/);
   assert.match(m, /NSPrivacyCollectedDataTypeDeviceID/, 'the push token');
+  assert.match(m, /<string>NSPrivacyCollectedDataTypeCustomerSupport<\/string>\s*<key>NSPrivacyCollectedDataTypeLinked<\/key>\s*<false\/>/, 'a report written in the app (src/report-ui.mjs), kept without a name');
+});
+
+test('speech: both systems turn speech into text themselves, and every permission asked for is one the app uses', () => {
+  const swift = read(...IOS, 'Speech.swift'); const java = read('android', 'app', 'src', 'main', 'java', 'dev', 'akroncode', 'remote', 'AkronSpeechPlugin.java');
+  assert.match(pbx, /Speech\.swift in Sources \*\/,/, 'compiled into the app');
+  const ids = [...pbx.matchAll(/^\t\t([0-9A-F]{24}) \/\*[^*]*\*\/ = \{/gm)].map((m) => m[1]); assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), [], 'an id used twice: Xcode takes one file for the other');
+  assert.match(read(...IOS, 'QrScanner.swift'), /registerPluginInstance\(AkronSpeechPlugin\(\)\)/);
+  assert.match(read('android', 'app', 'src', 'main', 'java', 'dev', 'akroncode', 'remote', 'MainActivity.java'), /registerPlugin\(AkronSpeechPlugin\.class\);\s*super\.onCreate/);
+  for (const m of ['status', 'ask', 'start', 'stop', 'openSettings']) { assert.ok(swift.includes(`@objc func ${m}(`), m); assert.ok(java.includes(`public void ${m}(PluginCall call)`), m); }
+  assert.match(swift, /requiresOnDeviceRecognition = recognizer\.supportsOnDeviceRecognition/); assert.match(java, /createOnDeviceSpeechRecognizer/);
+  const manifest = read('android', 'app', 'src', 'main', 'AndroidManifest.xml');
+  const asked = [...manifest.matchAll(/<uses-permission android:name="android\.permission\.(\w+)"( tools:node="remove")?/g)];
+  assert.deepEqual(asked.filter((m) => !m[2]).map((m) => m[1]).sort(), ['INTERNET', 'POST_NOTIFICATIONS', 'RECORD_AUDIO', 'USE_BIOMETRIC'], 'no camera: Google\'s code reader brings its own');
+  assert.deepEqual(asked.filter((m) => m[2]).map((m) => m[1]).sort(), ['RECEIVE_BOOT_COMPLETED', 'SCHEDULE_EXACT_ALARM']);
 });
 
 test('no required-reason API in the app or its plugins, as the manifest says', () => {
@@ -54,7 +69,7 @@ test('the app\'s page: no sign-in the app does not have, no price or licence, th
   assert.doesNotMatch(html, /<!--/);
   assert.match(html, /<details id="codeWays" class="other-ways" open>/);
   for (const id of ['signinBox', 'computersBox', 'sasBox', 'sasCancel']) assert.ok(html.includes(`id="${id}"`), `${id}: remote.js needs it`);
-  const said = [html, read('web', 'remote.js'), read('src', 'sync-ui.mjs'), DISCLOSURE.join(' ')].join('\n');
+  const said = [html, read('web', 'remote.js'), read('src', 'sync-ui.mjs'), read('src', 'permissions-ui.mjs'), read('src', 'speech-ui.mjs'), read('src', 'demo.mjs'), DISCLOSURE.join(' ')].join('\n');
   assert.doesNotMatch(said, /\b(?:buy|purchase|pricing|upgrade to|subscribe|licen[cs]e key)\b/i);
   assert.throws(() => rewriteIndex('<html></html>'), /not found in index\.html/);
 });
@@ -121,4 +136,14 @@ test('5.1.2: remote.js seals and sends no message or answer without the yes; sto
   make(null)('send', { text: 'browser' }); make({})('send', { text: 'android' }); await tick();
   assert.equal(sent.length, 5, 'the browser and Android are as before');
   assert.match(src, /native\.forgetAllowSend\(\)/, 'forgetting the computer forgets the yes');
+});
+
+// Seen on 2 Jan in the walk: a notice stood under a plain "i" like one of the phone's own, and the arms of the mark ran past the
+// part of an icon that Android shows (the middle 72 of 108).
+test('Android: a notice carries Akron\'s mark, here and when it comes by push, and the app\'s icon is not cut off', () => {
+  const res = new URL('../android/app/src/main/res/', import.meta.url); const file = (u) => fs.readFileSync(u, 'utf8');
+  const name = JSON.parse(file(new URL('../capacitor.config.json', import.meta.url))).plugins.LocalNotifications.smallIcon; assert.ok(name, 'an icon for notices');
+  const icon = file(new URL(`drawable/${name}.xml`, res)); assert.match(icon, /<vector/); assert.deepEqual([...new Set(icon.match(/fillColor="[^"]+"/g))], ['fillColor="#FFFFFF"'], 'one colour: the phone paints it');
+  assert.match(file(new URL('../android/app/src/main/AndroidManifest.xml', import.meta.url)), new RegExp(`default_notification_icon"\\s+android:resource="@drawable/${name}"`));
+  for (const f of ['ic_launcher', 'ic_launcher_round']) { const m = /android:inset="([\d.]+)%"/.exec(file(new URL(`mipmap-anydpi-v26/${f}.xml`, res))); assert.ok(m && Number(m[1]) >= 16.6, `${f} keeps to the part that is shown`); }
 });

@@ -107,9 +107,10 @@ function createAkronProvider({ resolve = null, llm = null, now = Date.now, env =
 
 /**
  * The fast tier. `settings.deepdiveFast`: a string (a model id served by the main provider's base URL) or
- * `{ model, baseURL?, apiKey? }`. Without it, Akron Tiny when it is signed in; else none.
+ * `{ model, baseURL?, apiKey? }`. Without it none. Akron Tiny is no fast tier: it runs on Akron's server, and a
+ * step's task, app, address and control are not for it (it gets small talk and recaps only).
  */
-async function fastProviderFor({ settings = {}, mainProvider = null, tiny = undefined } = {}) {
+async function fastProviderFor({ settings = {}, mainProvider = null } = {}) {
   const cfg = settings && settings.deepdiveFast;
   const spec = typeof cfg === 'string' ? { model: cfg.trim() } : (cfg && typeof cfg === 'object' ? cfg : null);
   if (spec && spec.model) {
@@ -120,8 +121,6 @@ async function fastProviderFor({ settings = {}, mainProvider = null, tiny = unde
     }
     if (base) { try { return providers.createOpenAICompatible({ baseUrl: base, apiKey: key, model: String(spec.model), name: `fast:${spec.model}` }); } catch (_) {} }
   }
-  const tn = tiny !== undefined ? tiny : (() => { try { return require('./akron-tiny'); } catch (_) { return null; } })();
-  if (tn && typeof tn.chat === 'function' && (typeof tn.isReady !== 'function' || tn.isReady())) { try { return providers.createAkronTiny({ tiny: tn }); } catch (_) {} }
   return null;
 }
 

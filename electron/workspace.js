@@ -1,6 +1,5 @@
 'use strict';
-// Session project folders — the "auto create a project folder for every build"
-// behaviour Claude Desktop has. Each conversation gets its own working directory
+// Session project folders: every build gets a folder by itself. Each conversation gets its own working directory
 // under ~/Akron Bot/<slug>, created lazily on first run and shown in the composer.
 //
 // Persistence: ~/.autobot/workspaces.json  ->  { [convId]: { dir, title, at } }

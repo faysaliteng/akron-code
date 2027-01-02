@@ -1,0 +1,10 @@
+Node.js {{node v22.23.5}}
+https://nodejs.org
+
+The back end of Akron Code runs on Node.js, and the app brings it along. It is the program from nodejs.org. On a Mac its
+list of internal names was taken out and it was signed again; nothing else was changed.
+npm lies beside it. The packages of npm carry their licences in their own folders (npm/node_modules).
+
+The licence of Node.js, with the notices of everything that is compiled into it:
+
+@@ node

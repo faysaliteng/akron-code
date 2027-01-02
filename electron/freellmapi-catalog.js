@@ -1,10 +1,13 @@
 'use strict';
 /**
- * Complete Unlocked FreeLLMAPI Catalog (1,575 Models across 97 Platforms).
- * Provides zero-config cross-platform access on macOS, Windows, and Linux to:
- *   - 74 Chat & Coding LLM platforms (1,345 models)
- *   - 7 Multimodal / Media / Search / Decision modalities (150 models)
- *   - 16 Embedding platforms (80 models)
+ * Free models that other companies offer: 1,575 models on 97 platforms.
+ *   - 74 platforms for chat and code (1,345 models)
+ *   - pictures, video, speech, dictation, search, decisions and translation (150 models)
+ *   - 16 platforms for embeddings (80 models)
+ * The list (freellmapi-catalog.json) began as the catalogue of FreeLLMAPI (github.com/tashfeenahmed/freellmapi);
+ * eight platforms were added from OmniRoute (github.com/cheaper-inference/OmniRoute). Both programs are under the MIT licence.
+ * It holds facts only: platforms, addresses, model names and limits. These are offers of others and they change,
+ * so the page of a platform is right when it says something else. Most of them want a free key of the person.
  */
 const fs = require('fs');
 const path = require('path');
@@ -52,7 +55,6 @@ function getCatalogSummary() {
   }));
   return {
     ok: true,
-    unlocked: true,
     totals: cat.totals,
     platforms,
     modalitySummary,

@@ -3,7 +3,7 @@ import { describeSchedule } from "../shared/schedules.js";
 import { SUMMARY_MARK, formatTaughtWorkflow } from "../shared/session-features.js";
 import { mdToHtml } from "../shared/markdown.js";
 import { extractDocxText, extractPdfText } from "../shared/files.js";
-import { BROWSER_SPEECH_UNAVAILABLE, providerSpeechMessage, voiceErrorMessage } from "../shared/voice.js";
+import { BROWSER_SPEECH_UNAVAILABLE, SPEECH_ENDED, providerSpeechMessage, voiceErrorMessage } from "../shared/voice.js";
 import { CLOSE_PANEL_MESSAGE, panelTabId } from "../shared/panel.js";
 import { statusLine, stepLine } from "../shared/step-labels.js";
 
@@ -1255,7 +1255,7 @@ async function transcribeSamples(samples, lang, engine) {
       // The provider was only the second try; the local error below says more.
     }
   }
-  throw new Error(response?.error || "Speech recognition stopped unexpectedly");
+  throw new Error(response?.error || SPEECH_ENDED);
 }
 
 function samplesToWav(samples) {
@@ -1352,7 +1352,7 @@ async function finishRecorderFallback() {
     applyTranscript(text);
     showVoiceNotice("");
   } catch (error) {
-    showVoiceNotice(error?.message || "Speech recognition stopped unexpectedly");
+    showVoiceNotice(error?.message || SPEECH_ENDED);
   }
   voiceStream?.getTracks().forEach((track) => track.stop());
   voiceStream = null;
@@ -1477,7 +1477,7 @@ async function toggleVoice() {
     showVoiceNotice(
       serviceDown
         ? BROWSER_SPEECH_UNAVAILABLE
-        : voiceErrorMessage(event.error) || "Speech recognition stopped unexpectedly"
+        : voiceErrorMessage(event.error) || SPEECH_ENDED
     );
   };
   recognition.onend = () => {
@@ -1517,7 +1517,7 @@ function showConfirm(msg) {
       ? "Akron's plan"
       : site
         ? "Navigation paused"
-        : "Your permission is needed to continue";
+        : "Akron waits for your answer";
   $("perm-title").textContent = skill
     ? msg.message || "Save this skill?"
     : plan
@@ -1546,8 +1546,8 @@ function showConfirm(msg) {
   $("perm-approve").classList.toggle("hidden", !plan);
   $("perm-changes").classList.toggle("hidden", !plan);
   $("perm-note").textContent = plan
-    ? "Akron will only use the sites listed. You’ll be asked before accessing anything else."
-    : "Akron will not purchase items, create accounts, or bypass captchas without input. Revoke a site from Your approved sites.";
+    ? "These are the sites Akron means to use. On a site you have not approved for good, it asks you before each action."
+    : "Akron does not buy, open an account or solve a captcha on its own. To take a site back, open Your approved sites.";
   $("permission-dock").classList.remove("hidden");
   typingEl.classList.remove("hidden");
   typingText.textContent = "Waiting for you";
@@ -2430,7 +2430,7 @@ document.addEventListener("keydown", (e) => {
     if (listening) recognition?.stop();
     return;
   }
-  // Panel zoom (Ctrl/Cmd + / - / 0), like Claude's panel zoom keys.
+  // Panel zoom (Ctrl/Cmd + / - / 0).
   if (e.ctrlKey || e.metaKey) {
     const k = e.key;
     if (k === "+" || k === "=") {
@@ -2608,7 +2608,7 @@ messagesEl.addEventListener("click", (e) => {
 });
 
 // A panel opened for a tab keeps that tab's chat: the browser hides it on other
-// tabs, where opening the panel starts another chat, like Claude. Only a page
+// tabs, where opening the panel starts another chat. Only a page
 // shown without a tab follows the active one.
 if (chrome.tabs?.onActivated) {
   if (urlTabId == null) {

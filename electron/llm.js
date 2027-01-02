@@ -541,6 +541,7 @@ async function chatCompletion(provider, messages, tools, onDelta, signal, maxTok
       signal,
       singleTurn: cliOpts.singleTurn === true,
       fastTurn: cliOpts.fastTurn === true,
+      oneStep: cliOpts.oneStep === true,
       leanTurn: cliOpts.leanTurn === true,
       workerTurn: cliOpts.workerTurn === true || cliOpts.workerTurn === 'planner' || cliOpts.workerTurn === 'reasoner' || cliOpts.workerTurn === 'solo' || cliOpts.workerTurn === 'swoopdive' ? cliOpts.workerTurn : false,
       soloRead: cliOpts.soloRead === true,
@@ -1201,6 +1202,14 @@ const QUICK_QUESTION_RE = /\?\s*$|^\s*(?:what|what's|who|who's|whom|whose|when|w
 // A question that names a file of the project ("what does report.js do?") needs the tools to read it;
 // without this a fast model answered "I can't see report.js from here" (3 Dec, Tiny hand test round 9).
 const QUICK_TOOL_INTENT_RE = /\b(find|prepare|remember|forget|save|make|generate|draw|plot|send|email|schedule|remind|download|upload|use|files?|folders?|director(?:y|ies)|repo(?:sitory)?|project|code\s?base|run|execute|install|open|read|create|write|edit|fix|build|deploy|search|look\s+up|browse|website|url|screenshot|terminal|command|git|npm|pip|test|check|latest|today|news|price|weather)\b|https?:\/\/|[~./][\w-]+\/|(?<![\w.])(?!(?:node|vue|next|nuxt|three|d3|chart|p5|anime|moment|alpine|ember|backbone|svelte|solid|deno|bun|nest|electron|react|angular|express)\.js\b)[\w-]+\.(?:js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|kt|swift|c|cc|cpp|h|cs|php|html?|css|scss|json|ya?ml|toml|md|txt|sql|sh|log|csv|xml|ini|cfg|lock)\b|(?:^|\s)\.(?:env|gitignore|npmrc|nvmrc|editorconfig|prettierrc|eslintrc)\b|\bthis (?:app|page|script|module|function|class|component|folder|site)\b/i;
+// A document or a picture by its name ("bill.pdf", "Steuer 2026.xlsx"; ".pdf" alone is the kind, no file), and a path of Windows.
+const NAMED_DOCUMENT_RE = /[\p{L}\p{M}\p{N})\]-]\.(?:pdf|docx?|xlsx?|xlsm|pptx?|od[tsp]|rtf|epub|png|jpe?g|gif|webp|heic|svg|bmp|tiff?|zip)(?![a-z0-9_])/iu;
+const WINDOWS_PATH_RE = /(?<![\p{L}\p{N}])[a-z]:(?:\\|\/(?!\/))|(?<!\S)["'(]?\\\\[\w.-]+\\/iu;
+/** Whether these words need the computer, so that an answer without tools would be wrong: also "Welche Dateien sind hier?". */
+function needsTheComputer(text) {
+  const t = String(text || '');
+  return QUICK_TOOL_INTENT_RE.test(t) || NAMED_DOCUMENT_RE.test(t) || WINDOWS_PATH_RE.test(t) || require('./dispatch-languages').namesFiles(t);
+}
 // A short question about work already done in this chat ("is thi ok", "does it work?", "did that
 // pass?") has to look at that work, so it keeps its tools (owner's chat, 3 Dec 15:09: the quick,
 // tool-less reply said "I can't open the file in this reply"). "thanks, that's all" is not a
@@ -1329,7 +1338,8 @@ function isMidChatSmallTalk(messages, trivial) {
   const list = Array.isArray(messages) ? messages : [];
   const last = list[list.length - 1];
   if (!last || last.role !== 'user' || typeof last.content !== 'string' || !last.content.trim()) return false;
-  if (require('./small-talk').isGoAhead(last.content)) return false; // "ok" after an offer = go ahead
+  // "ok" after an offer = go ahead. The person's own words: after real work the note of its steps stands in front of them.
+  if (require('./small-talk').isGoAhead(require('./user-words').userWordsOnly(last.content))) return false;
   return list.some((m) => m && (m.role === 'assistant' || m.role === 'tool'));
 }
 
@@ -1339,11 +1349,14 @@ function smallTalkMessages(messages, keep = 4, cap = 600) {
   const list = Array.isArray(messages) ? messages : [];
   const sys = list[0] && list[0].role === 'system' ? [list[0]] : [];
   const last = list[list.length - 1];
+  // What was said, without the note of the last steps that stands in front of it (user-words.js): it is no small talk.
+  const { plainWords, userWordsOnly } = require('./user-words');
   const earlier = list.slice(sys.length, -1)
-    .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+    .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+    .map((m) => ({ role: m.role, content: plainWords(m.content) })).filter((m) => m.content)
     .slice(-Math.max(0, keep))
     .map((m) => ({ role: m.role, content: m.content.length > cap ? `${m.content.slice(0, cap)}…` : m.content }));
-  return [...sys, ...earlier, { role: 'user', content: String(last && last.content || '') }];
+  return [...sys, ...earlier, { role: 'user', content: userWordsOnly(String(last && last.content || '')) }];
 }
 
 // A Swarm worker (or the review step) needs to know where it works and how to
@@ -1461,6 +1474,7 @@ function workerSystemPrompt(full, cwd, role = 'worker') {
   const m = /<project_workspace>[\s\S]*?Your project working directory is: ([^\n]+)/.exec(f);
   const dir = cwd || (m && m[1]) || '';
   const kept = require('./mention-tokens').turnBlocks(f); // @-mention context and this turn's project rules
+  if (role !== 'planner' && f.includes(TEXT_TOOL_PROTOCOL)) kept.push(TEXT_TOOL_PROTOCOL); // a model without function calling: how to call a tool in words
   return (role === 'planner' ? PLANNER_SYSTEM : role === 'reasoner' ? REASONER_SYSTEM : WORKER_SYSTEM) + (dir ? `\n\nWorking folder: ${dir}${((l) => l && `\n${l}`)(/<project_workspace>/.test(f) ? (/^Further folders of this project[^\n]*/m.exec(f) || [''])[0] : '')}` : '') + (kept.length ? `\n\n${kept.join('\n\n')}` : '');
 }
 
@@ -1614,15 +1628,17 @@ async function chatWithFailover(opts) {
     const said = carried || '(The previous model stopped before writing its answer.)';
     return [...msgs, { role: 'assistant', content: said }, { role: 'user', content: [handoff, carried ? CONTINUE_CUT_OFF_PROMPT : 'Continue the task from where it stopped. Do not start over.'].filter(Boolean).join('\n\n') }];
   };
-  // Akron Tiny (akron-tiny.js): a lean turn is answered by the small model on Akron's
-  // server when it is reachable. Zero tokens. Any problem falls through to the models.
-  if (opts.leanTurn === true && !(Array.isArray(opts.tools) && opts.tools.length) && opts.localModel !== false) {
+  // Akron Tiny (akron-tiny.js): small talk is answered by the small model on Akron's server when it
+  // is reachable. Zero tokens. Any problem falls through to the models. Only the caller that knows
+  // the text is small talk may ask for it (localModel: true): every other text stays with the
+  // person's own models, as the privacy policy says.
+  if (opts.localModel === true && opts.leanTurn === true && !(Array.isArray(opts.tools) && opts.tools.length)) {
     try {
       const tiny = require('./akron-tiny');
       // Hunt 47: a chat on a model served on this computer never sends its lines to Tiny's server.
       const activeRow = list[homeOf()] || list[0];
       if (tiny.isReady() && !tiny.isLocalChat(activeRow)) {
-        const local = await tiny.chat(messages, { maxTokens: Math.min(Number(opts.maxTokens) || 220, 400), timeoutMs: 9000 });
+        const local = await tiny.chat(messages, { words: opts.words, maxTokens: Math.min(Number(opts.maxTokens) || 220, 400), timeoutMs: 9000 });
         if (signal && signal.aborted) throw new Error('aborted');
         if (onDelta) onDelta(local.content, false);
         return local;
@@ -1731,16 +1747,21 @@ async function chatWithFailover(opts) {
         if (p && p.baseURL && !cliRunner.isCliProvider(p)) reqMessages = require('./reply-cut').withGuidance(p, reqMessages);
         // A short reply limit caps thinking (reply-cut.js shapeForLimit); a row cut mid-thinking retries without it.
         const pReq = p && p.baseURL && !cliRunner.isCliProvider(p) ? require('./reply-cut').shapeForLimit(p, { noThinking: cutNoThinking.has(i) }) : p;
-        const out = await chatCompletion(pReq, reqMessages, tools, onDelta, signal, reqMax, opts.onToolDelta, {
+        // Which row writes is said at its first word, or with its answer when that is a tool call: one that only failed has written nothing.
+        let named = typeof opts.onRow !== 'function';
+        const name = () => { if (!named) { named = true; try { opts.onRow(p); } catch (_) {} } };
+        const onWord = typeof onDelta !== 'function' ? onDelta : (...d) => { if (d[0]) name(); return onDelta(...d); };
+        const out = await chatCompletion(pReq, reqMessages, tools, onWord, signal, reqMax, opts.onToolDelta, {
           emit,
           cwd: opts.cwd,
           permissions: opts.permissions,
           singleTurn: opts.cliSingleTurn === true || !tools || tools.length === 0,
           fastTurn: opts.fastTurn === true,
+          oneStep: opts.cliOneStep === true, // the chat asks again the ordinary way when the one step was not enough (one-step.js)
           // A one-shot helper with no tools (second-model review, commit/PR text, inline AI,
           // prompt enhance, turn summary) goes to a CLI the lean way: Akron's short prompt
           // REPLACES the CLI's own and its tools are off (~22K tokens less through Claude
-          // Code). Only an explicit leanTurn also sends the call to Akron Tiny (above).
+          // Code). Only small talk (localModel: true) also goes to Akron Tiny (above).
           leanTurn: opts.leanTurn === true || (opts.leanTurn === undefined && !opts.workerTurn && !(Array.isArray(tools) && tools.length) && process.env.AKRON_DISABLE_LEAN_TURNS !== '1'),
           workerTurn: opts.workerTurn === true || opts.workerTurn === 'planner' || opts.workerTurn === 'reasoner' || opts.workerTurn === 'solo' || opts.workerTurn === 'swoopdive' ? opts.workerTurn : false,
           soloRead: opts.soloRead === true,
@@ -1751,6 +1772,7 @@ async function chatWithFailover(opts) {
           firstEventMs: opts.cliFirstEventMs,
           conversationId: opts.conversationId,
         });
+        name();
         if (out && out.finish_reason === 'content_filter' && !(out.tool_calls && out.tool_calls.length) && n > 1) {
           const nx = nextRow();
           if (nx) {
@@ -1779,6 +1801,7 @@ async function chatWithFailover(opts) {
           const outM = String(out.model || '').trim();
           const actualModel = (outM && !isAlias(outM)) ? outM : (String(p.model || '').trim() || outM);
           out.servedBy = actualModel;
+          out.servedHere = require('./akron-tiny').isLocalChat(p); // by a model on this computer
           out.model = actualModel;
           // Which account answered: after a failover it is not the conversation's own provider,
           // and the run panel and the token chip name it (3 Dec: Claude Sonnet answered, the panel said Codex).
@@ -2081,13 +2104,14 @@ async function runAgent(opts) {
   try {
     const users = (opts.messages || []).filter((m) => m && m.role === 'user');
     const lastUser = users[users.length - 1];
-    const lastText = lastUser ? (typeof lastUser.content === 'string' ? lastUser.content : (Array.isArray(lastUser.content) ? lastUser.content.map((x) => (x && x.text) || '').join('\n') : '')) : '';
+    const lastText = opts.words ? String(opts.words) : lastUser ? require('./user-words').plainWords(typeof lastUser.content === 'string' ? lastUser.content : (Array.isArray(lastUser.content) ? lastUser.content.map((x) => (x && x.text) || '').join('\n') : '')) : '';
     rec = tinyData.turnRecorder({
       messages: opts.messages,
       routingMode: (opts.provider && opts.provider.routingMode) || '',
       swarm: opts.swarm === true,
       trivial: Boolean(lastText && typeof swarm.isTrivialConversationalPrompt === 'function' && swarm.isTrivialConversationalPrompt(lastText)),
       source: String(opts.tinyRecord),
+      words: opts.words || '',
       predicted: require('./tiny-memory').predictNow(lastText),
     });
   } catch (_) { rec = null; }
@@ -2200,7 +2224,7 @@ async function complete(opts = {}) {
 module.exports = {
   // For agent-loop.js and agent-loop-parts.js only (not a public API).
   _agentLoop: {
-    LEAN_TOOLS, MAX_AGENT_DEPTH, QUICK_QUESTION_RE, QUICK_TOOL_INTENT_RE, SOLO_SKIP_RE, isReadOnlyAsk, isFollowUpOnWork, isNudge, requestBeingContinued,
+    LEAN_TOOLS, MAX_AGENT_DEPTH, QUICK_QUESTION_RE, needsTheComputer, SOLO_SKIP_RE, isReadOnlyAsk, isFollowUpOnWork, isNudge, requestBeingContinued,
     STANDARD_TOOLS, STEER_PREFIX, SYSTEM_PROMPT, TEXT_TOOL_PROTOCOL, capProjectMemory, chatOnce,
     chatWithFailover, chromeControlOff, chunkText, dietTools, hasCutCalls, isContextOverflow,
     isCreditExhausted, isCutJSON, isLeanEligible, isMidChatSmallTalk, smallTalkMessages, leanMessages, leanProviderOrder, localToolNames,

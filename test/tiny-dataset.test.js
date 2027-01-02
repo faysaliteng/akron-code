@@ -221,7 +221,7 @@ describe('Akron Tiny training data', () => {
     assert.match(llm, /!opts\.tinyRecord \|\| opts\._chunked \|\| Number\(opts\.depth\) > 0 \|\| !tinyData\.collecting\(\)/);
     const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
     assert.match(main, /tinyRecord: 'chat'/);
-    assert.match(fs.readFileSync(path.join(ROOT, 'electron', 'ipc', 'ipc-runtimes.js'), 'utf8'), /tinyRecord: 'automation'/);
+    assert.match(fs.readFileSync(path.join(ROOT, 'electron', 'ipc', 'ipc-runtimes.js'), 'utf8'), /tinyRecord: checkin \? '' : 'automation'/);
     // Swarm workers, sub-agents and probes must not opt in.
     for (const f of ['swarm.js', 'cowork.js', 'workflow.js', 'tools.js', 'daemon.js']) {
       assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'electron', f), 'utf8'), /tinyRecord/, f);

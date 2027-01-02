@@ -28,7 +28,6 @@ const SERVERS = {
   'lsp-web': { from: ['vscode-langservers-extracted'], bins: ['vscode-html-language-server', 'vscode-css-language-server', 'vscode-json-language-server', 'vscode-eslint-language-server', 'vscode-markdown-language-server'] },
   'lsp-bash': { from: ['bash-language-server'], bins: ['bash-language-server'] },
   'lsp-yaml': { from: ['yaml-language-server'], bins: ['yaml-language-server'] },
-  'lsp-php': { from: ['intelephense'], bins: ['intelephense'] },
 };
 
 const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
@@ -89,17 +88,7 @@ const STAGE = {
   node: ({ vendor, to }) => copy(path.join(vendor, 'runtimes', 'node'), to),
   speech: ({ vendor, to, key }) => copy(path.join(vendor, 'speech-engine', key), to),
   python: ({ vendor, to }) => { copy(path.join(vendor, 'runtimes', 'python'), to, (r, e) => e.name === '__pycache__' || /\.pyc$/.test(e.name)); freeScripts(path.join(to, 'bin')); },
-  ffmpeg: ({ modules, to, key }) => {
-    const [platform, arch] = key.split('-');
-    const exe = platform === 'win32' ? '.exe' : '';
-    fs.mkdirSync(to, { recursive: true });
-    for (const n of ['ffmpeg', 'ffprobe']) {
-      const f = path.join(modules, `@${n}-installer`, `${platform}-${arch}`, n + exe);
-      if (!fs.existsSync(f)) throw new Error(`no ${n} for ${key}`);
-      fs.copyFileSync(f, path.join(to, n + exe));
-      fs.chmodSync(path.join(to, n + exe), 0o755);
-    }
-  },
+  ffmpeg: ({ vendor, to }) => copy(path.join(vendor, 'runtimes', 'ffmpeg'), to),
 };
 for (const [id, s] of Object.entries(SERVERS)) {
   STAGE[id] = ({ vendor, to, key }) => {
@@ -119,7 +108,6 @@ for (const [id, s] of Object.entries(SERVERS)) {
 /** What the vendor scripts noted: the version, and that it was made for this platform. */
 function versionOf(id, { vendor, modules, key }) {
   if (SERVERS[id]) return read(path.join(vendor, 'lsp-servers', 'package-lock.json')).packages[`node_modules/${SERVERS[id].from[0]}`].version;
-  if (id === 'ffmpeg') return read(path.join(modules, '@ffmpeg-installer', 'ffmpeg', 'package.json')).version;
   if (id === 'speech') {
     const { nameFor } = require('../../electron/voice/engine');
     return read(path.join(vendor, 'speech-engine', key, nameFor(...key.split('-')), 'package.json')).version;
@@ -173,6 +161,8 @@ async function pack(id, { key, vendor, modules, out }) {
   try {
     const dir = path.join(tmp, id);
     STAGE[id]({ vendor, modules, to: dir, key });
+    const late = key.startsWith('darwin') ? require('../vendor-python').tooNew(dir, '13.3') : [];
+    if (late.length) throw new Error(`${id}: ${late.length} files need a newer macOS than 13.3, the oldest the app runs on: ${late[0].join(' ')}`);
     const version = versionOf(id, { vendor, modules, key });
     fs.mkdirSync(out, { recursive: true });
     const fresh = path.join(out, `.${id}-${key}.new`);

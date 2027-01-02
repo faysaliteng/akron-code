@@ -47,6 +47,7 @@ jobs:
           MAPS=$(find dist -name '*.map' | wc -l | tr -d ' ')
           echo "Source maps found: $MAPS"
           [ "$MAPS" -eq 0 ]
+      - run: node scripts/vendor-ffmpeg.js || node scripts/vendor-ffmpeg.js # the tests cut real videos
       - run: npm test
       - run: npm run eval:all && node scripts/parity-audit.js && node test/cross-platform-audit.test.js
 
@@ -154,6 +155,7 @@ jobs:
           # and no Python (docx/pptx/xlsx/pdf skills).
           node scripts/vendor-node.js || node scripts/vendor-node.js
           node scripts/vendor-git.js || node scripts/vendor-git.js
+          node scripts/vendor-ffmpeg.js || node scripts/vendor-ffmpeg.js
           node scripts/vendor-python.js || node scripts/vendor-python.js
           node scripts/vendor-lsp.js || node scripts/vendor-lsp.js
           # The speech engine (voice typing, reading aloud) for this runner; the package step puts it into the app.
@@ -161,6 +163,7 @@ jobs:
           node scripts/speech-engine.js --check
           node scripts/vendor-node.js --check
           node scripts/vendor-git.js --check
+          node scripts/vendor-ffmpeg.js --check
           node scripts/vendor-python.js --check
           node scripts/vendor-lsp.js --check
       # The .rpm needs rpmbuild (and rpmsign for signed packages). electron-builder's bundled fpm is x64-only,

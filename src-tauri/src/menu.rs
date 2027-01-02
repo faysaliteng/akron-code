@@ -14,6 +14,12 @@ fn s<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
     v.get(k).and_then(|x| x.as_str())
 }
 
+/// The name that the back end gives an entry. It sends an empty one for an entry that only has a role: that entry
+/// gets its role's own name ("Copy", "Quit Akron Code") and not an empty row.
+fn name(v: &Value) -> Option<&str> {
+    s(v, "label").filter(|l| !l.trim().is_empty())
+}
+
 fn accel(v: &Value) -> Option<String> {
     s(v, "accelerator").map(|a| a.replace("CmdOrCtrl", "CmdOrCtrl"))
 }
@@ -25,7 +31,8 @@ fn role_item(app: &AppHandle, role: &str, label: Option<&str>) -> tauri::Result<
         "redo" => Box::new(PredefinedMenuItem::redo(app, label)?),
         "cut" => Box::new(PredefinedMenuItem::cut(app, label)?),
         "copy" => Box::new(PredefinedMenuItem::copy(app, label)?),
-        "paste" | "pasteandmatchstyle" => Box::new(PredefinedMenuItem::paste(app, label)?),
+        "paste" => Box::new(PredefinedMenuItem::paste(app, label)?),
+        "pasteandmatchstyle" => Box::new(PredefinedMenuItem::paste(app, label.or(Some("Paste and Match Style")))?),
         "selectall" => Box::new(PredefinedMenuItem::select_all(app, label)?),
         "minimize" => Box::new(PredefinedMenuItem::minimize(app, label)?),
         "zoom" => Box::new(PredefinedMenuItem::maximize(app, label)?),
@@ -95,7 +102,7 @@ fn build_items(app: &AppHandle, template: &Value) -> tauri::Result<Vec<Item>> {
         if v.get("visible").and_then(|x| x.as_bool()) == Some(false) {
             continue;
         }
-        let label = s(&v, "label");
+        let label = name(&v);
         let enabled = v.get("enabled").and_then(|x| x.as_bool()).unwrap_or(true);
         let typ = s(&v, "type").unwrap_or("normal");
         if typ == "separator" {
@@ -171,5 +178,18 @@ pub fn on_menu_event(app: &AppHandle, event: MenuEvent) {
             }
         }
         _ => bridge::notify(app, json!({ "t": "menu", "id": id })),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_entry_without_a_name_gets_the_name_of_its_role() {
+        // As the back end sends them: { role: 'quit' } arrives with an empty label.
+        assert_eq!(name(&json!({ "role": "quit", "label": "" })), None);
+        assert_eq!(name(&json!({ "role": "copy" })), None);
+        assert_eq!(name(&json!({ "role": "copy", "label": "Copy link" })), Some("Copy link"));
     }
 }

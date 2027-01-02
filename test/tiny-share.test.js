@@ -27,7 +27,7 @@ const fakeServer = () => {
 };
 
 test('nothing is sent while sharing is off, or without an account', async () => {
-  for (let i = 0; i < 3; i += 1) ds.add({ kind: 'turn', prompt: 'write tests ' + i }, { now: Date.UTC(2026, 11, 2, 9, i) });
+  for (let i = 0; i < 3; i += 1) ds.add({ kind: 'turn', own: true, prompt: 'write tests ' + i }, { now: Date.UTC(2026, 11, 2, 9, i) });
   const srv = fakeServer();
   assert.equal(share.status().share, false);
   const r = await share.uploadNow({ call: srv.call });
@@ -40,7 +40,7 @@ test('nothing is sent while sharing is off, or without an account', async () => 
 });
 
 test('pending records go out in batches, once each; new ones follow later', async () => {
-  for (let i = 3; i < 450; i += 1) ds.add({ kind: 'turn', prompt: 'refactor module ' + i }, { now: Date.UTC(2026, 11, 2, 10, 0, i) });
+  for (let i = 3; i < 450; i += 1) ds.add({ kind: 'turn', own: true, prompt: 'refactor module ' + i }, { now: Date.UTC(2026, 11, 2, 10, 0, i) });
   share.setSharing(true);
   assert.equal(share.status().pending, 450);
   const srv = fakeServer();
@@ -56,11 +56,14 @@ test('pending records go out in batches, once each; new ones follow later', asyn
   assert.equal(again.sent, 0, 'nothing sent twice');
   ds.add({ kind: 'recap', recent: 'a', summary: 'b' }, { now: Date.UTC(2026, 11, 2, 11) });
   const more = await share.uploadNow({ call: srv.call, signedIn: () => true });
-  assert.equal(more.sent, 1);
+  assert.equal(more.sent, 0, 'a recap holds the reply too: it stays on this computer');
+  assert.equal(share.status().pending, 0);
+  ds.add({ kind: 'turn', own: true, prompt: 'and one more request' }, { now: Date.UTC(2026, 11, 2, 11, 1) });
+  assert.equal((await share.uploadNow({ call: srv.call, signedIn: () => true })).sent, 1);
 });
 
 test('a failed upload keeps the records for the next try; delete removes the shared ones and stops sharing', async () => {
-  ds.add({ kind: 'turn', prompt: 'one more' }, { now: Date.UTC(2026, 11, 2, 12) });
+  ds.add({ kind: 'turn', own: true, prompt: 'one more' }, { now: Date.UTC(2026, 11, 2, 12) });
   const down = async () => { const e = new Error('HTTP 503'); e.status = 503; throw e; };
   const r = await share.uploadNow({ call: down, signedIn: () => true });
   assert.equal(r.ok, false);
@@ -113,7 +116,7 @@ test('Network & Privacy lists the connection, and Local-only or its switch stops
   assert.ok(row && row.hosts.includes('akroncode.dev'));
   assert.equal(np.allowed('tinyShare', { localOnly: true }), false);
   assert.equal(np.allowed('tinyShare', { net_tinyShare: false }), false);
-  ds.add({ kind: 'turn', prompt: 'blocked by policy' }, { now: Date.UTC(2026, 11, 2, 13) });
+  ds.add({ kind: 'turn', own: true, prompt: 'blocked by policy' }, { now: Date.UTC(2026, 11, 2, 13) });
   share.setSharing(true);
   let called = false;
   const r = await share.uploadNow({ call: async () => { called = true; return {}; }, signedIn: () => true, allowed: () => false });

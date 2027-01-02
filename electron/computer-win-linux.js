@@ -59,7 +59,7 @@ function runPS(script, { timeout = 20000, input, env } = {}) {
 }
 
 /**
- * 60Hz cubic ease-out trajectory (`1 - (1 - t)^3`), matching Claude Desktop `XOa`/`YOa`.
+ * The pointer's way at 60 Hz, fast first and slower at the end (`1 - (1 - t)^3`).
  * Returns intermediate points from `(x0, y0)` to `(x1, y1)` ending at `(x1, y1)`.
  */
 function computeGlidePoints(x0, y0, x1, y1, { maxSteps = 14 } = {}) {

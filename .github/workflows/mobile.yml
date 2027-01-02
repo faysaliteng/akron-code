@@ -1,0 +1,288 @@
+name: Akron Remote (Android · iPhone), tests and walks
+# The phone app (mobile/) on GitHub's machines: its tests, and the whole way from a finger on the phone to a command on the
+# computer. The computer is the real Rust version of Akron Code (a test build that a script can drive) with a made-up AI on
+# 127.0.0.1; the relay is a stand-in on the same machine (mobile/e2e). The phone is once the web page in Chrome, once the
+# Android app in an emulator, and once the iPhone app in the simulator (there with a made-up computer behind the real link).
+# Nothing is published and nothing is signed for a store; the pictures stay with the run for 7 days.
+on:
+  push:
+    branches: ['remote-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUSTUP_TOOLCHAIN: 1.95.0
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  ELECTRON_SKIP_BINARY_DOWNLOAD: 1 # nothing here runs Electron
+  ELECTRON_OVERRIDE_DIST_PATH: /no-electron-here
+  AKRON_SLOW: 2 # longer limits in scripts/tauri/drive.js
+  TAURI: node node_modules/@tauri-apps/cli/tauri.js
+  RELAY_PORT: 8931
+  OUT: src-tauri/target/release
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash scripts/tauri/step.sh {0}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm --prefix mobile ci --no-audit --no-fund
+      - name: The app's own tests
+        run: npm --prefix mobile test
+      - name: The computer's side of the phone link
+        if: ${{ !cancelled() }}
+        # One file after the other: side by side they would share one home, and with it the pairing and the kill switch.
+        run: |
+          bad=0
+          for f in $(grep -lE 'phone|remote-markdown|remote-signin|mobile/' test/*.test.js); do node scripts/run-tests.js "$f" > one.txt 2>&1 || { bad=1; echo "FAIL $f"; grep -A25 -E '^not ok|^✖' one.txt | head -60; }; done
+          [ "$bad" = 0 ]
+      - name: The page's version marks are up to date
+        if: ${{ !cancelled() }}
+        run: node mobile/scripts/version-web.mjs && git diff --exit-code mobile/web
+
+  page:
+    name: The computer (Rust) and the phone's page in Chrome
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash scripts/tauri/step.sh {0}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: The computer from an earlier run
+        id: computer
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: computer.tar.zst
+          key: remote-computer-${{ hashFiles('src/**', 'electron/**', 'src-tauri/**', 'public/**', 'resources/**', 'index.html', 'vite.config.*', 'package.json', 'package-lock.json', 'scripts/tauri/prep.js', 'scripts/tauri/stage.js', 'scripts/tauri/native.js', 'scripts/vendor-node.js') }}
+      - name: Linux packages
+        timeout-minutes: 10
+        run: |
+          if [ "${{ steps.computer.outputs.cache-hit }}" != true ]; then sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true; fi
+          sudo apt-get update -q
+          sudo apt-get install -yq build-essential file patchelf libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev xvfb openbox dbus dbus-x11 at-spi2-core imagemagick xdg-utils python3-gi gir1.2-gtk-3.0 libenchant-2-2
+      - run: npm ci --no-audit --no-fund
+      - name: Build the computer's program (as rust-builds.yml does)
+        if: steps.computer.outputs.cache-hit != 'true'
+        timeout-minutes: 70
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          bash scripts/build-computer-helper-linux.sh
+          node scripts/tauri/native.js
+          npm run build
+          node scripts/vendor-node.js || node scripts/vendor-node.js
+          node scripts/vendor-node.js --check
+          for k in 1 2 3; do node scripts/tauri/prep.js --release --drive && break; [ "$k" != 3 ]; sleep 15; done
+          $TAURI build --ci --config src-tauri/ci.conf.json --features drive --no-bundle
+          tar --zstd -C "$OUT" --exclude=./deps --exclude=./build --exclude=./.fingerprint --exclude=./incremental --exclude=./examples -cf computer.tar.zst .
+          ls -la computer.tar.zst
+      - name: Keep it for the other walks
+        if: steps.computer.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: computer.tar.zst
+          key: ${{ steps.computer.outputs.cache-primary-key }}
+      - name: The whole way, with the phone's page in Chrome
+        timeout-minutes: 25
+        run: |
+          mkdir -p "$OUT" test-output/page && tar --zstd -C "$OUT" -xf computer.tar.zst
+          sh scripts/tauri/on-screen.sh node mobile/e2e/chain.cjs "$OUT/akron-code" --phone chrome --shots test-output/page 2>&1 | tee test-output/page/walk.txt
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: page
+          path: test-output/page
+          retention-days: 7
+          if-no-files-found: ignore
+    outputs:
+      key: ${{ steps.computer.outputs.cache-primary-key }}
+
+  android:
+    name: The Android app in an emulator, with the computer (Rust)
+    needs: page
+    if: ${{ !cancelled() && needs.page.outputs.key != '' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 70
+    defaults:
+      run:
+        shell: bash scripts/tauri/step.sh {0}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: The computer's program
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: computer.tar.zst
+          key: ${{ needs.page.outputs.key }}
+          fail-on-cache-miss: true
+      - name: Linux packages
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev xvfb openbox dbus dbus-x11 at-spi2-core imagemagick xdg-utils python3-gi gir1.2-gtk-3.0 libenchant-2-2
+      - run: npm ci --no-audit --no-fund
+      - run: npm --prefix mobile ci --no-audit --no-fund
+      - name: Android app, debug build that talks to the relay of this machine
+        timeout-minutes: 20
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          AKRON_TEST_RELAY="ws://127.0.0.1:$RELAY_PORT" npm --prefix mobile run android:debug
+          ls -la mobile/android/app/build/outputs/apk/debug/
+      - name: The app that the store would get, without a signature
+        timeout-minutes: 15
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk app-debug.apk
+          npm --prefix mobile run sync
+          (cd mobile/android && ./gradlew --no-daemon bundleRelease)
+          aab=$(ls mobile/android/app/build/outputs/bundle/release/*.aab); ls -la "$aab"
+          rm -rf /tmp/aab && mkdir /tmp/aab && (cd /tmp/aab && unzip -q "$GITHUB_WORKSPACE/$aab")
+          ! grep -rl '127\.0\.0\.1' /tmp/aab/base/assets/public || { echo 'FAIL the app for the store holds a test address'; exit 1; }
+          grep -q 'wss://akroncode\.dev' /tmp/aab/base/assets/public/native.js
+          mkdir -p test-output/android
+          grep -o 'android:name="android\.permission\.[A-Z_]*"' mobile/android/app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml | sort -u | tee test-output/android/permissions-of-the-release.txt
+          grep -o 'android:\(min\|target\)SdkVersion="[0-9]*"' mobile/android/app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml | tee -a test-output/android/permissions-of-the-release.txt
+      - name: An emulated phone
+        timeout-minutes: 15
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export JAVA_HOME="$JAVA_HOME_17_X64" PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME" # the two tools do not look in the same place by themselves
+          trap 'df -h / | tail -1; tail -n 25 sdk.txt emulator.txt 2>/dev/null' ERR
+          image='system-images;android-36;google_apis;x86_64'
+          (yes || true) | sdkmanager --install "$image" emulator platform-tools > sdk.txt 2>&1 || { tail -20 sdk.txt; exit 1; }
+          echo no | avdmanager create avd -n walk -k "$image" --force # without -d: the machine's tools know only old phones
+          c="$ANDROID_AVD_HOME/walk.avd/config.ini"; grep -vE '^(hw\.lcd\.|hw\.keyboard|disk\.dataPartition\.size|skin\.|showDeviceFrame)' "$c" > c.ini || true
+          printf 'hw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\nhw.keyboard=yes\ndisk.dataPartition.size=4G\n' >> c.ini; cp c.ini "$c"; cat "$c"
+          nohup emulator -avd walk -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 2 > emulator.txt 2>&1 &
+          timeout 120 adb wait-for-device
+          for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
+          [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { tail -30 emulator.txt; exit 1; }
+          sleep 15; adb logcat -G 16M; adb install -r app-debug.apk
+      - name: The whole way, with the Android app
+        timeout-minutes: 40
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          mkdir -p "$OUT" test-output/android && tar --zstd -C "$OUT" -xf computer.tar.zst
+          sh scripts/tauri/on-screen.sh node mobile/e2e/chain.cjs "$OUT/akron-code" --phone android --port "$RELAY_PORT" --shots test-output/android 2>&1 | tee test-output/android/walk.txt
+      - if: always()
+        shell: bash
+        run: |
+          timeout 60 "$ANDROID_HOME/platform-tools/adb" logcat -d 2>/dev/null | grep -E 'Capacitor/Console|chromium|AndroidRuntime|AkronSpeech|SpeechRecogn|ANR in' | tail -3000 > test-output/android/log.txt || true
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android
+          path: test-output/android
+          retention-days: 7
+          if-no-files-found: ignore
+
+  iphone:
+    name: The iPhone app in the simulator
+    runs-on: macos-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash scripts/tauri/step.sh {0}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm --prefix mobile ci --no-audit --no-fund
+      - name: iPhone app, simulator build that talks to the relay of this machine
+        timeout-minutes: 30
+        run: |
+          xcodebuild -version
+          /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity dict' -c 'Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true' mobile/ios/App/App/Info.plist # this copy only
+          AKRON_TEST_RELAY="ws://127.0.0.1:$RELAY_PORT" npm --prefix mobile run ios:sim 2>&1 | grep -vE '^ {4}(cd|export|builtin-|/Applications)' | tail -60
+          git checkout mobile/ios/App/App/Info.plist
+          ls -d mobile/ios/DerivedData/Build/Products/Debug-iphonesimulator/App.app
+      - name: The walk, built
+        timeout-minutes: 15
+        run: |
+          id=$(xcrun simctl list devices available -j | node -e 'const d = JSON.parse(require("fs").readFileSync(0)).devices; const all = Object.entries(d).filter(([k]) => /iOS/.test(k)).sort((a, b) => b[0].localeCompare(a[0], "en", { numeric: true })).flatMap(([k, v]) => v.filter((x) => /^iPhone/.test(x.name)).map((x) => ({ ...x, k }))); const x = all.find((y) => y.k === all[0].k && /^iPhone \d+ Pro$/.test(y.name)) || all[0]; console.error(x.name, x.k); console.log(x.udid)')
+          echo "PHONE=$id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$id" && xcrun simctl bootstatus "$id" -b | tail -2
+          xcodebuild build-for-testing -project mobile/e2e/iphone/Walk.xcodeproj -scheme Walk -destination "id=$id" -derivedDataPath walk-build CODE_SIGNING_ALLOWED=YES 2>&1 | grep -E 'error|warning: unre|BUILD|TEST' | tail -20
+      - name: The walks
+        timeout-minutes: 35
+        run: |
+          mkdir -p test-output/iphone
+          app=mobile/ios/DerivedData/Build/Products/Debug-iphonesimulator/App.app
+          HOME=$(mktemp -d) node mobile/e2e/standin.cjs "$RELAY_PORT" 8932 > test-output/iphone/computer.txt 2>&1 &
+          computer=$!
+          faces() { # a face is known to the device, and the right one looks at it all the time; the keyboard's hint at its first use is off
+            xcrun simctl spawn "$1" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
+            xcrun simctl spawn "$1" notifyutil -p com.apple.BiometricKit.enrollmentChanged
+            xcrun simctl spawn "$1" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
+            (while sleep 2; do xcrun simctl spawn "$1" notifyutil -p com.apple.BiometricKit_Sim.pearl.match; done) > /dev/null 2>&1 &
+            face=$!
+          }
+          faces "$PHONE"
+          names='const fs = require("fs"); const [d, to] = process.argv.slice(1); for (const t of JSON.parse(fs.readFileSync(d + "/manifest.json"))) for (const a of t.attachments || []) fs.copyFileSync(d + "/" + a.exportedFileName, to + "/" + String(a.suggestedHumanReadableName).replace(/_\d+_[0-9A-F-]{36}/, "").replace(/[^\w.-]+/g, "-"));'
+          bad=0
+          for t in testNo testYes; do
+            xcrun simctl uninstall "$PHONE" dev.akroncode.remote || true
+            xcrun simctl keychain "$PHONE" reset || true # an iPhone keeps the pairing when the app is deleted
+            xcrun simctl install "$PHONE" "$app"
+            xcrun simctl privacy "$PHONE" reset all dev.akroncode.remote || true # a no outlives the app
+            TEST_RUNNER_ASK=http://127.0.0.1:8932 xcodebuild test-without-building -project mobile/e2e/iphone/Walk.xcodeproj -scheme Walk -destination "id=$PHONE" -derivedDataPath walk-build -only-testing:"Walk/Walk/$t" -resultBundlePath "$t.xcresult" 2>&1 | tee "test-output/iphone/$t-all.txt" | grep -E '^WALK|TEST (SUCC|EXEC)|crash' | tee -a test-output/iphone/walk.txt || true
+            xcrun xcresulttool export attachments --path "$t.xcresult" --output-path "out-$t" > /dev/null || true
+            node -e "$names" "out-$t" test-output/iphone || true
+            grep -q '^WALK ok$' "test-output/iphone/$t-all.txt" || bad=1
+          done
+          # An iPad of 13 inches: the first start and the demo.
+          pad=$(xcrun simctl list devices available -j | node -e 'const d = JSON.parse(require("fs").readFileSync(0)).devices; const x = Object.entries(d).filter(([k]) => /iOS/.test(k)).sort((a, b) => b[0].localeCompare(a[0], "en", { numeric: true })).flatMap(([, v]) => v).find((y) => /^iPad Pro 13/.test(y.name)); if (x) console.log(x.udid)')
+          if [ -n "$pad" ]; then
+            xcrun simctl shutdown "$PHONE"; xcrun simctl boot "$pad" && xcrun simctl bootstatus "$pad" -b | tail -1; xcrun simctl install "$pad" "$app"; kill $face || true; faces "$pad"
+            xcodebuild test-without-building -project mobile/e2e/iphone/Walk.xcodeproj -scheme Walk -destination "id=$pad" -derivedDataPath walk-build -only-testing:Walk/Walk/testPad -resultBundlePath testPad.xcresult 2>&1 | tee test-output/iphone/testPad-all.txt | grep -E '^WALK|TEST (SUCC|EXEC)|crash' | tee -a test-output/iphone/walk.txt || true
+            xcrun xcresulttool export attachments --path testPad.xcresult --output-path out-testPad > /dev/null || true
+            node -e "$names" out-testPad test-output/iphone || true
+            grep -q '^WALK ok$' test-output/iphone/testPad-all.txt || bad=1
+          fi
+          kill $face $computer || true
+          grep '^WALK' test-output/iphone/walk.txt | grep -E 'FAIL' | sed 's/^WALK //' || true
+          [ "$bad" = 0 ]
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: iphone
+          path: test-output/iphone
+          retention-days: 7
+          if-no-files-found: ignore

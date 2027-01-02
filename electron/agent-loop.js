@@ -34,7 +34,7 @@ const { makeRunSubagent } = require('./agent-loop-parts');
 
 // llm.js loads this file only from inside runAgent, so llm.js is complete here.
 const {
-  LEAN_TOOLS, MAX_AGENT_DEPTH, QUICK_QUESTION_RE, QUICK_TOOL_INTENT_RE, SOLO_SKIP_RE, isReadOnlyAsk, isFollowUpOnWork, requestBeingContinued,
+  LEAN_TOOLS, MAX_AGENT_DEPTH, QUICK_QUESTION_RE, needsTheComputer, SOLO_SKIP_RE, isReadOnlyAsk, isFollowUpOnWork, requestBeingContinued,
   STANDARD_TOOLS, STEER_PREFIX, SYSTEM_PROMPT, TEXT_TOOL_PROTOCOL, capProjectMemory, chatOnce,
   chatWithFailover, chromeControlOff, chunkText, dietTools, hasCutCalls, isContextOverflow,
   isCreditExhausted, isCutJSON, isLeanEligible, isMidChatSmallTalk, smallTalkMessages, leanMessages, leanProviderOrder, localToolNames,
@@ -42,6 +42,7 @@ const {
   reserveSubagentModel, reservedSubagentModels, runAgent, subagentControllers, subagentRoster,
   toolCapFor, traceLine, trimToolsTo, workerMessages,
 } = require('./llm')._agentLoop;
+const { newestHasAttachment, aboutAttachment, askAgain } = require('./one-step');
 
 /** Index of the last message with the same role and content as `ref` (a rebuilt copy), or -1. */
 function lastIndexOfSynthetic(messages, ref) {
@@ -215,6 +216,7 @@ async function runAgentInner(opts) {
       floorReason,
       plannedPlan,
       messages,
+      words: !(Number(opts.depth) > 0) && !opts.workerTurn ? opts.words : '', // what Akron's hosted choice may see
       attachments: opts.attachments,
       provider: rawProv,
       orchestrator: orch,
@@ -730,7 +732,10 @@ async function runAgentInner(opts) {
       ? lastUserForFastPath.content
       : (Array.isArray(lastUserForFastPath.content) ? lastUserForFastPath.content.map((p) => (p && typeof p.text === 'string' ? p.text : '')).filter(Boolean).join(' ') : ''))
     : '');
-  const trivialTurn = depth === 0 && !deskTurn && typeof swarm.isTrivialConversationalPrompt === 'function' && swarm.isTrivialConversationalPrompt(lastUserFastText);
+  // "hi" with a picture is no small talk, and a question about a picture or a file needs the tools (one-step.js).
+  const withAttachment = newestHasAttachment(messages, lastUserFastText, currentCwd) || Boolean(opts.attachments && opts.attachments.length);
+  const attachmentAsk = withAttachment || aboutAttachment(messages, '', currentCwd);
+  const trivialTurn = depth === 0 && !deskTurn && !withAttachment && typeof swarm.isTrivialConversationalPrompt === 'function' && swarm.isTrivialConversationalPrompt(lastUserFastText);
   // Built-in reply: a bare greeting or thank-you as the first message of a chat is
   // answered by Akron itself, with no model call and no tokens at all.
   // The renderer's directives were moved out of `messages` above (foldedDirectives); look there too
@@ -738,18 +743,18 @@ async function runAgentInner(opts) {
   const teammateChat = foldedDirectives.some((d) => d.includes('<teammate ')) || messages.some((m) => m && m.role === 'system' && typeof m.content === 'string' && m.content.includes('<teammate '));
   const mateDirective = teammateChat ? (foldedDirectives.find((d) => d.includes('<teammate ')) || '') : '';
   // Later in a chat (item 115) a greeting or thank-you is answered by Akron Tiny when it is installed
-  // (it sees the last few messages), else, or when Tiny fails, by the built-in reply: never a model.
-  const midChatNative = trivialTurn && !isLeanEligible(messages, true) && isMidChatSmallTalk(messages, true) && !(opts.attachments && opts.attachments.length);
+  // (it gets that one sentence), else, or when Tiny fails, by the built-in reply: never a model.
+  const midChatNative = trivialTurn && !isLeanEligible(messages, true) && isMidChatSmallTalk(messages, true);
   if (trivialTurn && process.env.AKRON_DISABLE_NATIVE_REPLIES !== '1' && opts.nativeReplies !== false && (isLeanEligible(messages, true) || midChatNative)) {
     const mate = teammateChat ? require('./llm').teammateFromDirective(mateDirective) : null;
     let local = teammateChat && !mate ? '' : nativeReply(lastUserFastText, mate, midChatNative);
     let label = 'Akron built-in';
-    if (local && midChatNative && opts.localModel !== false) {
+    if (local && midChatNative && opts.localModel !== false && !teammateChat) {
       try {
         const tiny = require('./akron-tiny');
         // Hunt 47: a chat on a model served on this computer never sends its lines to Tiny's server.
         if (tiny.isReady() && !tiny.isLocalChat(provider)) {
-          const r = await tiny.chat(leanMessages(smallTalkMessages(messages)), { maxTokens: 220, timeoutMs: 9000 });
+          const r = await tiny.chat(messages, { words: opts.words, maxTokens: 220, timeoutMs: 9000 });
           if (r && String(r.content || '').trim()) { local = String(r.content).trim(); label = r.model || 'Akron Tiny'; }
         }
       } catch (_) { /* the built-in reply below */ }
@@ -1042,7 +1047,7 @@ async function runAgentInner(opts) {
   // own window-derived figure and shrinks on demand: a provider can still reject
   // the prompt as too long (tokeniser drift, tool schemas, image parts), and
   // re-sending the identical history only stalls. Compacting and retrying keeps
-  // the turn alive, exactly like the Claude app.
+  // the turn alive.
   let historyBudget = modelBudget.maxChars;
   if (modelBudget.window > 0 && modelBudget.window <= 49152) {
     const overheadChars = String((messages[0] && messages[0].content) || '').length + (toolMode ? JSON.stringify(tools).length : 0);
@@ -1812,6 +1817,9 @@ ${cliRunner.isCliProvider(provider)
   // and is raised if a reply gets cut, so later retries in the same turn ask
   // for the bigger budget straight away instead of being cut a second time.
   let outCeiling = 0;
+  let ordinaryWay = false; // the one-step way gave no answer to this message (one-step.js): the ordinary one does
+  let moreToDo = false; // something came after the message that opened this turn (the person's instruction, a hook's words, a check): "how are you?" was small talk, this is not
+  let oneStepTurn = false; // the chat round that runs now went the one-step way
   // Per-agent read-state mtime tracking so Edit/MultiEdit detects external or
   // concurrent modifications since this agent last Read the file.
   const agentReadMtimes = opts.readMtimes instanceof Map ? opts.readMtimes : new Map();
@@ -1834,7 +1842,7 @@ ${cliRunner.isCliProvider(provider)
       const notes = pauseCtrl.drainSteering();
       if (notes.length) {
         const joined = notes.join('\n\n');
-        messages.push({ role: 'user', content: `${STEER_PREFIX}\n${joined}` });
+        messages.push({ role: 'user', content: `${STEER_PREFIX}\n${joined}` }); moreToDo = true;
         emit({ type: 'notice', text: `Your new instruction was taken in: ${joined.slice(0, 120)}` });
       }
     }
@@ -1928,16 +1936,18 @@ ${cliRunner.isCliProvider(provider)
       // A first message Tiny judged small talk ("cheers mate") gets the same short prompt as a greeting.
       // A question about work already in this chat ("is thi ok") keeps its tools (isFollowUpOnWork).
       const followUpOnWork = isFollowUpOnWork(maskedMessages, lastUserFastText);
-      const tinyTrivial = !deskTurn && Boolean(dispatchPlan && dispatchPlan.plan === 'chat' && dispatchPlan.tiny && dispatchPlan.tiny.acted) && !followUpOnWork;
+      const tinyTrivial = !deskTurn && !attachmentAsk && !ordinaryWay && Boolean(dispatchPlan && dispatchPlan.plan === 'chat' && dispatchPlan.tiny && dispatchPlan.tiny.acted) && !followUpOnWork;
       const quickTurn = !isLeanEligible(maskedMessages, trivialTurn || tinyTrivial) && Boolean(dispatchPlan && dispatchPlan.plan === 'solo-small')
-        && !followUpOnWork && QUICK_QUESTION_RE.test(lastUserFastText) && !deskTurn && !QUICK_TOOL_INTENT_RE.test(lastUserFastText) && !(opts.attachments && opts.attachments.length) && process.env.AKRON_DISABLE_LEAN_TURNS !== '1';
+        && !followUpOnWork && QUICK_QUESTION_RE.test(lastUserFastText) && !deskTurn && !needsTheComputer(lastUserFastText) && !attachmentAsk && !ordinaryWay && !moreToDo && process.env.AKRON_DISABLE_LEAN_TURNS !== '1';
       // opts.leanTurn: a health ping ("Reply with the single word: ok") needs no instructions or tools.
       // Item 115: small talk later in a chat (rules, Tiny, or the dispatcher's "chat" plan) is a lean
       // turn with only the last few plain messages: Tiny, else the cheapest fast row; never the session.
       const chatPlan = Boolean(dispatchPlan && dispatchPlan.plan === 'chat');
-      const midChatTalk = depth === 0 && !opts.workerTurn && !deskTurn && !followUpOnWork && !quickTurn && !(opts.attachments && opts.attachments.length)
-        && isMidChatSmallTalk(maskedMessages, trivialTurn || tinyTrivial || chatPlan);
-      const leanTurn = isLeanEligible(maskedMessages, trivialTurn || tinyTrivial || opts.leanTurn === true) || quickTurn || midChatTalk;
+      const midChatTalk = !ordinaryWay && !moreToDo && depth === 0 && !opts.workerTurn && !deskTurn && !followUpOnWork && !quickTurn
+        && isMidChatSmallTalk(maskedMessages, trivialTurn || tinyTrivial || (chatPlan && !attachmentAsk));
+      const leanTurn = !ordinaryWay && !moreToDo && (isLeanEligible(maskedMessages, trivialTurn || tinyTrivial || opts.leanTurn === true) || quickTurn || midChatTalk);
+      // One step only where the turn is lean: "ok" to an offer is an order to work, and that takes as many steps as it needs.
+      oneStepTurn = withTools && depth === 0 && !opts.workerTurn && opts.leanTurn !== true && leanTurn;
       // 'planner' (the Supervisor planning) or true (a worker / the review step).
       // Team workers and the planner, and a maths/research turn the dispatcher gave
       // to one strong reasoning model: short instructions instead of the full set.
@@ -1970,7 +1980,14 @@ ${cliRunner.isCliProvider(provider)
         messages: wireMessages,
         tools: withTools && !leanTurn ? tools : undefined,
         leanTurn,
-        localModel: quickTurn ? false : undefined, // a real question goes to a real model, not the small local one
+        // Small talk only. A real question goes to a real model, and so does the ping of a health check
+        // (opts.leanTurn): Tiny's "ok" would say that an account works which does not.
+        // Not for a teammate, who answers as itself, and not for a chat whose own model runs on this computer, also when
+        // the cheapest row that would answer its small talk is a cloud model.
+        localModel: leanTurn && !quickTurn && opts.leanTurn !== true && opts.localModel !== false && !teammateChat && !require('./akron-tiny').isLocalChat(provider),
+        words: opts.words, // what Akron Tiny may see
+        // A model on this computer is named before its first word: a reply that Stop cuts off is known as its own too.
+        onRow: (p) => { if (require('./akron-tiny').isLocalChat(p)) emit({ type: 'own-computer', ownComputer: true }); },
         workerTurn,
         soloRead: workerTurn === 'solo' && soloRead,
         cwd: currentCwd,
@@ -1978,8 +1995,9 @@ ${cliRunner.isCliProvider(provider)
         // never show its own prompt, so with that on it runs fully unprompted
         // (plan mode stays read-only).
         permissions: require('./cli-runner').cliPermissionFor(permissionMode, opts.alwaysAllowAgentTools),
-        cliSingleTurn: !withTools || trivialTurn,
-        fastTurn: trivialTurn,
+        cliSingleTurn: !withTools || (trivialTurn && leanTurn),
+        cliOneStep: oneStepTurn,
+        fastTurn: trivialTurn && leanTurn,
         timeoutMs: opts.timeoutMs,
         // Only the top-level chat owns the conversation's CLI process; sub-agents
         // and swarm workers run one-shot so they never rewrite its history.
@@ -2021,7 +2039,7 @@ ${cliRunner.isCliProvider(provider)
         const stepModel = String((m && (m.servedBy || m.model)) || provider.model || '').trim();
         if (stepModel) {
           recordModelUsed(stepModel);
-          emit({ type: 'model', model: stepModel, modelsUsed: modelsUsed.slice(), ...(autoRoutedMeta ? { autoRouted: autoRoutedMeta } : {}) });
+          emit({ type: 'model', model: stepModel, modelsUsed: modelsUsed.slice(), ...(m && m.servedHere ? { ownComputer: true } : {}), ...(autoRoutedMeta ? { autoRouted: autoRoutedMeta } : {}) });
         }
         const effectiveUsage = require('./usage-estimator').normalizeCallUsage(
           m && m.usage,
@@ -2088,7 +2106,14 @@ ${cliRunner.isCliProvider(provider)
       let imageFallbackTried = false;
       for (;;) {
         try {
-          return await doChat(withTools, maxTokens);
+          const reply = await doChat(withTools, maxTokens);
+          const next = oneStepTurn ? askAgain(reply) : '';
+          if (!next || (opts.signal && opts.signal.aborted)) return reply;
+          ordinaryWay = true; // once in a message: the next answer counts, whatever it is
+          try { require('./debug-logger').record('info', 'turn', 'one step was not enough', { next, model: reply.model || '', steps: (reply.cliSteps || []).map((s) => s.name) }); } catch (_) {}
+          if (next === 'changed') return { ...reply, stoppedAfterChange: true };
+          if (String(reply.content || '').trim()) emit({ type: 'delta', text: '\n\n' });
+          continue;
         } catch (e) {
           const msg = String((e && e.message) || e || '');
           const imgErr = /\b(400|422)\b/.test(msg)
@@ -2191,7 +2216,7 @@ ${cliRunner.isCliProvider(provider)
       // "extra usage" rejection looked like a tooling bug and the model
       // silently lost Write/Bash. Only a schema-shaped signal may downgrade.
       const billingish = /extra usage|plan limits|add more at|credit balance|insufficient|billing|quota/i.test(errMsg);
-      const schemaish = /input_schema|tool_use|unexpected field|unknown field|tools? (are |is )?(not supported|unsupported)|invalid tool/i.test(errMsg);
+      const schemaish = /input_schema|tool_use|unexpected field|unknown field|tools? (are |is )?(not supported|unsupported)|does not support (?:tools|tool calling|function calling)|lacks tool[- ]calling|invalid tool/i.test(errMsg); // Ollama: "gemma3:4b does not support tools"
       const statusish = /\b(400|422)\b/.test(errMsg);
       const toolRejected = statusish && schemaish && !billingish
         && !/max_tokens|max_completion_tokens/i.test(errMsg);
@@ -2405,6 +2430,7 @@ ${cliRunner.isCliProvider(provider)
         });
       }
       const pushContinuationUserMsg = (contentText) => {
+        moreToDo = true;
         const prev = messages[messages.length - 1];
         if (prev && prev.role === 'user' && /^\[(?:auto-continue|plan-mode|hook)\]/i.test(String(prev.content || '').trim())) {
           messages[messages.length - 1] = { role: 'user', content: contentText };
@@ -2447,7 +2473,7 @@ ${cliRunner.isCliProvider(provider)
           emit({ type: 'notice', text: 'Plan not approved — staying in plan mode. Send changes to the plan or approve it to implement.' });
         }
       }
-      if (permissionMode === 'plan' && !planEnded && planNudges < 3) {
+      if (permissionMode === 'plan' && !planEnded && planNudges < 3 && !oneStepTurn) { // "how are you?" has its answer and needs no plan
         planNudges++;
         emit({ type: 'notice', text: 'Plan mode — the turn must end with ExitPlanMode or AskUserQuestion.' });
         pushContinuationUserMsg(`[plan-mode] Do not ask for approval in prose. Write the plan to ${PLAN_FILE_REL} if you have not, then call ExitPlanMode {"plan": "<the plan>"} (or AskUserQuestion if you genuinely cannot decide).`);
@@ -2611,12 +2637,13 @@ ${cliRunner.isCliProvider(provider)
           continue;
         }
       }
-      if (depth === 0 && !message.cliHandledTools && opts.leanTurn !== true) {
+      if (depth === 0 && (!message.cliHandledTools || ordinaryWay) && opts.leanTurn !== true) {
         // A refusal, or a reply with nothing in it, ended the chat without a word (or in the middle of a sentence).
         const who = message.servedBy || provider.model || 'The model';
         const said = Boolean(assistantText.trim());
         const why = message.finish_reason === 'content_filter'
           ? `The provider's content filter stopped ${who} ${said ? 'here' : 'before it wrote anything'}. Put the message another way, or choose another model.`
+          : message.stoppedAfterChange ? `${who} stopped after one step, and that step may have changed something. Say "go on" and it does the rest.`
           : (said ? '' : `${who} sent back an empty reply. Send the message again, or choose another model.`);
         if (why && said) emit({ type: 'notice', kind: 'warning', text: why });
         else if (why) {

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Akron's mark (web/assets/logo-mark.svg) for notices: one colour, the phone paints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="280" android:viewportHeight="280">
+    <group android:translateX="-60" android:translateY="-60">
+        <group android:rotation="0" android:pivotX="200" android:pivotY="200"><path android:fillColor="#FFFFFF" android:pathData="M191,85a9,9 0 0 1 18,0V200H191z"/></group>
+        <group android:rotation="32" android:pivotX="200" android:pivotY="200"><path android:fillColor="#FFFFFF" android:pathData="M192,96a8,8 0 0 1 16,0V200H192z"/></group>
+        <group android:rotation="64" android:pivotX="200" android:pivotY="200"><path android:fillColor="#FFFFFF" android:pathData="M190,82a10,10 0 0 1 20,0V200H190z"/></group>
+        <group android:rotation="95" android:pivotX="200" android:pivotY="200"><path android:fillColor="#FFFFFF" android:pathData="M192,100a8,8 0 0 1 16,0V200H192z"/></group>
+        <group android:rotation="128" android:pivotX="200" android:pivotY="200"><path android:fillColor="#FFFFFF" android:pathData="M191,83a9,9 0 0 1 18,0V200H191z"/></group>
+        <group android:rotation="158" android:pivotX="200" android:pivotY="200"><path android:fillColor="#FFFFFF" android:pathData="M192,94a8,8 0 0 1 16,0V200H192z"/></group>
+        <group android:rotation="188" android:pivotX="200" android:pivotY="200"><path android:fillColor="#FFFFFF" android:pathData="M190,85a10,10 0 0 1 20,0V200H190z"/></group>
+        <group android:rotation="218" android:pivotX="200" android:pivotY="200"><path android:fillColor="#FFFFFF" android:pathData="M192,98a8,8 0 0 1 16,0V200H192z"/></group>
+        <group android:rotation="248" android:pivotX="200" android:pivotY="200"><path android:fillColor="#FFFFFF" android:pathData="M191,79a9,9 0 0 1 18,0V200H191z"/></group>
+        <group android:rotation="278" android:pivotX="200" android:pivotY="200"><path android:fillColor="#FFFFFF" android:pathData="M192,96a8,8 0 0 1 16,0V200H192z"/></group>
+        <group android:rotation="306" android:pivotX="200" android:pivotY="200"><path android:fillColor="#FFFFFF" android:pathData="M190,86a10,10 0 0 1 20,0V200H190z"/></group>
+        <group android:rotation="334" android:pivotX="200" android:pivotY="200"><path android:fillColor="#FFFFFF" android:pathData="M192,100a8,8 0 0 1 16,0V200H192z"/></group>
+        <path android:fillColor="#FFFFFF" android:pathData="M160,200a40,40 0 1 0 80,0a40,40 0 1 0 -80,0z"/>
+        <path android:fillColor="#FFFFFF" android:pathData="M187,84a13,13 0 1 0 26,0a13,13 0 1 0 -26,0z"/>
+        <path android:fillColor="#FFFFFF" android:pathData="M292,245a12,12 0 1 0 24,0a12,12 0 1 0 -24,0z"/>
+        <path android:fillColor="#FFFFFF" android:pathData="M91,252a11,11 0 1 0 22,0a11,11 0 1 0 -22,0z"/>
+        <path android:fillColor="#FFFFFF" android:pathData="M268,112a10,10 0 1 0 20,0a10,10 0 1 0 -20,0z"/>
+        <path android:fillColor="#FFFFFF" android:pathData="M106,118a12,12 0 1 0 24,0a12,12 0 1 0 -24,0z"/>
+        <path android:fillColor="#FFFFFF" android:pathData="M187,316a13,13 0 1 0 26,0a13,13 0 1 0 -26,0z"/>
+    </group>
+</vector>

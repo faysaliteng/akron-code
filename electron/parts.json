@@ -21,20 +21,20 @@
   },
   "python": {
    "darwin-arm64": {
-    "version": "3.12.16+20261110-ee4e5da1",
-    "file": "akron-python-3.12.16-20261110-darwin-arm64-ee4e5da1.tar.zst",
-    "size": 47382728,
-    "sha256": "ee4e5da1b426b94bbf2806ab75466f5ec222b00bff64cc3bbbcf05502c60c9d2",
-    "unpacked": 203467670
+    "version": "3.12.16+20261110-e3725754",
+    "file": "akron-python-3.12.16-20261110-darwin-arm64-e3725754.tar.zst",
+    "size": 50658014,
+    "sha256": "e3725754abe5a3ed54a8a4d572a767fe740c7fc9e682ba4bb2ec7852b7b3075c",
+    "unpacked": 217422057
    }
   },
   "ffmpeg": {
    "darwin-arm64": {
-    "version": "1.1.0-bfa4cdf0",
-    "file": "akron-ffmpeg-1.1.0-darwin-arm64-bfa4cdf0.tar.zst",
-    "size": 15814439,
-    "sha256": "bfa4cdf0247c35fbd21520c3d62101462347134fad41f61a16b32dcc8ae73f3f",
-    "unpacked": 54954368
+    "version": "9.1-cf851bf7",
+    "file": "akron-ffmpeg-9.1-darwin-arm64-cf851bf7.tar.zst",
+    "size": 16975302,
+    "sha256": "cf851bf7991e26fc0544afacf3cdea88b0a86cf8c3209bee3794997beb17b474",
+    "unpacked": 85329518
    }
   },
   "lsp-typescript": {
@@ -80,15 +80,6 @@
     "size": 2369577,
     "sha256": "8c7dd9883006240a03ce434068895f457039fd35644b3053728dafc2b812c967",
     "unpacked": 20932083
-   }
-  },
-  "lsp-php": {
-   "darwin-arm64": {
-    "version": "1.18.5-5d6c26ac",
-    "file": "akron-lsp-php-1.18.5-darwin-arm64-5d6c26ac.tar.zst",
-    "size": 8738532,
-    "sha256": "5d6c26ace9aa87e5f7c580dd3d69bfb47c7f8a75b64b85687a0b8c15e8557ef3",
-    "unpacked": 117867969
    }
   }
  }

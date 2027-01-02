@@ -363,6 +363,7 @@ function createBugbotRelay({
     const auth = roomAuth(s.roomSecret);
     try { sock = legacy ? makeWs(relayUrl(siteUrl, s.roomId, auth)) : makeWs(relayUrl(siteUrl, s.roomId, auth, { header: true }), relayProtocols(auth)); } catch (e) { lastError = (e && e.message) || 'connection error'; scheduleRetry(); return; }
     ws = sock;
+    require('./line-watch').watchLine(sock, { timers }); // a line that died without a word is ended, and made again
     sock.on('open', () => { connected = true; opened = true; retryMs = 1000; lastError = ''; emit(); });
     sock.on('message', (data) => { handleFrame(String(data)).catch((e) => log('bugbot frame failed', e && e.message)); });
     sock.on('close', (code) => {

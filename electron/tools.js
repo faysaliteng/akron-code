@@ -136,7 +136,7 @@ function boundedOutput(limit) {
 const { READ_DEFAULT_LINES, READ_MAX_LINE, READ_MAX_CHARS, IMAGE_EXT, RASTER_IMAGE_MIME, quickSyntaxDiagnostic, renderNotebook, formatNumbered } = require('./tools/fs-helpers');
 
 // ---------- Edit helpers ----------
-// Claude Code semantics: old_string must match exactly once unless
+// The rule models expect: old_string must match exactly once unless
 // replace_all is set. A whitespace-tolerant fallback is allowed only when it
 // identifies exactly ONE region (and that region isn't wildly longer than
 // old_string). Returns { raw, count, fuzzy } or { error }.
@@ -1793,7 +1793,8 @@ async function runCode(lang, code, cwd, timeoutMs) {
 }
 
 // ---------- tool definitions (OpenAI function-calling schema) ----------
-// Names/descriptions mirror Claude Code's tool surface 1:1 where applicable.
+// Names and arguments are the ones that models know from Claude Code, so that they
+// call them right the first time. The descriptions are our own text.
 const toolDefinitions = [
   { name: 'Bash', description: 'Run a shell command in zsh (run code, git, install deps, list/inspect files). Do NOT create or edit files with heredocs, echo, tee or sed -i — use Write/Edit for file content. Set run_in_background:true for long jobs (servers, builds, watches) and poll them with TaskOutput or stop them with KillShell.', parameters: { type: 'object', properties: { command: { type: 'string', description: 'The command to execute' }, description: { type: 'string', description: 'Short human label shown in the UI (3–5 words)' }, cwd: { type: 'string', description: 'Working directory' }, timeout: { type: 'number', description: 'Timeout in milliseconds (default 120000, max 600000)' }, run_in_background: { type: 'boolean', description: 'Run detached; returns a shell id for TaskOutput/KillShell' }, dangerouslyDisableSandbox: { type: 'boolean', description: 'Ignored unless the user allows unsandboxed commands in settings; even then the user is asked first' } }, required: ['command'] } },
   { name: 'Read', description: 'Read a text file from disk. Output is numbered like `cat -n` (line number, tab, line). Returns up to `limit` lines starting at 1-based `offset` (default 2000 lines; lines over 2000 chars are cut). For PDFs, pass `pages` (e.g. "1-10") to extract a page range. Binary files are detected and not dumped. Always Read a file before editing it; never copy the line-number prefix into old_string.', parameters: { type: 'object', properties: { path: { type: 'string' }, file_path: { type: 'string', description: 'Alias for path' }, offset: { type: 'number', description: '1-based line to start at' }, limit: { type: 'number', description: 'Max lines to return (default 2000)' }, pages: { type: 'string', description: 'PDF page range, e.g. "1-10"' }, cwd: { type: 'string' } }, required: ['path'] } },
@@ -1822,7 +1823,7 @@ const toolDefinitions = [
   { name: 'KillShell', description: 'Kill a running background shell or job by its id (shell_id/task_id).', parameters: { type: 'object', properties: { shell_id: { type: 'string', description: 'Background shell/job id' }, task_id: { type: 'string', description: 'Alias for shell_id' } }, required: ['shell_id'] } },
   { name: 'SlashCommand', description: 'Invoke a slash command by name (e.g. /help, /clear, /compact, /model, /review).', parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } },
   { name: 'ExitPlanMode', description: 'Exit plan mode — present a plan for user approval before execution. Mark the tool call denied to stay in plan mode and refine the plan; approve it to leave plan mode and implement.', parameters: { type: 'object', properties: { plan: { type: 'string', description: 'The plan to execute, in markdown' }, allowedPrompts: { type: 'array', description: 'Prompt-based permissions the plan needs (e.g. run tests, install deps)', items: { type: 'object', properties: { tool: { type: 'string' }, prompt: { type: 'string' } } } } }, required: ['plan'] } },
-  { name: 'Skill', description: 'Load the full instructions for a skill by name (e.g. "akron-code-guide", "akron-browser-bot", "akron-swarm-orchestration", "akron-desktop-computer", "reverse-engineer-anything", "automation").', parameters: { type: 'object', properties: { name: { type: 'string', description: 'Exact skill name (no leading slash)' }, skill: { type: 'string', description: 'Alias for name' }, args: { type: 'string', description: 'Optional arguments for the skill' }, cwd: { type: 'string' } } } },
+  { name: 'Skill', description: 'Load the full instructions for a skill by name (e.g. "akron-code-guide", "akron-browser-bot", "akron-swarm-orchestration", "akron-desktop-computer", "reverse-engineer-anything", "automation").', parameters: { type: 'object', properties: { name: { type: 'string', description: 'Exact skill name (no leading slash)' }, skill: { type: 'string', description: 'Alias for name' }, args: { type: 'string', description: 'What the skill shall work on' }, cwd: { type: 'string' } } } },
   { name: 'ListMcpResources', description: 'List resources exposed by a connected MCP server.', parameters: { type: 'object', properties: { server: { type: 'string' } } } },
   { name: 'ReadMcpResource', description: 'Read a resource from a connected MCP server by URI.', parameters: { type: 'object', properties: { server: { type: 'string' }, uri: { type: 'string' } }, required: ['uri'] } },
   { name: 'memory_add', description: 'Persist a categorized, deduplicated fact/note to long-term memory. In a teammate\'s own chat, save lessons with teammate_remember instead.', parameters: { type: 'object', properties: { content: { type: 'string' }, category: { type: 'string', enum: ['architecture', 'build-test', 'style', 'pitfalls', 'workflow', 'general'] }, scope: { type: 'string', enum: ['user', 'project'] }, cwd: { type: 'string' } }, required: ['content'] } },
@@ -1863,7 +1864,7 @@ const toolDefinitions = [
   { name: 'ParadevTasks', description: 'List, create, or update Paradev/Superset tasks when Paradev API key is configured.', parameters: { type: 'object', properties: { action: { type: 'string', description: 'list | create | update' }, id: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, priority: { type: 'string' }, statusId: { type: 'string' } } } },
   { name: 'mcp__secrets__request_secret', description: '[secrets] Request a secret value (e.g. API key) by name from the secrets store.', parameters: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } },
 
-  // ---- Virtual built-in MCP namespaces (mirror Claude Code's internal MCP tools 1:1) ----
+  // ---- Virtual built-in MCP namespaces (the names that models know from Claude Code) ----
   { name: 'mcp__workspace__bash', description: '[workspace] Run a shell command.', parameters: { type: 'object', properties: { command: { type: 'string' }, cwd: { type: 'string' }, timeout: { type: 'number' } }, required: ['command'] } },
   { name: 'mcp__workspace__read_file', description: '[workspace] Read a file.', parameters: { type: 'object', properties: { path: { type: 'string' }, file_path: { type: 'string', description: 'Alias for path' }, cwd: { type: 'string' } }, required: ['path'] } },
   { name: 'mcp__workspace__write_file', description: '[workspace] Write a file.', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' }, cwd: { type: 'string' } }, required: ['path', 'content'] } },
@@ -1904,7 +1905,7 @@ const toolDefinitions = [
   { name: 'mcp__botbridge__register', description: '[botbridge] Register a webhook route that forwards messages to a sub-agent bot.', parameters: { type: 'object', properties: { route: { type: 'string' }, method: { type: 'string' }, bot: { type: 'string' } }, required: ['route'] } },
   { name: 'mcp__bots__send', description: '[bots] Send a message to a connected bot bridge / notify the user.', parameters: { type: 'object', properties: { bot: { type: 'string' }, message: { type: 'string' } }, required: ['message'] } },
 
-  // ---- Built-in Browser (in-app <webview> pane, mirrors Claude Desktop's browser) ----
+  // ---- Built-in Browser (in-app <webview> pane) ----
   { name: 'browser_open', description: 'Open a URL in the built-in browser pane (in-app webview). Use for browsing the web visually.', parameters: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] } },
   { name: 'browser_navigate', description: 'Navigate the built-in browser to a URL.', parameters: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] } },
   { name: 'browser_back', description: 'Go back in the built-in browser history.', parameters: { type: 'object', properties: {} } },
@@ -2737,7 +2738,7 @@ async function runToolInner(name, args, ctx) {
     if (handled != null) return handled;
   }
 
-  // ---- Virtual terminal MCP namespace (mirrors Claude Code's mcp__terminal__*) ----
+  // ---- Virtual terminal MCP namespace (mcp__terminal__*, as in Claude Code) ----
   if (name === 'mcp__terminal__list_terminal_tabs') {
     if (!shell) return 'No shell manager available.';
     const tabs = await shell.list();

@@ -90,7 +90,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # api.github.com rate-limits anonymous calls from shared runners
         run: |
           again() { "$@" || { sleep 10; "$@"; } || { sleep 30; "$@"; }; } # a download may break off
-          for s in node git python lsp; do again node scripts/vendor-$s.js; node scripts/vendor-$s.js --check; done
+          for s in node git python ffmpeg lsp; do again node scripts/vendor-$s.js; node scripts/vendor-$s.js --check; done
           again node scripts/speech-engine.js
           node scripts/speech-engine.js --check
       - name: SwoopDive's own program (it sees the screen and moves the mouse; on Windows the app has it made)
@@ -124,6 +124,22 @@ jobs:
           esac
           node scripts/tauri/release.js collect out
           ls -l out
+      # Kept before the tries: a try that hangs must not cost the finished files. "All files of the release" still waits for every try.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: akron-${{ matrix.system }}
+          path: out/
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: store-${{ matrix.system }}
+          path: release-store/*.msix
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
       # First of the tries: on Windows it takes the app away again at its end, so that the next one finds a clean computer.
       - name: Over the version that people have today (scripts/tauri/over-old.js)
         id: over_old
@@ -171,21 +187,6 @@ jobs:
           sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js "$(ls "$RUNNER_TEMP"/tar/*/bin/akron-code)" --shot test-output/tar.png
           sudo apt-get remove -yq "$(dpkg-deb -f "$(ls out/deb/*.deb)" Package)" # the installed package must not stand in for the AppImage's own files
           sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js "$PWD/$(ls out/*.AppImage)" --shot test-output/appimage.png
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: akron-${{ matrix.system }}
-          path: out/
-          compression-level: 0
-          retention-days: 14
-          if-no-files-found: error
-      - if: runner.os == 'Windows'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: store-${{ matrix.system }}
-          path: release-store/*.msix
-          compression-level: 0
-          retention-days: 14
-          if-no-files-found: error
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

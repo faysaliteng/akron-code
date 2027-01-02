@@ -1318,7 +1318,7 @@ function ToolGroupInner({ rows: raw, streaming }) {
 
 // ---------- Artifacts ----------
 // Live interactive preview for artifact blocks (HTML/SVG/Mermaid/React/markdown),
-// mirroring Claude Desktop's sandboxed artifact runtime. HTML/SVG/Mermaid render
+// each in a sandbox of its own. HTML/SVG/Mermaid render
 // fully offline; React uses a sandboxed iframe with the app's own React (no CDN; JSX shows a
 // "not available" message, since no JSX compiler ships with the app).
 export function ArtifactPreview({ block }) {
@@ -1589,7 +1589,7 @@ export function loadReactLibs() {
 }
 // ---------- end artifact sandboxes ----------
 
-// ── Global search (Cmd/Ctrl+Shift+F) — Desktop transcript-search parity ──────
+// ── Global search (Cmd/Ctrl+Shift+F) ──────
 // Searches the conversation history in-memory (instant, no IPC) plus the
 // project folder / notebooks / memory through the main process (ripgrep).
 export function searchConversations(convs, query) {
@@ -1784,7 +1784,7 @@ export function ArtifactsView({ blocks, tools = [], cwd = '', onPromptAction, on
   const langs = blocks.map((b) => String(b.lang || '').toLowerCase().trim());
   const typeMeta = useArtifactTypes(langs);
   const meta = block ? typeMeta[String(block.lang || '').toLowerCase().trim()] || null : null;
-  // Tab labels read like Desktop: the explicit artifact name, else the frame
+  // Tab labels: the explicit artifact name, else the frame
   // type ("Design"/"Slides"), else the fence language. A number is only added
   // when more than one artifact of that type exists, so the common case is a
   // clean "🎨 Design" instead of "🎨design #1".

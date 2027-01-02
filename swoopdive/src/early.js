@@ -38,18 +38,22 @@ function createCallReader() {
 
 /** The list the tools work through while it is still growing. `ahead(steps)` hears what is written already and not begun yet. */
 function createLiveList(head = {}, ahead = null) {
-  const items = []; let ended = false; let waiting = []; const tell = () => { const w = waiting; waiting = []; for (const f of w) f(); };
+  const items = []; let coming = null; let ended = false; let waiting = []; const tell = () => { const w = waiting; waiting = []; for (const f of w) f(); };
   const until = async (f) => { while (!f()) await new Promise((res) => waiting.push(res)); };
   const list = {
     live: true, args: head, broken: false, begun: 0, asks: 0,
     start(i) { list.begun = Math.max(list.begun, i + 1); if (ahead) ahead(items.slice(list.begun)); },
     push(s) { items.push(s); tell(); if (ahead) ahead(items.slice(list.begun)); },
+    /** What is still being written and is known for what it is already, as a long text: the step before it does not wait for its end. */
+    soon(s) { const news = !coming || coming.at !== items.length; coming = { at: items.length, step: s }; if (news) tell(); },
     /** The answer is there as a whole: `args` are the other arguments as they turned out. */
     end(args) { if (args) list.args = args; ended = true; tell(); },
     /** The answer broke off or cannot be read: nothing more is done. */
     drop() { list.broken = true; ended = true; tell(); },
     /** Step i, once it is known; undefined when there is none. */
     async at(i) { if (i > list.asks) { list.asks = i; tell(); } await until(() => i < items.length || ended); return list.broken || i >= Math.min(items.length, MOST) ? undefined : items[i] || {}; },
+    /** Step i as soon as it can be told what it is; what it says may not be all there yet (`coming`). */
+    async near(i) { if (i > list.asks) { list.asks = i; tell(); } const there = () => !!coming && coming.at === i; await until(() => i < items.length || there() || ended); return i < items.length || ended ? list.at(i) : list.broken ? undefined : coming.step; },
     async all() { await until(() => ended); return items; },
     /** Resolves when the first n steps are over: the one after them is asked for. */
     async past(n) { await until(() => list.asks >= n || list.broken); return !list.broken; },
@@ -57,6 +61,7 @@ function createLiveList(head = {}, ahead = null) {
     upTo(fits) {
       const part = Object.create(list); part.cut = -1; const over = (i) => part.cut >= 0 && i >= part.cut;
       part.at = async (i) => { if (over(i)) return undefined; const s = await list.at(i); if (s === undefined || over(i)) return undefined; if (fits(s)) return s; part.cut = i; return undefined; };
+      part.near = async (i) => { if (over(i)) return undefined; const s = await list.near(i); return s && s.coming && !over(i) ? s : part.at(i); };
       part.all = async () => { await list.all(); for (let i = 0; i < items.length && part.cut < 0; i++) if (!fits(items[i] || {})) part.cut = i; if (part.cut >= 0) part.args = {}; return part.cut < 0 ? items : items.slice(0, part.cut); };
       return part;
     },

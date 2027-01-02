@@ -1,0 +1,15 @@
+# What the packages of python-requirements.txt bring along (scripts/vendor-python.js): one version each, so that two
+# builds hold the same and nothing published yesterday gets into a release. Each was at least two weeks old (2 Jan 2027).
+cffi==2.1.1
+charset-normalizer==3.5.3
+cryptography==51.0.1; sys_platform != "darwin" or platform_machine != "x86_64"
+# the last one its makers built for Intel Macs; here it only opens protected PDFs
+cryptography==48.0.1; sys_platform == "darwin" and platform_machine == "x86_64"
+et-xmlfile==2.0.0
+numpy==2.5.5
+pdfminer.six==20260107
+pycparser==3.12
+python-dateutil==4.0.0
+typing-extensions==4.16.0
+tzdata==2026.6
+xlsxwriter==3.3.7

@@ -88,7 +88,8 @@ test('@docs: a crawl interrupted by quitting resumes from where it stopped (on s
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const mod = JSON.stringify(path.join(__dirname, '..', 'electron', 'docs-index.js'));
-  const child = (code) => spawn(process.execPath, ['-e', code], { env: process.env, stdio: ['ignore', 'pipe', 'inherit'] });
+  const home = tmp('akron-round-resume-'); // a data folder of its own: in the whole run the other test files share one
+  const child = (code) => spawn(process.execPath, ['-e', code], { env: { ...process.env, AUTOBOT_HOME: home }, stdio: ['ignore', 'pipe', 'inherit'] });
   try {
     // A separate Akron process crawls, and is killed (like a quit) after a few pages.
     const c1 = child(`require(${mod}).addSource({ name: 'resume', url: ${JSON.stringify(base + '/docs/')}, wait: true, delayMs: 0 });`);
@@ -111,7 +112,7 @@ test('@docs: a crawl interrupted by quitting resumes from where it stopped (on s
     const fetchedBefore = new Set(log.slice(0, before - 1)); // the last one was in flight when the process died
     const again = log.slice(before).filter((u) => u !== '/robots.txt' && fetchedBefore.has(u));
     assert.deepEqual(again, [], 'pages indexed before the quit are not fetched again');
-  } finally { server.close(); }
+  } finally { server.close(); fs.rmSync(home, { recursive: true, force: true }); }
 });
 
 test('@docs: resumeInterrupted carries on every interrupted source; a stopped one is left alone; scheduleResume makes no database', async () => {

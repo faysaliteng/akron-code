@@ -249,7 +249,7 @@ export function SkillsViewBody({ skills, toggleSkill, setAllSkills, refreshSkill
   );
 }
 
-// ---------- Plugins & Connectors (Claude Desktop parity: directory + install + configure + test) ----------
+// ---------- Plugins & Connectors (directory + install + configure + test) ----------
 export function PluginsViewBody({ onOpenGdrive, gdriveState } = {}) {
   const [items, setItems] = useState([]);
   const [cats, setCats] = useState([]);
@@ -431,9 +431,12 @@ export function PluginsViewBody({ onOpenGdrive, gdriveState } = {}) {
     setErr('');
     setBusy(true);
     try {
-      await window.autobot.refreshRegistry();
+      const r = await window.autobot.refreshRegistry();
       await refreshStats();
       await refresh();
+      if (r && r.ok === false) setErr(r.error || 'The directory of connectors could not be fetched.');
+    } catch (e) {
+      setErr(e && e.message ? e.message : String(e));
     } finally { setBusy(false); }
   };
 
@@ -602,7 +605,7 @@ export function PluginsViewBody({ onOpenGdrive, gdriveState } = {}) {
   );
 }
 
-// ---------- Chrome extensions (Desktop `extension-host` parity) ----------
+// ---------- Chrome extensions ----------
 export function ExtensionsView() {
   const [rows, setRows] = useState([]);
   const [status, setStatus] = useState(null);

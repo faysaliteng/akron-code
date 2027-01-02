@@ -589,10 +589,9 @@ export function AccountSection({ T, provider, setProvider }) {
 }
 
 // ---------- Organization compliance (`taint:*` capabilities) ----------
-// Desktop reads `memberships[].organization.capabilities` from the account API
-// and derives every gate from it. Akron Code has no account backend, so the
-// profile is declared here and the main process evaluates the exact same
-// arithmetic (`electron/compliance.js`). Toggles map 1:1 onto capability strings.
+// Akron Code has no account backend, so the person ticks the rules here and the
+// main process works out what they close (`electron/compliance.js`). Every
+// checkbox stands for one capability string.
 // Text input that keeps its own draft while typing and commits on blur / Enter,
 // so a save per keystroke never disables it or lets an older response overwrite newer typing.
 export function DraftInput({ value, onCommit, ...rest }) {
@@ -677,8 +676,8 @@ export function ComplianceSection({ compliance, setCompliance }) {
     <>
       <h3><Icon name="WarningShield" size={14} /> Compliance</h3>
       <p className="muted">
-        Organization data-classification for this device. Capabilities gate session deletion, cloud moves,
-        MCP tool sync and product feedback exactly as the desktop app does. Nothing leaves this machine.
+        Organization data rules for this device. They decide if you may delete a chat, move work to a cloud,
+        sync the MCP tools and send feedback. Nothing leaves this machine.
       </p>
 
       <div className="row">

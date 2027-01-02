@@ -1,30 +1,25 @@
 'use strict';
-// Akron Bot — frame artifact type manifests.
+// Akron Code: the two kinds of page that the assistant can build as a whole
+// document, `design` (boards on one canvas) and `slides` (a deck to page
+// through).
 //
-// Desktop ships a manifest per frame artifact type (schemaVersion 1, contract
-// 0.2.47) that declares the title, description, favicon/icon/tint, the
-// capability set the frame may use, the feature flags that gate those
-// capabilities, and the prod artifact slug. The two document types are
-// `design` (a canvas of live artboards) and `slides` (a navigable deck).
-//
-// We keep the key names, descriptions, emoji and flag names byte-for-byte so a
-// manifest written for Desktop reads the same here, and we compute an honest
-// `enabled` verdict per capability against what this app actually implements
-// (a capability that has no surface here reports `enabled: false` with a
-// reason instead of pretending).
+// Each kind says its name, its description, its sign and colour, what its page
+// may use (`capabilities`) and the switches a person can turn off. For every
+// capability the answer `enabled` is worked out from what this app really has:
+// one that is missing here says `enabled: false` with the reason.
 //
 // Everything is pure: no Electron, no fs. Callers pass the current settings and
 // the connected MCP servers in, so this is unit-testable in isolation.
 
-const CONTRACT = '0.2.47';
+// The number of this description. It goes up when a field changes its meaning.
+const CONTRACT = '1';
 
-// Verified against Claude.app frame type manifests (see rea-claude/artifact-types.md).
 const TYPES = {
   design: {
     schemaVersion: 1,
     key: 'design',
     title: 'Design',
-    description: 'Design canvas for websites, landing pages, screens, UI mockups, wireframes, posters, visual social posts, visuals, ads, invites and digital media: live artboards laid out on a canvas.',
+    description: 'One wide board for everything you want to look at first: pages of a site, app screens, sketches, posters, ads, cards. Every piece is a working page of its own, and they lie side by side.',
     contract: CONTRACT,
     favicon: '\u{1F3A8}', // 🎨
     icon: 'Palette',
@@ -32,7 +27,7 @@ const TYPES = {
     capabilities: {
       downloads: {},
       artifact: {},
-      comments: { composer_only: true, customAnchors: true },
+      comments: { composerOnly: true, customAnchors: true },
       room: {},
       db: { rules: [{ path: '', write: 'admin' }] },
       assets: {},
@@ -40,29 +35,26 @@ const TYPES = {
       paste: {},
       flags: {
         keys: [
-          'appifact_bottom_toolbar',
-          'appifact_icon_set',
-          'appifact_inspector_v1',
-          'design_artboards_at_address',
-          'design_bright_quilt',
-          'design_cross_canvas_paste_confirm',
-          'design_fixed_fade_wait',
-          'design_index_read_first',
-          'design_no_early_reads',
-          'design_no_script_preload',
-          'design_theme_tab',
-          'tidal_glowing_ember',
+          'toolbar_below',
+          'page_icons',
+          'page_inspector',
+          'design_board_links',
+          'design_ask_before_paste',
+          'design_steady_fade',
+          'design_first_page_first',
+          'design_read_when_ready',
+          'design_scripts_last',
+          'design_themes',
         ],
       },
     },
-    artifact: { prod: { slug: 'bcd2878f-a88d-4094-a616-8e39d8a5fd8a' } },
     aliases: ['canvas', 'artboard', 'artboards', 'wireframe', 'mockup', 'design-canvas'],
   },
   slides: {
     schemaVersion: 1,
     key: 'slides',
     title: 'Slides',
-    description: 'Presentation decks: 16:9 or 4:3 slides to present, page through and download.',
+    description: 'A talk in slides, wide or 4:3: show it full screen, page through it, save it as a file.',
     contract: CONTRACT,
     favicon: '\u{1F4FD}\uFE0F', // 📽️
     icon: 'Slides',
@@ -70,7 +62,7 @@ const TYPES = {
     capabilities: {
       downloads: {},
       artifact: {},
-      comments: { composer_only: true, customAnchors: true },
+      comments: { composerOnly: true, customAnchors: true },
       room: {},
       db: { rules: [{ path: '', write: 'admin' }, { path: 'notes', read: 'admin', write: 'admin' }] },
       assets: {},
@@ -78,21 +70,39 @@ const TYPES = {
       mcp: { servers: [{ server: 'Google Drive', tools: ['create_file', 'gdrive_upload'] }] },
       flags: {
         keys: [
-          'appifact_bottom_toolbar',
-          'appifact_icon_set',
-          'appifact_inspector_v1',
-          'slides_no_early_reads',
-          'slides_phone_remote',
-          'slides_send_to_google_slides',
-          'slides_source_decks',
-          'slides_theme_tab',
-          'tidal_glowing_ember',
+          'toolbar_below',
+          'page_icons',
+          'page_inspector',
+          'slides_read_when_ready',
+          'slides_by_phone',
+          'slides_to_google',
+          'slides_from_decks',
+          'slides_themes',
         ],
       },
     },
-    artifact: { prod: { slug: '3e9dc3d6-8a10-4143-ac0b-5af4f2b03a61' } },
     aliases: ['deck', 'presentation', 'presentations', 'ppt', 'deck-canvas'],
   },
+};
+
+// The switches had other names up to 1.9.0. A choice saved under an old name is
+// written under the new one the first time it is read (renameFlags).
+const OLD_FLAGS = {
+  appifact_bottom_toolbar: 'toolbar_below',
+  appifact_icon_set: 'page_icons',
+  appifact_inspector_v1: 'page_inspector',
+  design_artboards_at_address: 'design_board_links',
+  design_cross_canvas_paste_confirm: 'design_ask_before_paste',
+  design_fixed_fade_wait: 'design_steady_fade',
+  design_index_read_first: 'design_first_page_first',
+  design_no_early_reads: 'design_read_when_ready',
+  design_no_script_preload: 'design_scripts_last',
+  design_theme_tab: 'design_themes',
+  slides_no_early_reads: 'slides_read_when_ready',
+  slides_phone_remote: 'slides_by_phone',
+  slides_send_to_google_slides: 'slides_to_google',
+  slides_source_decks: 'slides_from_decks',
+  slides_theme_tab: 'slides_themes',
 };
 
 // Accent per tint name — used by the renderer for the artifact tab dot and the
@@ -105,7 +115,7 @@ const TINTS = {
 };
 
 // Which surface implements which capability, and how. `implemented` is a fact
-// about this codebase, not about the ground truth manifest.
+// about this codebase.
 const CAPABILITY_SURFACES = {
   downloads: { implemented: true, note: 'Export HTML / MD, Save .html per artboard, Print to PDF' },
   artifact: { implemented: true, note: 'Opens in its own window, embeds in chat and in the Artifacts panel' },
@@ -138,14 +148,30 @@ function keyFor(language) {
 }
 
 /**
- * Resolve every declared flag to a boolean. Desktop defaults each flag to its
- * prod value (all true in the manifest we mined); a local user may turn one off
- * in `~/.autobot/settings.json` under `flags`.
+ * The saved switches with their names of today. Returns null when no old name
+ * is there, else the new object to save. A choice already saved under the new
+ * name wins over the old one.
+ */
+function renameFlags(saved) {
+  const src = saved && typeof saved === 'object' ? saved : {};
+  const old = Object.keys(OLD_FLAGS).filter((name) => Object.prototype.hasOwnProperty.call(src, name));
+  if (!old.length) return null;
+  const out = { ...src };
+  for (const name of old) {
+    if (out[OLD_FLAGS[name]] === undefined) out[OLD_FLAGS[name]] = src[name];
+    delete out[name];
+  }
+  return out;
+}
+
+/**
+ * Resolve every declared switch to a boolean. All are on; a person may turn one
+ * off in `~/.autobot/settings.json` under `flags`.
  */
 function resolveFlags(key, overrides) {
   const t = TYPES[key];
   if (!t) return {};
-  const src = overrides && typeof overrides === 'object' ? overrides : {};
+  const src = renameFlags(overrides) || (overrides && typeof overrides === 'object' ? overrides : {});
   const out = {};
   for (const name of t.capabilities.flags.keys) {
     out[name] = src[name] === undefined ? true : Boolean(src[name]);
@@ -219,7 +245,7 @@ function resolveCapabilities(key, ctx) {
   return { flags, capabilities: out };
 }
 
-/** Full manifest: the ground-truth tree plus resolved flags/capabilities. */
+/** The whole description of a kind, with its switches and capabilities worked out. */
 function manifest(language, ctx) {
   const key = keyFor(language);
   if (!key) return null;
@@ -239,7 +265,6 @@ function manifest(language, ctx) {
     tintInk: tint.ink,
     capabilities: clone(t.capabilities),
     resolved,
-    artifact: clone(t.artifact),
   };
 }
 
@@ -260,8 +285,7 @@ function uiMeta(language, ctx) {
     tintColor: m.tintColor,
     tintInk: m.tintInk,
     contract: m.contract,
-    slug: m.artifact && m.artifact.prod ? m.artifact.prod.slug : '',
-    themeTab: Boolean(m.resolved.flags[`${m.key}_theme_tab`]),
+    themes: Boolean(m.resolved.flags[`${m.key}_themes`]),
     mcp: m.resolved.capabilities.mcp ? m.resolved.capabilities.mcp.servers : [],
   };
 }
@@ -301,7 +325,7 @@ function documentTitle(language, name, parsedTitle) {
 
 /**
  * A data: URL favicon for the type emoji, so an artifact window shows 🎨 / 📽️
- * in its tab strip like Desktop does.
+ * in its tab strip.
  */
 function faviconDataUri(language) {
   const m = uiMeta(language);
@@ -325,6 +349,7 @@ module.exports = {
   TINTS,
   CAPABILITY_SURFACES,
   keyFor,
+  renameFlags,
   resolveFlags,
   resolveMcp,
   resolveCapabilities,
