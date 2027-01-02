@@ -90,7 +90,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # api.github.com rate-limits anonymous calls from shared runners
         run: |
           again() { "$@" || { sleep 10; "$@"; } || { sleep 30; "$@"; }; } # a download may break off
-          for s in node git python lsp; do again node scripts/vendor-$s.js; node scripts/vendor-$s.js --check; done
+          for s in node git python ffmpeg lsp; do again node scripts/vendor-$s.js; node scripts/vendor-$s.js --check; done
           again node scripts/speech-engine.js
           node scripts/speech-engine.js --check
       - name: SwoopDive's own program (it sees the screen and moves the mouse; on Windows the app has it made)

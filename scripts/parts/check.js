@@ -122,7 +122,7 @@ async function server(d, t, id, parts) {
 /** Where a part lies inside a built app, [] when it does not. */
 function inside(res, id, kind, key) {
   const win = key.startsWith('win32');
-  const of = { git: [win ? 'runtimes/git/cmd/git.exe' : 'runtimes/git/bin/git'], python: [win ? 'runtimes/python/python.exe' : 'runtimes/python/bin/python3'], node: [win ? 'runtimes/node/node.exe' : 'runtimes/node/bin/node'], ffmpeg: [`app.asar.unpacked/node_modules/@ffmpeg-installer/${key}/ffmpeg${win ? '.exe' : ''}`] };
+  const of = { git: [win ? 'runtimes/git/cmd/git.exe' : 'runtimes/git/bin/git'], python: [win ? 'runtimes/python/python.exe' : 'runtimes/python/bin/python3'], node: [win ? 'runtimes/node/node.exe' : 'runtimes/node/bin/node'], ffmpeg: ['ffmpeg', 'ffprobe'].map((n) => `runtimes/ffmpeg/${n}${win ? '.exe' : ''}`) };
   const reg = require('../../electron/ide/lsp-registry');
   const files = of[id] || kind.servers.map((s) => `lsp-servers/node_modules/.bin/${reg.findServerById(s).bin}`);
   return files.every((f) => fs.existsSync(path.join(res, f))) ? files : [];

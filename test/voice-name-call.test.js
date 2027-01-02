@@ -13,6 +13,12 @@ test('the name is heard, with what follows it', () => {
   assert.match(call.called('Hey Akron, नई फाइल खोलो।') || '', /नई फाइल खोलो/);
 });
 
+test('the name is enough in front of a question or an order, and talk about it is none', () => {
+  call.nameIs('Akron');
+  for (const [t, rest] of [['Akron, what is new in this project?', /what is new/i], ['Akron, open the last file.', /open the last file/i], ['OK Akron, run the tests.', /run the tests/i]]) assert.match(call.called(t) || '', rest, t);
+  for (const t of ['Akron is a city in Ohio.', 'We were in Akron last week.']) assert.strictEqual(call.called(t), null, t);
+});
+
 test('the name alone is a call, also when it was written a little wrong', () => {
   call.nameIs('Akron');
   for (const t of ['Hey Akron.', 'Hey Agrin.']) assert.strictEqual(call.called(t), '', t);

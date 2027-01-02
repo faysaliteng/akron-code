@@ -328,6 +328,7 @@ async function fetchPart(id) {
 
 /** One download per part, however many ask. `quietly`: an older version is in use meanwhile, so a failure is no news. */
 function start(id, quietly) {
+  if (process.env.AKRON_WHO) { try { fs.appendFileSync(process.env.AKRON_WHO, `${Date.now()} START ${id} ${root()} ${new Error().stack.split('\n').slice(2, 14).join(' <')}\n`); } catch (_) {} }
   if (!jobs.has(id)) {
     jobs.set(id, fetchPart(id).then((dir) => { failedAt.delete(id); return { ok: true, dir }; }, (err) => { const r = { ok: false, code: err.code || 'failed', error: failure(id, err) }; failedAt.set(id, { at: Date.now(), ...r }); return r; })
       .then((r) => { jobs.delete(id); tell(id, r.ok || quietly ? { state: 'ready' } : { state: 'failed', code: r.code, error: r.error }); return r; }));
@@ -418,6 +419,7 @@ function shText(id, command, windows) {
     '  if [ -n "$AKRON_PARTS_NOREPO" ]; then echo "fatal: not a git repository (or any of the parent directories): .git" >&2; exit 128; fi',
     `  if [ -n "$AKRON_PARTS_NEVER" ]; then echo "${name} is not on this computer." >&2; exit 127; fi`,
     ...(id === 'git' ? NO_REPO : []),
+    '  if [ -n "$AKRON_WHO" ]; then echo "$(date +%s) STAND $0 $* | home $P | cwd $PWD | parent $PPID: $(ps -o args= -p $PPID 2>/dev/null) | grand: $(ps -o args= -p $(ps -o ppid= -p $PPID 2>/dev/null) 2>/dev/null | cut -c1-200) | vars $(env | grep AKRON_PARTS | cut -c1-60 | tr \'\\n\' \' \')" >> "$AKRON_WHO"; fi',
     `  if ! echo "$$" > "$A" 2>/dev/null; then echo "${name} is not on this computer, and it cannot be fetched from here." >&2; exit 127; fi`,
     `  if [ -n "$AKRON_PARTS_NOWAIT" ]; then echo "Akron Code is fetching ${nameOf(id)}." >&2; exit 127; fi`,
     '  trap \'rm -f "$A" "$A.no" "$A.by"; exit 130\' INT TERM HUP',
@@ -652,6 +654,18 @@ function idOfScript(file) {
 /** The part this program file cannot run without and that is not here yet, or ''. */
 function lacks(file) { if (!standIns.size) return ''; const id = idOfScript(file); return id && missing(id) && !(id === 'node' && appNode()) ? id : ''; }
 
+/**
+ * The parts that starting this one program takes. A program that is there under its full path is asked for nothing, whatever
+ * its name: REA's daily upkeep started a Node of this computer, and the app's own was fetched for it as well (2 Jan 2027).
+ * Only a script beside which there is no Node (npm, npx) still needs one.
+ */
+function idsOf(file) {
+  const f = String(file || '');
+  const ids = idsIn(path.basename(f).replace(/\.cmd$/i, ''));
+  if (!ids.length || !path.isAbsolute(f) || path.dirname(path.dirname(f)) === at('bin') || !isFile(f)) return ids;
+  return lacks(f) && !isFile(path.join(path.dirname(f), isWin() ? 'node.exe' : 'node')) ? ids : [];
+}
+
 /** The part with this language server (lsp-registry id), or ''. */
 const idOfServer = (server) => Object.keys(KINDS).find((id) => (KINDS[id].servers || []).includes(server)) || '';
 /** Folders of the language servers fetched so far, each laid out like an npm install. */
@@ -676,5 +690,5 @@ async function tidy() {
 
 module.exports = {
   KINDS, events, root, list, entry, dirOf, canFetch, missing, failed, busy, need, needAll, forScripts, needForFolder, off: mayFetch, want, configure, install, standIn, standInFor, standInDir, listen, plan, gitWanted,
-  idsIn, idOfScript, lacks, quiet, idOfServer, serverRoots, nameOf, noteOf, tidy, needOwn, _load: load, _reset() { manifest = null; standIns.clear(); jobs.clear(); failedAt.clear(); if (watching) { clearInterval(watching.timer); if (watching.w) watching.w.close(); watching = null; } },
+  idsIn, idsOf, idOfScript, lacks, quiet, idOfServer, serverRoots, nameOf, noteOf, tidy, needOwn, _load: load, _reset() { manifest = null; standIns.clear(); jobs.clear(); failedAt.clear(); if (watching) { clearInterval(watching.timer); if (watching.w) watching.w.close(); watching = null; } },
 };

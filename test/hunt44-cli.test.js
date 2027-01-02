@@ -98,7 +98,7 @@ test('2: stopChatJobs stops the chat\'s jobs and CLI process and forgets its Cla
   const fakeRequire = (m) => ({
     '../bg': { stopOwnedBy: (id) => calls.push(['bg', id]) },
     '../cli-runner': { disposeCliSession: (id, why) => calls.push(['cli', id, why]) },
-    '../claude-resume': { forget: (id) => calls.push(['claude', id]) },
+    '../claude-resume': { forgetChat: (id) => calls.push(['claude', id]) },
     '../codex-app-server': { forgetThread: (id) => calls.push(['codex', id]) },
     '../opencode-cli': { forgetSession: (id) => { calls.push(['opencode', id]); throw new Error('a failure never blocks the delete'); } },
   }[m]);
@@ -110,7 +110,7 @@ test('2: stopChatJobs stops the chat\'s jobs and CLI process and forgets its Cla
   stopChatJobs('');
   assert.deepEqual(calls, []);
   assert.equal(typeof cli.disposeCliSession, 'function', 'the exported name it calls exists');
-  assert.equal(typeof require('../electron/claude-resume').forget, 'function');
+  assert.equal(typeof require('../electron/claude-resume').forgetChat, 'function');
   assert.equal(typeof require('../electron/opencode-cli').forgetSession, 'function');
 });
 

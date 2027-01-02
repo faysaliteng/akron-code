@@ -372,7 +372,7 @@ test('live: a switch that is where it shall be is left alone; a menu, its open i
 });
 
 test('on a computer that somebody uses a test leaves the clipboard alone: the helper program declines to paste before it touches it', () => {
-  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'native', 'computer-helper', 'AkronComputerHelper.swift'), 'utf8');
+  const src = require('node:fs').readFileSync(['../native/computer-helper-mac', '../../native/computer-helper'].map((d) => require('node:path').join(__dirname, d, 'AkronComputerHelper.swift')).find((f) => require('node:fs').existsSync(f)), 'utf8');
   const at = src.indexOf('func pasteText('); const body = src.slice(at, at + 600); assert.ok(at > 0);
   assert.ok(body.indexOf('if leavesClipboard { return') > 0 && body.indexOf('if leavesClipboard { return') < body.indexOf('NSPasteboard.general'), 'asked before the clipboard is touched');
   assert.match(src, /environment\["SWOOPDIVE_LEAVES_CLIPBOARD"\] != nil/);

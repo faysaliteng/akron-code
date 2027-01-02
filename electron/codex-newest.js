@@ -51,4 +51,22 @@ async function newestCodex(found, { home, platform, version = versionOf } = {}) 
   return best;
 }
 
-module.exports = { newestCodex, editorCodexes, versionOf };
+const helped = new Map(); // file, size and time -> promise of the words below
+/**
+ * What this Codex needs for its own screen in a terminal. Since 0.180 the screen talks to a background server, which only a whole
+ * installation has: the one in an editor's extension ended with "this CLI has no complete local package … rerun the same command
+ * with --no-daemon" (1 Jan 2027). So it always runs without that server, as before; a program that does not know the word is not given it.
+ */
+function screenArgs(file) {
+  let key = '';
+  try { const st = fs.statSync(file); key = `${file}|${st.size}|${st.mtimeMs}`; } catch (_) { return Promise.resolve([]); }
+  if (helped.has(key)) return helped.get(key);
+  const p = new Promise((resolve) => {
+    const env = { ...process.env, NODE_NO_WARNINGS: '1', PATH: [path.dirname(file), process.env.PATH].filter(Boolean).join(path.delimiter) };
+    try { execFileOffThread(file, ['resume', '--help'], { env, timeout: 8000, windowsHide: true }, (err, stdout) => resolve(err ? null : /(^|\s)--no-daemon\b/.test(String(stdout)) ? ['--no-daemon'] : [])); } catch (_) { resolve(null); }
+  });
+  helped.set(key, p.then((a) => { if (!a) helped.delete(key); return a || []; })); // no answer: asked again next time
+  return helped.get(key);
+}
+
+module.exports = { newestCodex, editorCodexes, versionOf, screenArgs };

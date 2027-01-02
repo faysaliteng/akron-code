@@ -15,6 +15,7 @@
 // only when the runner's marker file (AKRON_TEST_SEAL, written by scripts/run-tests.js next to the temp home) exists,
 // Akron's data folder is set and is not the real ~/.autobot, and (unless AKRON_TEST_KEEP_HOME=1 kept the real HOME
 // on purpose) HOME is not the real home. Otherwise this seals the process anyway.
+require('./no-ai'); // and none finds or starts an AI program of the person who runs it
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

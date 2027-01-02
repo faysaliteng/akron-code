@@ -160,10 +160,7 @@
  "SwoopDive with its button, bar and pointer: what it may is asked, given and taken back": "ssss",
  "SwoopDive with its button, bar and pointer: a job is recorded": "T",
  "SwoopDive with its button, bar and pointer: the way of old": "F Unknown Computer Use channel: status",
- "Voice: typing, reading aloud, talking: a text is read aloud by the system, and stopped": {
-  "all": "FT Nothing to read aloud.",
-  "linux": "FT No speech program was found, so answers "
- },
+ "Voice: typing, reading aloud, talking: a text is read aloud by the system, and stopped": "FT Nothing to read aloud.",
  "Voice: typing, reading aloud, talking: a sound goes to be written down": "F",
  "Voice: typing, reading aloud, talking: a sound goes to the one that listens": "n",
  "Voice: typing, reading aloud, talking: another program that listens (ParaDev)": "oFFF Paradev API key not configured. Create a",
@@ -185,7 +182,7 @@
  "Windows, menus, tray, shortcuts, notifications: an update that is not there": "FF No update to download — check for update",
  "Plan, licence, usage: a sign-in with a wrong code": "TFFFFooT That code is not right. Check the latest",
  "Google Drive: without a connection": "FFsTF Google Drive is not connected",
- "Reverse engineering (REA): where it stands": "FF",
+ "Reverse engineering (REA): where it stands": "FT",
  "Chat with every AI (API keys, sign-ins, own servers, free router): a run is held, told more, and goes on": "TTTT",
  "Chat with every AI (API keys, sign-ins, own servers, free router): the AI asks, and is answered": "Ts",
  "Chat with every AI (API keys, sign-ins, own servers, free router): a file goes back to what it was before the AI changed it": "s#Ts",
