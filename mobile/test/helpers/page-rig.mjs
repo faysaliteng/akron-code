@@ -14,7 +14,8 @@ export const wait = (ms) => new Promise((r) => { realTimeout(r, ms); });
 let timers = new Set(); // those of the page that runs: the one before it must not go on when the next one starts
 
 /** Ends the page that runs (after the last test, too: a page without a connection tries again for ever). */
-export function closePage() { for (const t of timers) clearTimeout(t); timers = new Set(); globalThis.setTimeout = realTimeout; }
+export function closePage() { for (const t of timers) clearTimeout(t); timers = new Set(); globalThis.setTimeout = realTimeout; for (const s of lines) { s.readyState = 3; s.onmessage = null; } lines = []; }
+let lines = []; // its connections: an answer that came late drew the old page's chats into the next test's page
 
 /**
  * Starts the page. `paired`: with a pairing kept, as after an earlier visit. `computer(msg)` answers a request (undefined: the
@@ -26,7 +27,7 @@ export async function openPage({ native = {}, paired = true, computer = () => un
   const secret = crypto.randomBytes(32).toString('base64url'); const roomId = crypto.randomBytes(16).toString('hex');
   const kept = secure || new Map(); if (paired) kept.set('akron-remote-pairing', JSON.stringify({ roomId, secret, at: 1 }));
   const { key } = await e2e.deriveRoom(secret);
-  const sockets = []; const heard = []; const net = { up: true, host: true, dead: false };
+  const sockets = []; lines = sockets; const heard = []; const net = { up: true, host: true, dead: false };
   const sid = crypto.randomBytes(6).toString('hex');
   let n = 0;
   const sealed = (o) => e2e.seal(key, { ...o, _sid: sid, _n: ++n });
