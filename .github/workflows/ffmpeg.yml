@@ -1,0 +1,72 @@
+name: ffmpeg
+
+# Our own ffmpeg and ffprobe for every system, from the unchanged sources in scripts/ffmpeg/sources.txt. Started by hand
+# or by a push to a branch ffmpeg-*, and only when a version there changed. It publishes nothing: the results go into the
+# release that electron/parts.json and scripts/vendor-ffmpeg.js name.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ffmpeg-*']
+
+permissions:
+  contents: read
+
+jobs:
+  make:
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, key: darwin-arm64 }
+          - { os: macos-15-intel, key: darwin-x64 }
+          - { os: ubuntu-22.04, key: linux-x64 }
+          - { os: ubuntu-22.04-arm, key: linux-arm64 }
+          - { os: ubuntu-24.04, key: win32-x64 }
+    runs-on: ${{ matrix.os }}
+    env: # a branch ffmpeg-only-<system> makes that one alone
+      SKIP: ${{ startsWith(github.ref_name, 'ffmpeg-only-') && !endsWith(github.ref_name, matrix.key) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Tools
+        if: env.SKIP != 'true'
+        run: |
+          case ${{ matrix.key }} in
+            darwin-*) brew install -q meson ninja nasm pkgconf cmake || true ;;
+            *) sudo apt-get update -q; sudo apt-get install -y -q ninja-build nasm pkg-config cmake gperf gcc-12 g++-12; sudo pip3 install -q --break-system-packages meson 2> /dev/null || sudo pip3 install -q meson ;;
+          esac
+          if [ ${{ matrix.key }} = win32-x64 ]; then sudo apt-get install -y -q gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix; fi
+      - name: Build
+        if: env.SKIP != 'true'
+        run: WORK=$RUNNER_TEMP/work bash scripts/ffmpeg/build.sh ${{ matrix.key }} out
+      - name: Try it
+        if: matrix.key != 'win32-x64' && env.SKIP != 'true'
+        run: NET=1 bash scripts/ffmpeg/check.sh out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: env.SKIP != 'true'
+        with:
+          name: ffmpeg-${{ matrix.key }}
+          path: out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: logs-${{ matrix.key }}
+          path: ${{ runner.temp }}/work/*.log
+
+  windows:
+    needs: make
+    if: always() && (!startsWith(github.ref_name, 'ffmpeg-only-') || endsWith(github.ref_name, 'win32-x64'))
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ffmpeg-win32-x64
+          path: out
+      - name: Try it
+        shell: bash
+        run: NET=1 bash scripts/ffmpeg/check.sh out
