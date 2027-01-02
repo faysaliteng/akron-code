@@ -303,7 +303,7 @@ function rejectForgedKeys(patch) {
 }
 
 // ---- Skills ----
-// First-party Akron Code core skills + Automation + REA + Claude Desktop document/design skills.
+// Akron Code's own skills, REA's guide (MIT) and five of Anthropic's public skills (docx, pdf, pptx, xlsx, frontend-design: Apache-2.0).
 const BUNDLED_SKILLS = [
   { name: 'akron-code-guide', description: 'Authoritative reference for Akron Code\'s built-in capabilities, routing modes (Smart Auto, Orchestrator, Swarm, Single Model), coding & verification tools (ShadowCheck, CodebaseSearch, RunToolScript, REPL), Creator Mode (CreateCustomTool, ExtractSkill), live Artifacts/charts, media/office generation, Paradev sandboxes, and parallel sessions.' },
   { name: 'akron-browser-bot', description: 'Control the user\'s real Chrome, Brave, or Edge browser and Akron Browser Bot side panel via `ext_browser` over the local 127.0.0.1:8766 bridge (also aliased as `akron-web-bot`), or use built-in `browser_*` tools for the in-app WebView pane.' },
@@ -313,11 +313,11 @@ const BUNDLED_SKILLS = [
   { name: 'reverse-engineer-anything', description: 'Reverse engineer native, managed, Electron/JavaScript, packaged, firmware, and browser targets with built-in REA (263 MCP tools & CLI), audit release exposure, decompile code, and build AgentEnv bundles.' },
   { name: 'docx', description: 'Use this skill whenever the user wants to create, read, edit, or manipulate Word documents (.docx) or Word templates (.dotx). Triggers include: any mention of Microsoft Word Documents, such as "Word doc", ".docx", ".dotx", "microsoft doc". Also use when extracting or reorganizing content from .docx/.dotx files, inserting/replacing images, find-and-replace, tracked changes/comments, or converting content into a polished Word document. Do NOT use for PDFs, spreadsheets, Google Docs, or unrelated coding.' },
   { name: 'pdf', description: 'Use this skill whenever the user wants to do anything with PDF files: reading or extracting text/tables, combining/merging, splitting, rotating pages, adding watermarks, creating PDFs, filling forms, encrypting/decrypting, extracting images, and OCR on scanned PDFs.' },
-  { name: 'pdf-reading', description: 'Use when you need to read, inspect, or extract content from PDF files — especially when content is NOT in context and must be read from disk. Covers content inventory, text extraction, page rasterization, embedded image/attachment/table/form-field extraction, and choosing the right reading strategy.' },
+  { name: 'pdf-reading', description: 'Take text, tables, pictures, form values, notes and attached files out of PDFs, and say on which page each thing stands. Made for the hard ones too: scans, long files, turned pages, several columns, locked files and garbled letters. Making or changing a PDF is the job of the skill pdf.' },
   { name: 'pptx', description: 'Use any time a .pptx or .potx file is involved — creating slide decks/presentations, reading/parsing/extracting text, editing/updating, combining/splitting, templates, speaker notes, or comments.' },
   { name: 'xlsx', description: 'Use any time a spreadsheet file is the primary input or output — open/read/edit/fix .xlsx/.xlsm/.xltx/.csv/.tsv, add columns, compute formulas, formatting, charting, cleaning messy data, or converting between tabular formats.' },
   { name: 'frontend-design', description: 'Guidance for distinctive, intentional visual design when building new UI or reshaping an existing one. Helps with aesthetic direction, typography, and choices that don\'t read as templated defaults.' },
-  { name: 'draft-design-system', description: 'Draft a design system from a brand\'s own material (logos, fonts, colours, guidelines, codebase) as a folder of plain files — brand book, tokens, font files, components. Use when someone asks for a design system, brand kit, brand guidelines or style guide.' },
+  { name: 'draft-design-system', description: 'Set up the look and voice of a brand as a folder that people and agents can follow: values for colour, type, space and motion with measured contrast, the original logos, a few components in all their states, and one page that shows everything. Use it when someone wants a design system, a style guide or design tokens.' },
 ];
 
 const SKILL_ALIASES = {

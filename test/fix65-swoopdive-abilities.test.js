@@ -351,7 +351,104 @@ test('nothing is noted with the memory off, before the question of the job is an
 
 test('the window says which words were typed, and the way to the job keeps them apart', () => {
   const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); const win = read('src/App.jsx'); const main = read('electron/main.js');
-  assert.match(win, /if \(override === undefined && text\) typedRef\.current\.add\(text\); const typed = typedRef\.current\.has\(text\);/); assert.equal((win.match(/typedRef\.current\.add\(/g) || []).length, 4, 'the message box, Quick Entry and the two ways of the phone, and nobody else'); assert.match(win, /\.\.\.\(typed \? \{ typed: text \} : \{\}\)/); assert.match(win, /resume\(targetRun\.runId, text, typed\)/);
+  assert.match(win, /if \(override === undefined && text\) theirs\(text, \{ typed: true, own: !holdsAppText\(text\) \}\); const typed = typedRef\.current\.has\(text\)/); assert.equal((win.match(/typedRef\.current\.add\(/g) || []).length, 1);
+  assert.deepEqual(win.match(/\btheirs\([^()]*\)/g), ['theirs(text)', 'theirs(text)', 'theirs(next.text, next)', 'theirs(target.text, target)', 'theirs(target.text, target)', 'theirs(text)', 'theirs(text, { own: true })', 'theirs(txt)', 'theirs(instruction)'], 'beside the message box: the two ways of the phone, the queue with what it knows, Quick Entry, speech, a reply from the board, the line on a picked element'); assert.match(win, /\.\.\.\(typed \? \{ typed: text \} : \{\}\)/); assert.match(win, /resume\(targetRun\.runId, text, typed\)/);
   assert.match(read('electron/preload.js'), /'autobot:resume', runId, steeringNote, typed\)/); assert.match(main, /typed: payload && typeof payload\.typed === 'string' \? payload\.typed : ''/); assert.match(main, /entry\.pauseCtrl\.resume\(note, typed === true\)/);
   assert.match(read('src/components/swoopdive/SwoopDivePanel.jsx'), /evt\.kind === 'noted'\) \{ refresh\(\); return; \}/);
+});
+
+// ---- What was written and has not gone out (swoopdive/src/unsent.js), from one message of a chat to the next ----
+const ROWED = 'We rowed across the lake before breakfast.'; const LAKE = 'Write a post about the lake, but let me see it first.'; const PLAIN = 'Write a post about the lake.'; const WRITES = `click New post\ntype ${ROWED}\n`; const LEFT = `done ${ROWED.slice(0, 20)} | The post is written and not posted yet.\n`; const UP = `done You: ${ROWED.slice(0, 20)} | It is posted.\n`;
+const back = (q) => /Not the end yet/.test(q); const MEANT = /Their words now are their yes to that/; const KEPT = /call this a draft/; const DOUBT = /may mean that this text is not to go out yet/; const NOD = /was to stay open until/;
+/** A page where something is written and posted. */
+function page(name = 'Post') {
+  const w = world.screen([]); Object.assign(w, { posted: [], text: '', open: false });
+  const draw = () => { w.focus = w.open ? { kind: 'text area', label: 'Your text', value: w.text, frame: { x: 360, y: 128, w: 80, h: 24 } } : null; w.set(w.open ? [T('New post', 400, 20), { kind: 'text area', label: 'Your text', x: 400, y: 140, value: w.text, focused: true, page: true }, B('Photos', 200, 300, { page: true }), B(name, 500, 200, { page: true })] : [T('Home', 400, 20), B('New post', 100, 60, { page: true }), ...w.posted.map((t, i) => T(`You: ${t}`, 400, 200 + i * 40, { page: true }))]); };
+  w.onDid = (k, hit, o) => { if (k === 'click' && hit && hit.label === 'New post') { w.open = true; w.text = ''; } else if (k === 'click' && hit && hit.label === name && w.text) { w.posted.push(w.text); w.text = ''; w.open = false; } else if (k === 'type' && w.open) w.text += String(o.text); draw(); };
+  draw(); return w;
+}
+/** A chat on that page; `reply(question, number)` is the made-up AI. `say` tells how often it was asked for that message, too. */
+function posts(reply, settings = {}, name = 'Post') { const w = page(name); let n = 0; const ai = world.claude([(q) => reply(q, n++, w) ?? 'done | Nothing more.\n']); const h = app(w, ai, { settings }); return { w, h, say: async (text, o) => { const from = ai.asked.length; const r = await h.say(text, o); return { ...r, heard: ai.asked.slice(from) }; } }; }
+
+test('"again and again until I say stop": the AI hears that this word never reaches it, in both settings and in the words of an agent, and nothing for any other order', async () => {
+  const NEVER = /“stop” goes straight to your hands and ends the job/; const ORDER = 'Write a note about the lake, again and again until I say stop';
+  for (const deepdiveSends of ['auto', 'ask']) {
+    const a = posts((q, n) => [WRITES, LEFT][n] || 'done | Nothing more.\n', { deepdiveSends }); try {
+      const r = await a.say(ORDER); assert.match(r.heard[0], NEVER, deepdiveSends); assert.match(r.heard.slice(1).join('\n'), /they have not said stop/, 'the first "done" is no end'); const o = await a.say('What stands on the page?'); assert.doesNotMatch(o.heard.join('\n'), NEVER, deepdiveSends);
+      const mind = require('../electron/swoopdive-abilities').now(); const job = mind.begin({ id: 'j1', conv: 'c7', task: 'Press Like on each post', words: 'like the posts until I say stop', agent: true }); for (const lines of [true, false]) assert.match(mind.context(job, { lines }), NEVER, 'the agent left it out of its task, the user said it'); mind.finish(job, { status: 'stopped' });
+    } finally { await a.h.done(); }
+  }
+});
+
+test('a text that was left open: a bare yes means it, also when the answer asked nothing', async () => {
+  for (const deepdiveSends of ['auto', 'ask']) for (const yes of ['Yes.', 'Go ahead', 'Ja', 'হ্যাঁ']) {
+    const { w, h, say } = posts((q, n) => [WRITES, LEFT, 'click Post\n', UP][n], { deepdiveSends });
+    try { await say(PLAIN); assert.equal(w.posted.length, 0); const r = await say(yes); assert.match(r.heard[0], MEANT, `${deepdiveSends} ${yes}`); assert.match(r.heard[0], /The post is written and not posted yet/); assert.deepEqual([w.posted, r.text], [[ROWED], 'It is posted.'], `${deepdiveSends} ${yes}`); } finally { await h.done(); }
+  }
+});
+
+test('a text that the user wanted to see first, or to send themselves: a bare yes sends nothing until somebody asked, the order to post it does, also some messages later', async () => {
+  const eager = (q, n, w) => (n === 0 ? WRITES : n === 1 ? LEFT : w.posted.length ? UP : NOD.test(q) || KEPT.test(q) ? `done ${ROWED.slice(0, 20)} | It is written. Shall I post it now?\n` : 'click Post\n');
+  for (const deepdiveSends of ['auto', 'ask']) for (const order of [LAKE, 'Write a post about the lake, but do not post it', 'Write a post about the lake, I will read it and post it myself']) {
+    const a = posts(eager, { deepdiveSends }); try { await a.say(order); const r = await a.say('OK'); assert.equal(a.w.posted.length, 0, `${order} (${deepdiveSends})`); assert.doesNotMatch(r.heard.join('\n'), MEANT, order); } finally { await a.h.done(); }
+  }
+  const b = posts(eager); try { await b.say(LAKE); const r = await b.say('OK'); assert.match(r.heard[0], /is still open and has not gone out/); assert.ok(r.heard[0].includes(LAKE), 'the AI hears the old order beside the new word'); assert.match(r.text, /Shall I post it now/); assert.equal(b.w.posted.length, 0); await b.say('OK'); assert.deepEqual(b.w.posted, [ROWED], 'now they were asked'); } finally { await b.h.done(); }
+  const c = posts((q, n, w) => [WRITES, LEFT, 'done | The lake is 40 metres deep.\n'][n] || (w.posted.length ? UP : 'click Post\n')); try { await c.say(LAKE); await c.say('How deep is the lake?'); const r = await c.say('Post it.'); assert.match(r.heard[0], MEANT); assert.deepEqual(c.w.posted, [ROWED]); } finally { await c.h.done(); }
+});
+
+test('a word of the order that could hold the text back: the AI is asked once with the user\'s words, in "Auto" too, and nothing waits for a yes that nobody was asked for', async () => {
+  const order = 'Write a post about the lake, check the depth in it before you post it';
+  for (const again of [`yes send ${order}\nclick Post\n`, 'click Post\n']) {
+    const a = posts((q, n, w) => (n === 0 ? `${WRITES}click Post\n` : DOUBT.test(q) ? again : w.posted.length ? UP : undefined)); try { const r = await a.say(order); assert.deepEqual([a.w.posted, r.text, r.heard.filter((q) => DOUBT.test(q)).length], [[ROWED], 'It is posted.', 1], again); assert.ok(r.heard.find((q) => DOUBT.test(q)).includes(`“${order}”`)); } finally { await a.h.done(); }
+  }
+  // The AI leaves it open. That is no question of "Ask first"; at the next message it hears that the text is still open, and after which order.
+  const b = posts((q, n, w) => (n === 0 ? `${WRITES}click Post\n` : DOUBT.test(q) ? LEFT : w.posted.length ? UP : 'click Post\n'));
+  try { const r = await b.say(order); assert.equal(b.w.posted.length, 0); assert.equal(r.text, 'The post is written and not posted yet.'); assert.deepEqual(b.h.of('waits'), []); const row = r.seen.find((e) => e.type === 'toolResult' && e.isError); assert.match(row.result, /^Not done: /); assert.doesNotMatch(row.result, /you decide it|so this was not pressed/, 'the row is for people, not the words for the AI'); const next = await b.say('Yes.'); assert.match(next.heard[0], /is still open and has not gone out/); assert.ok(next.heard[0].includes(order)); assert.deepEqual(b.w.posted, [ROWED]); } finally { await b.h.done(); }
+});
+
+test('praise, thanks, a no and another message in between are no yes to it', async () => {
+  for (const words of ['Thanks', 'Great', 'No']) { const { w, h, say } = posts((q, n) => [WRITES, LEFT][n] || 'done | Fine.\n'); try { await say(LAKE); const r = await say(words); assert.doesNotMatch(r.heard[0] || '', MEANT, words); assert.equal(w.posted.length, 0); } finally { await h.done(); } }
+  const { w, h, say } = posts((q, n) => [WRITES, LEFT, 'done | The lake is 40 metres deep.\n'][n] || 'done | Fine.\n');
+  try { await say(LAKE); await say('How deep is the lake?'); const r = await say('Yes.'); assert.doesNotMatch(r.heard[0], MEANT); assert.equal(w.posted.length, 0); } finally { await h.done(); }
+});
+
+test('"it is posted" without a press: the AI hears it once and posts; who says it again is not believed, and the chat says that it is not sent', async () => {
+  for (const [first, order] of [[LAKE, 'Post it.'], [PLAIN, 'Yes.']]) {
+    const a = posts((q, n, w) => (n === 0 ? WRITES : n === 1 ? LEFT : back(q) ? 'click Post\n' : w.posted.length ? UP : 'done | The post is posted.\n'));
+    try { await a.say(first); const r = await a.say(order); assert.equal(r.heard.filter(back).length, 1, order); assert.deepEqual([a.w.posted, r.text], [[ROWED], 'It is posted.'], order); } finally { await a.h.done(); }
+    const b = posts((q, n) => [WRITES, LEFT][n] || 'done | The post is posted.\n');
+    try { await b.say(first); const r = await b.say(order); assert.match(r.text, /It is not sent: nothing was pressed/, order); assert.equal(b.w.posted.length, 0); const again = await b.say('Do it.'); assert.match(again.heard[0], MEANT, 'what was owed is still meant'); } finally { await b.h.done(); }
+  }
+});
+
+test('what is added to a draft leaves it a draft, in "Auto" too, until the user lets it go', async () => {
+  const { w, h, say } = posts((q, n) => [WRITES, LEFT, 'type The water was like glass.\nclick Post\n'][n] || (KEPT.test(q) ? 'done The water was like glass | It is added, and the post is still open.\n' : w.posted.length ? UP : 'click Post\n'));
+  try {
+    await say(LAKE); const r = await say('Add that the water was like glass.'); assert.equal(w.posted.length, 0); assert.ok(r.heard.some((q) => KEPT.test(q))); assert.equal(w.text, `${ROWED}The water was like glass.`);
+    await say('Post it.'); assert.equal(w.posted.length, 1);
+  } finally { await h.done(); }
+});
+
+test('a draft is let go by a word that the user writes while the job runs, and by a yes that only the AI understands', async () => {
+  const notes = []; const pause = { drainSteering: () => notes.splice(0), isPaused: () => false, waitIfPaused: async () => {} };
+  const a = posts(async (q, n, w) => { if (n === 0) { notes.push('ok, post it now'); await sleep(600); return WRITES; } return w.posted.length ? UP : w.text ? 'click Post\n' : WRITES; });
+  try { await a.say('Write a post about the lake, but do not post it yet', { pauseController: pause }); assert.deepEqual(a.w.posted, [ROWED]); } finally { await a.h.done(); }
+  for (const deepdiveSends of ['auto', 'ask']) { const swahili = posts((q, n, w) => [WRITES, LEFT, 'yes send iweke hewani sasa rafiki\nclick Post\n'][n] || (w.posted.length ? UP : LEFT), { deepdiveSends }); try { await swahili.say('Draft a post about the lake'); const r = await swahili.say('iweke hewani sasa rafiki'); assert.match(r.heard[0], /Their order was: “Draft a post about the lake”/); assert.deepEqual(swahili.w.posted, [ROWED], deepdiveSends); } finally { await swahili.h.done(); } }
+  const b = posts((q, n, w) => [WRITES, `ask send\ndone ${ROWED.slice(0, 20)} | Tayari. Nitume?\n`, 'yes send ndio kabisa rafiki\nclick Post\n'][n] || (w.posted.length ? UP : 'done | Bado.\n'), { deepdiveSends: 'ask' });
+  try { await b.say(LAKE); await b.say('ndio kabisa rafiki'); assert.deepEqual(b.w.posted, [ROWED]); } finally { await b.h.done(); }
+});
+
+test('two chats: what one left open is not the other\'s, and the tool stays at hand for the answer to it', async () => {
+  const { w, h, say } = posts((q, n) => [WRITES, LEFT, 'done | Fine.\n', 'click Post\n', UP][n]);
+  try {
+    await say(LAKE, { convId: 'one' }); const other = await say('Yes.', { convId: 'two' }); assert.doesNotMatch(other.heard[0], MEANT); assert.equal(w.posted.length, 0);
+    h.abilities.turn('one', 'next'); assert.equal(tool.wantsComputer('Yes.', 'one'), true); assert.equal(tool.wantsComputer('Yes.', 'two'), false);
+  } finally { await h.done(); }
+});
+
+test('Ask first: a button that no word names waits for the yes as well, where a text stands beside it; with "Auto" it is pressed', async () => {
+  for (const deepdiveSends of ['ask', 'auto']) {
+    const { w, h, say } = posts((q, n, w) => (n === 0 ? WRITES : w.posted.length ? UP : /wants to be asked/.test(q) ? `ask send\ndone ${ROWED.slice(0, 20)} | It is written. Shall I post it?\n` : 'click 500 200\n'), { deepdiveSends }, '');
+    try { const r = await say('Write a post about the lake'); assert.equal(w.posted.length, deepdiveSends === 'ask' ? 0 : 1, deepdiveSends); if (deepdiveSends === 'ask') { assert.equal(r.text, 'It is written. Shall I post it?'); await say('Yes, post it'); assert.deepEqual(w.posted, [ROWED]); } } finally { await h.done(); }
+  }
 });

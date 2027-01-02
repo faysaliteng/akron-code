@@ -203,7 +203,7 @@ Gaps against Skydive-class:
 │ swoopdive/src/                                                                                      │
 │  loop.js        see → plan → act → settle → check; modes; user-priority pause/resume; pinned target app  │
 │  planner.js     one command per line, streamed; parseLine / createLineReader / buildMessages            │
-│  model.js       Akron's provider layer (llm.chatCompletion) + Akron Tiny for small decisions            │
+│  model.js       Akron's provider layer (llm.chatCompletion) + a saved fast model, if there is one       │
 │  perceive.js    AX view first; optional masked screenshot; 32×18 luma-grid change gate; settle          │
 │  gate.js        allow / confirm / deny / handover: lexical floor, terminal lines, combos, CAPTCHA, shell │
 │  grants.js      per-app grants (session or remembered, 0600 file)                                       │
@@ -277,7 +277,8 @@ are shown, and spoken through Akron's speaker when asked.
 
 **Model-agnostic.** The planner's provider is whatever a chat turn would use (`provider-hydrate
 .resolveRuntimeForTurn`): the saved provider, else the first signed-in account or local model. Small typed
-decisions go to Akron Tiny when it is ready, else to the same provider.
+decisions go to the saved fast model, if there is one, else to the same provider. Nothing goes to Akron Tiny
+(since 1.9.1): it runs on Akron's server.
 
 **Measured latency (dev run, 19 Dec).** AX view of Calculator 30 elements: ~90 ms helper round trip;
 element press via AX action 6–29 ms; typed string of four characters 216 ms; model turn 4–7 s with the
@@ -450,8 +451,8 @@ build, the follow-up commit the fixes the hand rounds below found.
 - **Speed profiles** (`speed.js`): Deliberate (one tree read per step, main model only), Balanced (a
   settled view is reused as the next view, unchanged views are not resent, routine steps go to the fast
   tier, up to six commands per model call) and Fast (the fast tier first for every step, up to eight
-  commands, shorter settles). `model.js` has a fast tier: a configured small provider, else Akron Tiny's
-  chat; an empty, failed or timed-out fast answer escalates to the main model in the same turn.
+  commands, shorter settles). `model.js` has a fast tier: a configured small provider (until 1.9.1
+  Akron Tiny without one); an empty, failed or timed-out fast answer escalates to the main model in the same turn.
 - **Live perception** (`watch.js`, helper 1.3.0): a ScreenCaptureKit stream (weak-linked) at a few frames
   per second, a 32×18 luma grid decides whether the screen changed, frames stay in memory, password
   fields are masked inside the helper before the JPEG is made; the perceiver settles on "the screen is
@@ -601,8 +602,8 @@ tiers measured here they run in 12–24 s.
   vendor variables.
 - **Akron consumes the package** through `electron/swoopdive-host.js`: the main provider is Akron's own layer
   (`resolveRuntimeForTurn` + `normalizeProvider` + `llm.chatCompletion`, so CLI accounts and saved keys work
-  unchanged), the fast tier is `settings.deepdiveFast` (a model on the same server, or base URL + key) else
-  Akron Tiny, realtime keys come from the saved providers or the macOS Keychain (services `gemini` and
+  unchanged), the fast tier is `settings.deepdiveFast` (a model on the same server, or base URL + key) or
+  none, realtime keys come from the saved providers or the macOS Keychain (services `gemini` and
   `openai`, account `api-key`, read per run), and the journal is encrypted with Electron's `safeStorage` and
   expires after 7 days. `electron/ipc/ipc-swoopdive.js` builds one agent with `createAgent` and keeps its ops;
   two new ops: `warm { app, live }` and `audio { pcm16 }`. A developer override, `SWOOPDIVE_PROVIDER` /

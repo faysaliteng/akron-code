@@ -788,7 +788,7 @@ function TinyDataBlock({ setNotice }) {
             <span>
               <b>Share my examples to help train Akron Tiny</b>
               <span className="muted" style={{ display: 'block', marginTop: 2 }}>
-                Sends these same records (already without keys, emails and home folders) to akroncode.dev under your Akron account, a few at a time. They are used only to train Akron Tiny, on rented GPU time, never sold or shown to anyone. You can delete everything you shared at any moment.{!d.collecting ? ' Turn on collecting first.' : ''}
+                Sends those of these requests that you wrote yourself (already without keys, emails and home folders) to akroncode.dev under your Akron account, a few at a time. They are used only to train Akron Tiny, on rented GPU time, never sold or shown to anyone. You can delete everything you shared at any moment.{!d.collecting ? ' Turn on collecting first.' : ''}
               </span>
             </span>
           </label>
@@ -1409,11 +1409,11 @@ export function FreeLLMAPISection({ settings, setSettings, orchestrator, saveOrc
   return (
     <div className="settings-card freellm-hub-card" data-testid="freellmapi-catalog-hub">
       <div className="deepseek-card-head">
-        <h3>🔓 FreeLLMAPI · Full Unlocked Cross-Platform Catalog</h3>
+        <h3>FreeLLMAPI · Free models by platform</h3>
         <span className="deepseek-status-pill ready">{fmtNumber(totals.totalModels)} Models · {Number(totals.totalPlatforms || 0)} Platforms</span>
       </div>
       <p className="muted" style={{ marginTop: 0 }}>
-        Embedded across macOS, Windows &amp; Linux: <strong>{fmtNumber(totals.chatModels)}</strong> chat models ({Number(totals.chatPlatforms || 0)} platforms), <strong>{Number(totals.mediaModels || 0)}</strong> multimodal media/search/decision models (7 modalities), and <strong>{Number(totals.embeddingModels || 0)}</strong> embeddings ({Number(totals.embeddingPlatforms || 0)} platforms). Built-in router runs on <code>http://127.0.0.1:3001/v1</code> and compatibility port <code>:31415/v1</code>.
+        Free offers of other companies, which may change: <strong>{fmtNumber(totals.chatModels)}</strong> chat models ({Number(totals.chatPlatforms || 0)} platforms), <strong>{Number(totals.mediaModels || 0)}</strong> multimodal media/search/decision models (7 modalities), and <strong>{Number(totals.embeddingModels || 0)}</strong> embeddings ({Number(totals.embeddingPlatforms || 0)} platforms). Built-in router runs on <code>http://127.0.0.1:3001/v1</code> and compatibility port <code>:31415/v1</code>.
       </p>
 
       <div className="freellm-detect-bar">
@@ -2033,7 +2033,7 @@ export function MediaStudioApiKeysSection({ focusKeyId = '', setNotice, onOpenBr
         if (Array.isArray(res.providers)) setProviders(res.providers);
         setDrafts((prev) => ({ ...prev, [spec.id]: '' }));
         try { window.dispatchEvent(new CustomEvent('akron:media-keys-updated', { detail: res })); } catch (_) {}
-        if (setNotice) setNotice(`Saved ${spec.envVar} — Image & Video Studio models unlocked!`);
+        if (setNotice) setNotice(`Saved ${spec.envVar} — the models of Image & Video Studio can be used now.`);
       } else if (setNotice) {
         setNotice(tr('Could not save {name}: {error}', { name: spec.envVar, error: (res && res.error) || tr('no answer from Akron') }));
       }

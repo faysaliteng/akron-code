@@ -37,7 +37,10 @@ async function main(bin) {
   const until = async (f, what, ms = 8000) => { const end = Date.now() + ms; let v; while (!(v = await f())) { if (Date.now() > end) throw new Error(`not in ${ms} ms: ${what}`); await sleep(150); } return v; };
   const real = { away: true };
   /** Asks, waits until the dialog stands there, presses, and gives the answer. */
-  const asked = async (js, ...press) => { await N(`globalThis.__said = null; Promise.resolve(${js}).then((v) => { globalThis.__said = { v: v === undefined ? 'nothing' : v }; }, (e) => { globalThis.__said = { e: String(e) }; }); return 1`); await sleep(2500); assert.strictEqual(await N('return globalThis.__said'), null, 'it waits for the person'); if (keep) try { screen(path.join(keep, `${os3}-dialog-${good}.png`)); } catch (_) { /* no picture */ } keys(...press); const r = await until(() => N('return globalThis.__said'), 'the answer of the dialog', 15000); if (r.e) throw new Error(r.e); return r.v; };
+  const asked = async (js, ...press) => { await N(`globalThis.__said = null; Promise.resolve(${js}).then((v) => { globalThis.__said = { v: v === undefined ? 'nothing' : v }; }, (e) => { globalThis.__said = { e: String(e) }; }); return 1`); await sleep(2500); assert.strictEqual(await N('return globalThis.__said'), null, 'it waits for the person'); if (keep) try { screen(path.join(keep, `${os3}-dialog-${good}.png`)); } catch (_) { /* no picture */ }
+    // Windows: the dialog must really have the keyboard before anything is typed (on a slow machine it can come later than the 2.5 s), a text also needs its field.
+    if (win) { const text = !['enter', 'esc'].includes(press[0]); let at = ''; const from = Date.now(); while (!(/^#32770 /.test(at = hands.keyboardAt()) && (!text || / Edit$/.test(at)))) { if (Date.now() - from > 20000) throw new Error(`the dialog never got the keyboard; it is at: ${at}`); await sleep(300); } console.log(`     the keyboard is at ${at} (after ${Date.now() - from} ms)`); }
+    keys(...press); const r = await until(() => N('return globalThis.__said'), 'the answer of the dialog', 15000); if (r.e) throw new Error(r.e); return r.v; };
 
   try {
     await app.until("document.querySelector('#root') && document.querySelector('#root').children.length > 0", { ms: 60000 });

@@ -246,6 +246,7 @@ const person = (name) => ps(`Add-Type -AssemblyName System.Windows.Forms,System.
     const helper = createWinNative(); await helper.watchStart({ fps: 15 }); const gone = ps(code, true, false); const { meanwhile } = require('../src/screen-words'); const kept = { page: '', list: [] };
     try {
       await until(async () => { try { await helper.activate('Moments'); } catch (_) { return false; } return /Moments/.test(JSON.stringify((await helper.front()).front)); }, 12000, 'its window did not come'); const s = buildSnapshot(await helper.tree({}), {}); const area = s.windowFrame; must(area, 'no window'); const frame = { scale: 1, originX: 0, originY: 0 };
+      await until(async () => { const l = JSON.stringify(await helper.tree({})); return [0, 1, 2].every((n) => l.includes(`closed ${n}`)); }, 4000, 'its three buttons did not come'); await sleep(300); // what is still being drawn while it looks for the first time would rightly be told as something new
       await helper.diary({ mark: true, area }); await helper.tree({}); await helper.diary({ mark: true, area }); await sleep(9800); const r = await helper.diary({ mark: true, area }); const line = meanwhile(r.events, frame, kept, 'x').split('\n').join('; ');
       for (const w of ['harbor', 'lantern', 'Saved as draft']) must(line.includes(`"${w}"`), `without ${w}: ${line || 'nothing'} ${JSON.stringify(r.events).slice(0, 900)}`); must(!/closed|open for good/.test(line), `what still stands there was told as well: ${line}`);
       return line;

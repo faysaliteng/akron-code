@@ -100,6 +100,16 @@ test('without the macOS permission the answer says so, no model is asked, and th
   } finally { await h.done(); }
 });
 
+test('a chat that does not use SwoopDive is left alone: listing the tools (also while a person types) opens no card and asks macOS nothing', async () => {
+  const h = app({ screen: 'denied', trusted: false });
+  try {
+    const before = h.events.length;
+    const steps = require('../electron/swoopdive-tool').STEP_NAMES; assert.ok([...steps].length);
+    for (const n of steps) assert.equal(require('../electron/tool-bridge').ALLOW(n), false, n);
+    assert.deepEqual(h.events.slice(before).filter((e) => e && e.kind === 'needs_permission'), []);
+  } finally { await h.done(); }
+});
+
 test('Allow clears the old entry of Akron Code once, makes macOS ask, and opens the page', async () => {
   const h = app({ screen: 'denied', trusted: false });
   try {
@@ -128,6 +138,16 @@ test('the program that has Akron\'s windows is the one left out of the picture: 
   const seen = async (o) => { const h = app(o); try { chat.set('c1', true); const p = tool.executeStep(tool.STEP_NAMES[0], { task: 'look' }, { convId: 'c1' }); await new Promise((r) => setTimeout(r, 20)); const { excludeBundle, ownPid } = h.runs[0].opts; h.end(); await p; return [excludeBundle, ownPid]; } finally { chat.set('c1', false); await h.done(); } };
   assert.deepEqual(await seen({ shellProcess: { pid: 4711, bundle: 'com.akronbot.tauri' } }), ['com.akronbot.tauri', 4711]);
   assert.deepEqual(await seen({}), ['com.akronbot.app', process.pid]);
+});
+
+test('an order that the user ends with their own "stop": the model of the chat and that of an agent\'s job are told so', async () => {
+  const h = app(); const NEVER = /“stop” goes straight to your hands and ends the job/; const ORDER = 'press Next again and again until I say stop';
+  try {
+    chat.set('c1', true); const heard = []; const turn = (content) => chat.runTurn({ convId: 'c1', provider: CLAUDE, messages: [{ role: 'user', content }] }, async (o) => { heard.push(o.hookContext); return []; });
+    await turn(ORDER); await turn('press Next twice'); assert.match(heard[0], NEVER); assert.doesNotMatch(heard[1], NEVER); chat.set('c1', false);
+    const runAgent = async (o) => { heard.push(o.hookContext); return [...o.messages, { role: 'assistant', content: 'It is running.' }]; };
+    await tool.execute({ task: 'Press Next on the page' }, { convId: 'c9', userWords: ORDER, runAgent, provider: CLAUDE, cwd: os.tmpdir() }); assert.match(heard[2], NEVER, 'also when only the user said it and not the agent');
+  } finally { chat.set('c1', false); await h.done(); }
 });
 
 test('a job: the user\'s own words, the sign for the whole of it, the mouse claimed and given back, and it ends with the turn', async () => {

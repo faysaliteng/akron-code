@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { rewriteIndex, rewriteModule, buildWww } from '../scripts/build-www.mjs';
+import { rewriteIndex, rewriteModule, buildWww, testRelay } from '../scripts/build-www.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MOBILE = path.resolve(HERE, '..');
@@ -121,4 +121,14 @@ test('maths in replies becomes plain symbols; money and code stay as typed', () 
   assert.doesNotMatch(md('It costs $2 a month or $22 once.'), /class="math"/, 'money is not maths');
   assert.doesNotMatch(md('Use `$x^2$` in the code.'), /class="math"/, 'inline code is left alone');
   assert.doesNotMatch(md('$<img src=x onerror=1>$'), /<img/, 'maths is escaped');
+});
+
+test('a test build may talk to a relay on this computer and to nothing else; any other build only to akroncode.dev', async () => {
+  for (const bad of ['ws://127.0.0.1', 'wss://127.0.0.1:80', 'ws://example.com:80', 'ws://127.0.0.1.example.com:80', 'ws://127.0.0.1:80/x', 'ws://10.0.2.2:80']) assert.throws(() => testRelay(bad), /only ws:/, bad);
+  assert.equal(testRelay(''), ''); const out = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-www-')); const read = (f) => fs.readFileSync(path.join(out, f), 'utf8');
+  try {
+    await buildWww({ out, relay: '' }); for (const f of ['index.html', 'native.js']) { assert.match(read(f), /wss:\/\/akroncode\.dev/, f); assert.doesNotMatch(read(f), /127\.0\.0\.1/, f); }
+    await buildWww({ out, relay: 'ws://127.0.0.1:8931' }); for (const f of ['index.html', 'native.js']) { assert.match(read(f), /ws:\/\/127\.0\.0\.1:8931/, f); assert.doesNotMatch(read(f), /wss:\/\/akroncode\.dev/, f); }
+  } finally { fs.rmSync(out, { recursive: true, force: true }); }
+  assert.doesNotMatch(fs.readFileSync(path.join(MOBILE, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8'), /cleartext|networkSecurityConfig/i, 'only the debug build may go without TLS');
 });

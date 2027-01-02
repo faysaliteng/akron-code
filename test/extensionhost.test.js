@@ -1,6 +1,6 @@
 'use strict';
 require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
-// Extension host: the 11 `extension-host:*` channels, the chrome.* namespace
+// Extension host: the 11 `akron-ext:*` channels, the chrome.* namespace
 // surface, permission gating, page serving rules, event/port plumbing and the
 // agentic-op whitelist. Pure Node — no Electron, no network, no browser.
 const assert = require('assert');
@@ -21,15 +21,15 @@ console.log('\nextensionhost — channels');
 // ---------------------------------------------------------------------------
 const channelNames = Object.values(h.CHANNELS).slice().sort();
 eq('11 channels', channelNames.length, 11);
-for (const name of ['extension-host:invoke', 'extension-host:serves-page', 'extension-host:listen',
-  'extension-host:event', 'extension-host:event-ack', 'extension-host:installed',
-  'extension-host:report-again', 'extension-host:port-to-host', 'extension-host:port-to-context',
-  'extension-host:agentic-call', 'extension-host:agentic-reply']) {
+for (const name of ['akron-ext:call', 'akron-ext:page', 'akron-ext:hear',
+  'akron-ext:news', 'akron-ext:heard', 'akron-ext:about',
+  'akron-ext:greet', 'akron-ext:port-open', 'akron-ext:port-say',
+  'akron-ext:agent-ask', 'akron-ext:agent-answer']) {
   ok(`channel ${name}`, channelNames.includes(name));
 }
-ok('canonicalChannel(short)', h.canonicalChannel('installed') === 'extension-host:installed');
-ok('canonicalChannel(full)', h.canonicalChannel('extension-host:port-to-host') === 'extension-host:port-to-host');
-ok('canonicalChannel(camel)', h.canonicalChannel('servesPage') === 'extension-host:serves-page');
+ok('canonicalChannel(short)', h.canonicalChannel('about') === 'akron-ext:about');
+ok('canonicalChannel(full)', h.canonicalChannel('akron-ext:port-open') === 'akron-ext:port-open');
+ok('canonicalChannel(camel)', h.canonicalChannel('portOpen') === 'akron-ext:port-open');
 ok('canonicalChannel(bogus) → null', h.canonicalChannel('nope') === null);
 
 // ---------------------------------------------------------------------------
@@ -42,7 +42,7 @@ const seen = new Set(h.NAMESPACES.map((n) => n.namespace));
   ok(`namespace ${ns}`, seen.has(ns));
 });
 ok('namespaces are unique', seen.size === h.NAMESPACES.length, { unique: seen.size, total: h.NAMESPACES.length });
-ok('40+ namespaces (Desktop ships 40)', h.NAMESPACES.length >= 40, h.NAMESPACES.length);
+ok('40+ namespaces', h.NAMESPACES.length >= 40, h.NAMESPACES.length);
 ok('every namespace declares methods or events', h.NAMESPACES.every((n) => n.methods.length || n.events.length));
 
 // ---------------------------------------------------------------------------
@@ -51,7 +51,7 @@ console.log('\nextensionhost — argument guard rails');
 ok('small args ok', h.assertArgs({ a: 1, b: ['x'] }) === true);
 let threw = null;
 try { h.assertArgs({ f: () => 1 }); } catch (e) { threw = e.message; }
-ok('functions rejected', !!threw && /functions/.test(threw), threw);
+ok('functions rejected', !!threw && /function cannot be sent/.test(threw), threw);
 threw = null;
 try {
   let deep = {};
@@ -59,7 +59,7 @@ try {
   for (let i = 0; i < 40; i++) { cur.next = {}; cur = cur.next; }
   h.assertArgs(deep);
 } catch (e) { threw = e.message; }
-ok('deep nesting rejected', !!threw && /deeply/.test(threw), threw);
+ok('deep nesting rejected', !!threw && /levels deep/.test(threw), threw);
 eq('sanitizeError strips markup', h.sanitizeError(new Error('<html><body>boom</body></html>')), 'boom');
 eq('sanitizeError one line', h.sanitizeError(new Error('line one\nline two')), 'line one');
 ok('sanitizeError never empty', h.sanitizeError(new Error('')) === 'extension call failed');
@@ -207,7 +207,7 @@ console.log('\nextensionhost — invoke');
   ok('non-native namespace without bridge → friendly message', bridged.ok === false && /Chrome extension/.test(bridged.message), bridged);
 
   const badArgs = await host.invoke('storage.local.get', [{ fn: () => 1 }], { extensionId: extId });
-  ok('bad args → ok:false, never throws', badArgs.ok === false && /functions/.test(badArgs.message), badArgs);
+  ok('bad args → ok:false, never throws', badArgs.ok === false && /function cannot be sent/.test(badArgs.message), badArgs);
 
   // -------------------------------------------------------------------------
   console.log('\nextensionhost — events, acks, ports');
@@ -223,7 +223,7 @@ console.log('\nextensionhost — invoke');
   ok('listen rejects unknown namespace', host.listen(extId, 'nope.onMessage').ok === false);
 
   const ackId = host.deliverEvent('runtime.onMessage', [{ hello: 1 }], { extensionId: extId });
-  const evt = sent.find((s) => s.channel === h.CHANNELS.event);
+  const evt = sent.find((s) => s.channel === h.CHANNELS.news);
   ok('event reached the sink', !!evt, sent.map((s) => s.channel));
   ok('event frame carries the ack id', evt && evt.payload.ackId === ackId, evt && evt.payload);
   ok('event frame carries the args', evt && evt.payload.args[0].hello === 1);
@@ -232,13 +232,13 @@ console.log('\nextensionhost — invoke');
   ok('ack is idempotent (late ack tolerated)', host.ack(ackId, 'listener-error').ok === true);
 
   const again = host.reportAgain(extId);
-  ok('report-again emits runtime.onInstalled', again.ok === true && sent.some((s) => s.channel === h.CHANNELS.event && s.payload.eventName === 'runtime.onInstalled'), again);
+  ok('report-again emits runtime.onInstalled', again.ok === true && sent.some((s) => s.channel === h.CHANNELS.news && s.payload.eventName === 'runtime.onInstalled'), again);
 
   const port = host.portToHost(extId, 'sidepanel');
   ok('port-to-host opens a port', port.ok === true && !!port.portId, port);
-  ok('port-to-host notified the sink', sent.some((s) => s.channel === h.CHANNELS.portToHost && s.payload.portId === port.portId));
+  ok('port-to-host notified the sink', sent.some((s) => s.channel === h.CHANNELS.portOpen && s.payload.portId === port.portId));
   const pmsg = host.portToContext(port.portId, { msg: 'hi' });
-  ok('port-to-context delivers', pmsg.ok === true && sent.some((s) => s.channel === h.CHANNELS.portToContext && s.payload.message.msg === 'hi'), pmsg);
+  ok('port-to-context delivers', pmsg.ok === true && sent.some((s) => s.channel === h.CHANNELS.portSay && s.payload.message.msg === 'hi'), pmsg);
   ok('port-to-context rejects unknown port', host.portToContext('nope', 1).ok === false);
   ok('port-to-context caps message size', host.portToContext(port.portId, 'x'.repeat(h.MAX_PORT_MESSAGE + 10)).ok === false);
   ok('closePort', host.closePort(port.portId).ok === true);
@@ -271,16 +271,16 @@ console.log('\nextensionhost — invoke');
   h.registerIpc(fakeIpc, host);
   eq('registerIpc handles 8 channels', handled.length, 8);
   eq('registerIpc listens on 3 channels', onned.length, 3);
-  ok('invoke is handled', handled.includes(h.CHANNELS.invoke));
-  ok('event-ack is a listener', onned.includes(h.CHANNELS.eventAck));
-  ok('port-to-context is a listener', onned.includes(h.CHANNELS.portToContext));
-  ok('agentic-reply is a listener', onned.includes(h.CHANNELS.agenticReply));
+  ok('invoke is handled', handled.includes(h.CHANNELS.call));
+  ok('event-ack is a listener', onned.includes(h.CHANNELS.heard));
+  ok('port-to-context is a listener', onned.includes(h.CHANNELS.portSay));
+  ok('agentic-reply is a listener', onned.includes(h.CHANNELS.agentAnswer));
 
   // -------------------------------------------------------------------------
   console.log('\nextensionhost — bridge frame handling (no sockets)');
   // -------------------------------------------------------------------------
   host.onBridgeFrame(JSON.stringify({ type: 'event', eventName: 'runtime.onMessage', args: [{ ping: 1 }] }));
-  ok('bridge event becomes a delivered event', sent.some((s) => s.channel === h.CHANNELS.event && s.payload.args[0].ping === 1));
+  ok('bridge event becomes a delivered event', sent.some((s) => s.channel === h.CHANNELS.news && s.payload.args[0].ping === 1));
   host.onBridgeFrame('not json at all');
   ok('garbage bridge frame is ignored', true);
 
@@ -312,7 +312,7 @@ console.log('\nextensionhost — invoke');
   sent.length = 0;
   const sendRes = await host.invoke('runtime.sendMessage', [{ ping: 'hello' }], { extensionId: extId, page: 'popup/index.html' });
   ok('runtime.sendMessage resolves', sendRes.ok === true, sendRes);
-  const msgFrame = sent.find((s) => s.channel === h.CHANNELS.event && s.payload.eventName === 'runtime.onMessage');
+  const msgFrame = sent.find((s) => s.channel === h.CHANNELS.news && s.payload.eventName === 'runtime.onMessage');
   ok('sendMessage emits runtime.onMessage', !!msgFrame, sent.map((s) => s.payload.eventName));
   ok('onMessage args are (message, sender)', !!msgFrame && msgFrame.payload.args[0].ping === 'hello' && msgFrame.payload.args[1].id === extId, msgFrame && msgFrame.payload.args);
   ok('sender origin points at the extension', !!msgFrame && msgFrame.payload.args[1].origin === `chrome-extension://${extId}`);

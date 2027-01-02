@@ -683,6 +683,9 @@ func (w *watchState) note(s *Screen, px []byte, a Rect, now int64, elsewhere boo
 	if diary.on {
 		diary.see(px, a.W, a.H, now)
 	}
+	if movers.wanted() {
+		movers.see(px, a, now)
+	}
 	// A coarse look says how much of the screen moved: a blinking text cursor is a new picture, not a change.
 	const GW, GH = 32, 18
 	var sum, cnt [GW * GH]int

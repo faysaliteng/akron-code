@@ -173,9 +173,9 @@ test('3: the sign-in answer is opened only with the computer key the code was ma
 test('5: the app\'s own notices say nothing from the chat', () => {
   const on = REMOTE.slice(REMOTE.indexOf('function onEvent'), REMOTE.indexOf('function toast'));
   const calls = on.match(/localNotify\([^\n]*\)/g);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4); // one of them for a turn that failed
   for (const c of calls) {
-    assert.match(c, /^localNotify\('Akron (needs your answer|finished)', '(Open Akron Remote to answer\.|A task finished)', \{ convId: e\.convId \}\)/, c);
+    assert.match(c, /^localNotify\('Akron (needs your answer|finished|stopped)', '(Open Akron Remote to answer\.|A task finished|A task ended with an error)', \{ convId: e\.convId \}\)/, c);
   }
 });
 
@@ -253,7 +253,7 @@ test('8: a send retried with the same request id runs once; the retry gets the f
   assert.equal(sendRid('c1', 'hi'), x);
   assert.notEqual(sendRid('c1', 'other'), x);
   // hunt 47: the composer passes its own box, so typing in it again starts a new send (see hunt47-regress)
-  assert.match(REMOTE, /await request\('send', \{ convId: state\.convId, text, rid: sendRid\(state\.convId, text, \$\('input'\)\) \}\);\n\s*state\.sendTry = null;/);
+  assert.match(REMOTE, /await request\('send', \{ convId, text, rid: sendRid\(convId, text, \$\('input'\)\) \}\);\n\s*state\.sendTry = null;/);
 });
 
 test('9: loosening review, Swarm limits or the approvals alert from the phone asks the owner', async () => {

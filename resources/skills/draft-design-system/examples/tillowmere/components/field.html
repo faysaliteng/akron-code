@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Text field - Tillowmere Seeds</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../base.css">
+  <link rel="stylesheet" href="field.css">
+  <style>
+    main { display: grid; gap: var(--space-l); max-width: 48rem; margin: 0 auto; padding: var(--space-l); }
+  </style>
+</head>
+<body>
+<main>
+  <p><a href="../index.html">All of the design system</a></p>
+  <h1>Text field</h1>
+  <p>Asks for one thing. The label stays visible above the field; the hint says what form the answer takes.</p>
+
+  <h2>At rest</h2>
+  <div class="field">
+    <label for="ref">Packets</label>
+    <span class="hint" id="ref-hint">From 1 to 20</span>
+    <input id="ref" type="text" autocomplete="off" aria-describedby="ref-hint">
+  </div>
+
+  <h2>Reached by keyboard</h2>
+  <div class="field">
+    <label for="focus">Packets</label>
+    <input id="focus" class="is-focus" type="text" value="4" autocomplete="off">
+  </div>
+
+  <h2>With an error</h2>
+  <div class="field">
+    <label for="wrong">Packets</label>
+    <input id="wrong" type="text" value="35" autocomplete="off" aria-invalid="true" aria-describedby="wrong-error">
+    <span class="error" id="wrong-error">We send at most 20 packets in one parcel. Split a larger order.</span>
+  </div>
+
+  <h2>Not available</h2>
+  <div class="field">
+    <label for="off">Packets</label>
+    <input id="off" type="text" value="4" disabled>
+  </div>
+
+  <h2>Keyboard</h2>
+  <p>Tab reaches it and a click on the label does too. Error and hint are tied to the field with
+     <code>aria-describedby</code>, so a screen reader says them along with the label.</p>
+</main>
+</body>
+</html>

@@ -1,7 +1,7 @@
 {
   "name": "akronbot",
   "productName": "Akron Code",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "Akron Code — multi-agent desktop coding IDE by Akronlogic.com",
   "main": "electron/main.js",
   "bin": {
@@ -40,15 +40,15 @@
     "vendor:runtimes:sync": "node scripts/vendor-runtimes.js --download --stale",
     "prepack": "npm run vendor:runtimes",
     "pack": "npm run build && electron-builder --dir",
-    "predist": "bash scripts/build-computer-helper.sh && node scripts/vendor-node.js && node scripts/vendor-git.js && node scripts/vendor-python.js && node scripts/vendor-lsp.js",
+    "predist": "bash scripts/build-computer-helper.sh && node scripts/vendor-node.js && node scripts/vendor-git.js && node scripts/vendor-python.js && node scripts/vendor-ffmpeg.js && node scripts/vendor-lsp.js",
     "dist": "npm run build && electron-builder --mac dir && node scripts/inject-mac-ext-folder.js",
-    "predist:mac": "bash scripts/build-computer-helper.sh && node scripts/vendor-node.js && node scripts/vendor-git.js && node scripts/vendor-python.js && node scripts/vendor-lsp.js",
+    "predist:mac": "bash scripts/build-computer-helper.sh && node scripts/vendor-node.js && node scripts/vendor-git.js && node scripts/vendor-python.js && node scripts/vendor-ffmpeg.js && node scripts/vendor-lsp.js",
     "dist:mac": "npm run build && electron-builder --mac dir && node scripts/inject-mac-ext-folder.js",
-    "predist:win": "node scripts/vendor-node.js && node scripts/vendor-git.js && node scripts/vendor-python.js && node scripts/vendor-lsp.js",
+    "predist:win": "node scripts/vendor-node.js && node scripts/vendor-git.js && node scripts/vendor-python.js && node scripts/vendor-ffmpeg.js && node scripts/vendor-lsp.js",
     "dist:win": "npm run build && electron-builder --win nsis portable --x64",
-    "predist:store": "node scripts/vendor-node.js && node scripts/vendor-git.js && node scripts/vendor-python.js && node scripts/vendor-lsp.js",
+    "predist:store": "node scripts/vendor-node.js && node scripts/vendor-git.js && node scripts/vendor-python.js && node scripts/vendor-ffmpeg.js && node scripts/vendor-lsp.js",
     "dist:store": "npm run build && electron-builder --win --config build/electron-builder.store.cjs --publish never",
-    "predist:linux": "node scripts/vendor-node.js && node scripts/vendor-git.js && node scripts/vendor-python.js && node scripts/vendor-lsp.js",
+    "predist:linux": "node scripts/vendor-node.js && node scripts/vendor-git.js && node scripts/vendor-python.js && node scripts/vendor-ffmpeg.js && node scripts/vendor-lsp.js",
     "dist:linux": "npm run build && electron-builder --linux AppImage tar.gz --x64",
     "dist:light:mac": "npm run build && node scripts/light/pin-package-key.js && electron-builder --config build/light/electron-builder.light.cjs --mac dmg zip && node scripts/light/size-check.js",
     "dist:light:win": "npm run build && node scripts/light/pin-package-key.js && electron-builder --config build/light/electron-builder.light.cjs --win nsis --x64 && node scripts/light/size-check.js",
@@ -65,8 +65,6 @@
     "postdist:linux": "node scripts/archive-builds.mjs"
   },
   "dependencies": {
-    "@ffmpeg-installer/ffmpeg": "^1.1.0",
-    "@ffprobe-installer/ffprobe": "^2.1.2",
     "@vscode/ripgrep": "^1.18.0",
     "adm-zip": "^0.6.1",
     "docx": "^9.16.1",
@@ -130,8 +128,6 @@
       "**/node_modules/@parcel/watcher/**/*",
       "**/node_modules/@parcel/watcher-*/**/*",
       "**/node_modules/sql.js/dist/*.wasm",
-      "**/node_modules/@ffmpeg-installer/**/*",
-      "**/node_modules/@ffprobe-installer/**/*",
       "**/node_modules/esbuild/**/*",
       "**/node_modules/@esbuild/**/*"
     ],
@@ -191,7 +187,12 @@
       },
       {
         "from": "resources/akron-browser-bot",
-        "to": "akron-browser-bot"
+        "to": "akron-browser-bot",
+        "filter": [
+          "**/*",
+          "!{.github,docs,screenshots,tests}/**",
+          "!tools/{build-release,seal-brand}.mjs"
+        ]
       },
       {
         "from": "resources/ide-extensions",
@@ -246,7 +247,8 @@
           "filter": [
             "node/**/*",
             "git/**/*",
-            "python/**/*"
+            "python/**/*",
+            "ffmpeg/**/*"
           ]
         },
         {
@@ -303,7 +305,8 @@
           "filter": [
             "node/**/*",
             "git/**/*",
-            "python/**/*"
+            "python/**/*",
+            "ffmpeg/**/*"
           ]
         },
         {
@@ -356,7 +359,8 @@
           "filter": [
             "node/**/*",
             "git/**/*",
-            "python/**/*"
+            "python/**/*",
+            "ffmpeg/**/*"
           ]
         },
         {

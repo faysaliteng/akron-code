@@ -79,23 +79,19 @@ test('"hi" later in a chat without Akron Tiny: the built-in reply, zero tokens, 
   } finally { fp.srv.close(); }
 });
 
-test('"hi" later in a chat with Akron Tiny ready: Tiny answers from the last few messages, zero tokens', async (t) => {
+test('"hi" later in a chat with Akron Tiny ready: Tiny answers, gets that one sentence only, zero tokens', async (t) => {
   const fp = await fakeProvider();
   t.mock.method(tiny, 'isReady', () => true);
   // Hunt 47: the fake endpoint listens on 127.0.0.1, which reads as a local model (no Tiny for those);
   // here it stands in for a cloud model. test/hunt47-tiny-privacy.test.js covers the local case.
   t.mock.method(tiny, 'isLocalChat', () => false);
   let seen = null;
-  t.mock.method(tiny, 'chat', async (msgs) => { seen = msgs; return { role: 'assistant', content: 'Hi! Want me to test the login form next?', tool_calls: [], finish_reason: 'stop', model: 'Akron Tiny', servedBy: 'Akron Tiny', local: true, usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, local: true } }; });
+  t.mock.method(tiny, 'chat', async (msgs, o) => { seen = tiny.smallTalkOnly(msgs, o.words); return { role: 'assistant', content: 'Hi! Want me to test the login form next?', tool_calls: [], finish_reason: 'stop', model: 'Akron Tiny', servedBy: 'Akron Tiny', local: true, usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, local: true } }; });
   try {
-    const { messages } = await run(fp.baseURL, 'hi');
+    const { messages } = await run(fp.baseURL, 'hi', { words: 'hi' });
     assert.equal(fp.bodies.length, 0, 'no model was called');
     assert.equal(said(messages), 'Hi! Want me to test the login form next?');
-    assert.ok(seen, 'Tiny got the turn');
-    assert.ok(sysChars({ messages: seen }) < 3000, 'short prompt');
-    assert.ok(!seen.some((m) => m.role === 'tool'), 'no tool output');
-    assert.ok(seen.some((m) => m.role === 'assistant' && /login form/.test(m.content)), 'recent context included');
-    assert.equal(seen[seen.length - 1].content, 'hi');
+    assert.equal(seen, 'hi', 'no earlier message, no tool output');
   } finally { fp.srv.close(); }
 });
 
@@ -151,7 +147,7 @@ test('a reply made on this computer counts zero tokens, never an estimate', () =
 });
 
 test('Akron Tiny gets its identity sentence only when asked who it is', () => {
-  const ask = (t) => tiny.asksIdentity([{ role: 'user', content: t }]);
+  const ask = (t) => tiny.asksIdentity(t);
   for (const t of ['who are you?', 'which model are you', 'what model is this', 'who made you']) assert.equal(ask(t), true, t);
   for (const t of ['how are you?', 'hi', 'thanks', 'bye']) assert.equal(ask(t), false, t);
 });

@@ -64,6 +64,7 @@ export function buildCommittedAssistantMessage(run, errorText = '', opts = {}) {
     autoRouted: l.autoRouted || undefined,
     plan: l.plan || undefined,
     modelsUsed: Array.isArray(l.modelsUsed) && l.modelsUsed.length ? l.modelsUsed : undefined,
+    localModel: l.localModel || undefined,
     turnUsage: l.turnUsage || undefined,
     subUsage: l.subUsage || undefined,
     subAgents: hasTeam ? subAgents : undefined,

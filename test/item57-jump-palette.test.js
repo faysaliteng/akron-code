@@ -145,7 +145,7 @@ test('a resting pointer never steals the selection: rows follow the mouse only w
   const src = fs.readFileSync(path.join(ROOT, 'src', 'components', 'palette', 'JumpPalette.jsx'), 'utf8');
   assert.doesNotMatch(src, /onMouseEnter=\{\(\) => setSel/);
   assert.match(src, /onMouseMove=\{\(e\) => pointerMoved\(e\) && setSel\(i\)\}/);
-  assert.match(src, /p\.x !== e\.clientX \|\| p\.y !== e\.clientY/);
+  assert.match(src, /const pointerMoved = usePointerMoved\(\);/); // what it does: resting-mouse.test.js
 });
 
 test('the palette is anchored near the top so later results do not move the rows', () => {

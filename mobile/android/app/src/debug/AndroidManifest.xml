@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only, for the walks in mobile/e2e: the phone may talk to a stand-in relay on this very computer without TLS.
+     The app that goes to the store is a release build and has none of this. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:networkSecurityConfig="@xml/only_this_computer" />
+</manifest>

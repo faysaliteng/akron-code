@@ -72,7 +72,7 @@ test('Auto with no key of its own: router_paid_only falls back to the built-in r
   tr._resetPaidPlanNotice();
   try {
     const ask = () => tr.dispatchWithDeepSeekFlash({
-      prompt: 'Refactor the auth module',
+      prompt: 'Refactor the auth module', words: 'Refactor the auth module',
       availableModels: ['claude-opus-5-5', 'gpt-5.5-mini'],
       autoSwitchConfig: { source: 'openrouter_free', apiKey: '' },
       fetchImpl: async () => { throw new Error('no provider call without a key'); },
@@ -106,7 +106,7 @@ test('Auto with a key of the user\'s own never asks akroncode.dev', async () => 
   const provider = [];
   try {
     const out = await tr.dispatchWithDeepSeekFlash({
-      prompt: 'Refactor the auth module across services',
+      prompt: 'Refactor the auth module across services', words: 'Refactor the auth module across services',
       availableModels: ['claude-opus-5-5', 'gpt-5.5-mini'],
       autoSwitchConfig: { source: 'deepseek_api', apiKey: 'test-user-key', baseURL: 'https://api.deepseek.com/v1', model: 'deepseek-v4-flash' },
       fetchImpl: async (url, init) => {

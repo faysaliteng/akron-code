@@ -7,7 +7,7 @@
 import { createPhoneSync, parseInvitation } from './sync-client.mjs';
 
 const CSS = `
-.sync-view { position: fixed; inset: 0; z-index: 8; background: var(--bg); color: var(--fg); display: flex; flex-direction: column; }
+.sync-view { position: fixed; inset: var(--above, 0px) 0 var(--below, 0px); z-index: 8; background: var(--bg); color: var(--fg); display: flex; flex-direction: column; }
 .sync-view[hidden] { display: none; }
 .sync-view .sync-bar { display: flex; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px)); border-bottom: 1px solid var(--line); }
 .sync-view .sync-bar b { flex: 1; min-width: 0; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

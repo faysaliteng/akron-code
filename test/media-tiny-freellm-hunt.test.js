@@ -127,7 +127,7 @@ test('tiny-share: one upload at a time, and a stale snapshot never turns sharing
   const ds = require('../electron/tiny-dataset');
   const share = require('../electron/tiny-share');
   assert.ok(ds.dir().startsWith(home));
-  for (let i = 0; i < 3; i++) ds.add({ kind: 'turn', prompt: 'write tests ' + i }, { now: Date.UTC(2026, 11, 2, 9, i) });
+  for (let i = 0; i < 3; i++) ds.add({ kind: 'turn', own: true, prompt: 'write tests ' + i }, { now: Date.UTC(2026, 11, 2, 9, i) });
   share.setSharing(true);
   let calls = 0;
   let release;

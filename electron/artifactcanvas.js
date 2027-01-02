@@ -1,8 +1,7 @@
 'use strict';
 // Akron Bot — Design + Slides canvas artifact types.
 //
-// Two branded frame types that Claude Desktop ships (a canvas of live
-// artboards and a navigable deck). Both are pure HTML documents built here so
+// A canvas with live boards and a deck to page through. Both are pure HTML documents built here so
 // the artifact window, the in-chat preview and print-to-PDF all render the same
 // surface. No third-party code, no network.
 //

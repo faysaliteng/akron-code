@@ -131,6 +131,14 @@ pub fn resources(app: &AppHandle) -> Option<PathBuf> {
     app.path().resource_dir().ok().map(plain)
 }
 
+/// Whether this processor adds signed weights rightly (VNNI): without it the Precise speech model is written another way before its first use (electron/voice/unsigned.js).
+fn vnni() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    return is_x86_feature_detected!("avx512vnni") || is_x86_feature_detected!("avxvnni");
+    #[cfg(not(target_arch = "x86_64"))]
+    true
+}
+
 /// The Node that runs the back end: the one next to the app binary. A development build also takes AKRON_NODE or `node`.
 fn locate_node() -> PathBuf {
     if tauri::is_dev() {
@@ -226,7 +234,8 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .env("AKRON_TAURI", "1")
         .env("AKRON_APP_ROOT", &app_root)
         .env("AKRON_APP_VERSION", app.package_info().version.to_string())
-        .env("AKRON_IS_PACKAGED", if tauri::is_dev() { "0" } else { "1" });
+        .env("AKRON_IS_PACKAGED", if tauri::is_dev() { "0" } else { "1" })
+        .env("AKRON_VNNI", if vnni() { "1" } else { "0" });
     if cfg!(feature = "drive") {
         // A test build may run as from source, where the licence gate rests, as `npm start` does with Electron.
         if std::env::var_os("AKRON_DRIVE_UNPACKAGED").is_some() {

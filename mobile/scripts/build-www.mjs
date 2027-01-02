@@ -78,7 +78,15 @@ export function fcmReady(dir = MOBILE) {
   return fs.existsSync(path.join(dir, 'android', 'app', 'google-services.json'));
 }
 
-export async function buildWww({ out = WWW } = {}) {
+/** AKRON_TEST_RELAY (only for the walks in mobile/e2e): a build that talks to a stand-in relay on this very computer instead
+ *  of akroncode.dev. Nothing but 127.0.0.1 is taken, so a build made with it is of no use to anybody else. */
+export function testRelay(value = process.env.AKRON_TEST_RELAY) {
+  if (!value) return '';
+  if (!/^ws:\/\/127\.0\.0\.1:\d{2,5}$/.test(value)) throw new Error('AKRON_TEST_RELAY: only ws://127.0.0.1:<port>');
+  return value;
+}
+
+export async function buildWww({ out = WWW, relay = testRelay() } = {}) {
   // `out` lets two test files build at the same time without deleting each other's files (1.8.2 CI race).
   const WWW = out;
   fs.rmSync(WWW, { recursive: true, force: true });
@@ -107,6 +115,13 @@ export async function buildWww({ out = WWW } = {}) {
     minify: true,
     logLevel: 'warning',
   });
+  if (relay) {
+    for (const f of ['index.html', 'native.js']) {
+      const at = path.join(WWW, f); const was = fs.readFileSync(at, 'utf8'); if (!was.includes('wss://akroncode.dev')) throw new Error(`no relay address in ${f}`);
+      fs.writeFileSync(at, was.replaceAll('wss://akroncode.dev', relay));
+    }
+    console.warn(`A TEST BUILD: it talks to ${relay} and never to akroncode.dev.`);
+  }
   return fs.readdirSync(WWW);
 }
 

@@ -183,8 +183,8 @@ test('an extension\'s window: its pages come from the back end\'s handler, and i
     w._onPage({ e: 'loaded', u: `${home}popup.html?x=1` }); assert.equal(w.webContents.getURL(), `helio-extension://${id}/popup.html?x=1`);
     h.area.emit('asked', { id: 9, url: `${seen}icon.png` }); await turn(20);
     assert.deepEqual(asked, [`helio-extension://${id}/icon.png`]); const a = h.asked.find((m) => m.op === 'window.answer'); assert.deepEqual([...Buffer.from(a.body, 'latin1')], [0, 200, 255]); assert.equal(a.type, 'image/png');
-    assert.equal(await ask(h, w, 'extension-host:invoke', 'storage.local.get', [], { extensionId: id }), true); assert.equal(await say(h, w, 'extension-host:event-ack', 1, null), true);
-    assert.equal(await ask(h, w, 'extension-host:invoke', 'storage.local.get', [], { extensionId: other }), false); assert.equal(await ask(h, w, 'extension-host:installed', other), false); assert.equal(await ask(h, w, 'autobot:artifactGet', { key: id }), false);
+    assert.equal(await ask(h, w, 'akron-ext:call', 'storage.local.get', [], { extensionId: id }), true); assert.equal(await say(h, w, 'akron-ext:heard', 1, null), true);
+    assert.equal(await ask(h, w, 'akron-ext:call', 'storage.local.get', [], { extensionId: other }), false); assert.equal(await ask(h, w, 'akron-ext:about', other), false); assert.equal(await ask(h, w, 'autobot:artifactGet', { key: id }), false);
     await assert.rejects(w.loadURL(`helio-extension://${other}/popup.html`), /does not show/);
   }
 });
@@ -192,7 +192,7 @@ test('an extension\'s window: its pages come from the back end\'s handler, and i
 test('a window without a connection may ask for nothing, the app\'s own for everything', async () => {
   const h = load('darwin'); const plain = await shown(h); const app = await shown(h, { webPreferences: { preload: path.join(ROOT, 'electron', 'preload.js') } });
   assert.equal(await ask(h, plain, 'autobot:getVersion'), false); assert.equal(await ask(h, app, 'autobot:getVersion'), true);
-  const bad = await shown(h, { webPreferences: { preload: path.join(ROOT, 'electron', 'extension-preload.js'), additionalArguments: ['--helio-extension-id=../x'] } }); assert.equal(await ask(h, bad, 'extension-host:installed', '../x'), false);
+  const bad = await shown(h, { webPreferences: { preload: path.join(ROOT, 'electron', 'extension-preload.js'), additionalArguments: ['--helio-extension-id=../x'] } }); assert.equal(await ask(h, bad, 'akron-ext:about', '../x'), false);
 });
 
 test('the scripts themselves run in a page: the same functions as under Electron, through this bridge', async () => {
@@ -201,7 +201,7 @@ test('the scripts themselves run in a page: the same functions as under Electron
   const a = page('artifact-preload.js', ['--helio-artifact-key=canvas-1'], () => ({ ok: true })); assert.equal(a.helioArtifact.key, 'canvas-1');
   assert.deepEqual({ ...await a.helioArtifact.save({ x: 1 }) }, { ok: true }); assert.deepEqual(JSON.parse(JSON.stringify(sent)), [['autobot:artifactSave', { key: 'canvas-1', edits: { x: 1 } }]]);
   const id = 'abcdefghijklmnopabcdefghijklmnop'; const at = { protocol: 'helio-extension:', hostname: id, origin: `helio-extension://${id}` };
-  const e = page('extension-preload.js', [`--helio-extension-id=${id}`], (c) => (c === 'extension-host:installed' ? { ok: true, namespaces: [{ namespace: 'runtime', methods: [] }, { namespace: 'tabs', methods: ['query'] }], manifest: { name: 'Alice' } } : { ok: true, value: [4] }), at); await turn(20);
+  const e = page('extension-preload.js', [`--helio-extension-id=${id}`], (c) => (c === 'akron-ext:about' ? { ok: true, namespaces: [{ namespace: 'runtime', methods: [] }, { namespace: 'tabs', methods: ['query'] }], manifest: { name: 'Alice' } } : { ok: true, value: [4] }), at); await turn(20);
   assert.equal(e.chrome.runtime.getURL('a.png'), `helio-extension://${id}/a.png`); assert.equal(e.chrome.runtime.getManifest().name, 'Alice'); assert.deepEqual([...await e.chrome.tabs.query({})], [4]);
 });
 

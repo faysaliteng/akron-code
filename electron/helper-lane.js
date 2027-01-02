@@ -19,16 +19,17 @@ const path = require('path');
 
 // lane: 'cheap' = small fast model first; 'chat' = the user's model; 'rows' = the
 // caller picks the rows (a reviewer that must differ from the chat model, a vision
-// model, the router's own model). inputChars: hard cap on what is sent. local: the
-// call may be answered by Akron Tiny on this computer when it is installed (zero
-// tokens), as every chatOnce call could before; the others always reach a model.
+// model, the router's own model). inputChars: hard cap on what is sent. Every call
+// here is answered by a model of the person. None goes to Akron Tiny: it runs on
+// Akron's server, and these texts hold code, chats and memory. Tiny gets only small
+// talk (agent-loop.js) and the last message with its reply for the recap (autobot:replyRecap).
 const FEATURES = {
   'commit-message': { lane: 'cheap', inputChars: 24000, outputTokens: 300, where: 'Source Control > Generate', when: 'user presses Generate' },
   'pr-summary': { lane: 'cheap', inputChars: 32000, outputTokens: 900, where: 'Source Control > PR summary', when: 'user presses Generate' },
-  'reply-summary': { local: true, lane: 'cheap', inputChars: 8000, outputTokens: 360, where: 'chat, under a reply', when: 'after a reply, only with "Summary and next steps" on (off by default)' },
-  'reply-suggestions': { local: true, lane: 'cheap', inputChars: 8000, outputTokens: 200, where: 'chat, under a reply', when: 'after a reply, only with "Prompt suggestions" on (off by default)' },
-  'memory-curate': { local: true, lane: 'cheap', inputChars: 24000, outputTokens: 1600, where: 'Memory > Curate', when: 'user presses Curate' },
-  'attention-gate': { local: true, lane: 'cheap', inputChars: 6000, outputTokens: 180, where: 'scheduler', when: 'before a scheduled task that has the attention gate on' },
+  'reply-summary': { lane: 'cheap', inputChars: 8000, outputTokens: 360, where: 'chat, under a reply', when: 'after a reply, only with "Summary and next steps" on (off by default)' },
+  'reply-suggestions': { lane: 'cheap', inputChars: 8000, outputTokens: 200, where: 'chat, under a reply', when: 'after a reply, only with "Prompt suggestions" on (off by default)' },
+  'memory-curate': { lane: 'cheap', inputChars: 24000, outputTokens: 1600, where: 'Memory > Curate', when: 'user presses Curate' },
+  'attention-gate': { lane: 'cheap', inputChars: 6000, outputTokens: 180, where: 'scheduler', when: 'before a scheduled task that has the attention gate on' },
   'next-edit': { lane: 'cheap', inputChars: 8000, outputTokens: 160, where: 'IDE editor', when: 'after an edit, only when a key or local model is set' },
   'inline-complete': { lane: 'cheap', inputChars: 3000, outputTokens: 96, where: 'IDE ghost text', when: 'while typing in the IDE (cached, debounced)' },
   'terminal-command': { lane: 'cheap', inputChars: 8000, outputTokens: 300, where: 'IDE terminal, Cmd-K', when: 'user asks for a command in plain English' },
@@ -36,20 +37,20 @@ const FEATURES = {
   'background-summary': { lane: 'rows', inputChars: 160000, outputTokens: 900, where: 'agent loop', when: 'once the context passes the background-summary mark, ahead of compaction' },
   'change-review': { lane: 'rows', inputChars: 60000, outputTokens: 1500, where: 'agent loop, end of a turn that edited code', when: 'once per edited turn ("Review changes" on)' },
   'auto-review': { lane: 'rows', inputChars: 16000, outputTokens: 300, where: 'Auto permission mode', when: 'a risky tool call the rules cannot decide' },
-  'route-classifier': { local: true, lane: 'rows', inputChars: 8000, outputTokens: 60, where: 'Smart Auto routing', when: 'a turn in Auto routing that the local rules cannot place' },
+  'route-classifier': { lane: 'rows', inputChars: 8000, outputTokens: 60, where: 'Smart Auto routing', when: 'a turn in Auto routing that the local rules cannot place' },
   'prompt-enhance': { lane: 'rows', inputChars: 14000, outputTokens: 900, where: 'composer wand', when: 'user presses the wand' },
-  'compact': { local: true, lane: 'chat', inputChars: 130000, outputTokens: 4000, where: '/compact', when: 'user runs /compact (automatic compaction stays local)' },
-  'side-question': { local: true, lane: 'chat', inputChars: 60000, outputTokens: 1200, where: 'side chat pane', when: 'user asks a side question' },
-  'slash-command': { local: true, lane: 'chat', inputChars: 60000, outputTokens: 1200, where: '/btw /advisor /recap /brief', when: 'user runs the command' },
-  'history-answer': { local: true, lane: 'chat', inputChars: 40000, outputTokens: 1600, where: 'History > Ask', when: 'user asks across past chats' },
-  'skill-extract': { local: true, lane: 'chat', inputChars: 40000, outputTokens: 1200, where: 'Learn skill', when: 'user saves a chat as a skill' },
+  'compact': { lane: 'chat', inputChars: 130000, outputTokens: 4000, where: '/compact', when: 'user runs /compact (automatic compaction stays local)' },
+  'side-question': { lane: 'chat', inputChars: 60000, outputTokens: 1200, where: 'side chat pane', when: 'user asks a side question' },
+  'slash-command': { lane: 'chat', inputChars: 60000, outputTokens: 1200, where: '/btw /advisor /recap /brief', when: 'user runs the command' },
+  'history-answer': { lane: 'chat', inputChars: 40000, outputTokens: 1600, where: 'History > Ask', when: 'user asks across past chats' },
+  'skill-extract': { lane: 'chat', inputChars: 40000, outputTokens: 1200, where: 'Learn skill', when: 'user saves a chat as a skill' },
   'verify-ui': { lane: 'rows', inputChars: 20000, outputTokens: 700, where: 'verify_ui tool', when: 'the agent calls verify_ui' },
-  'duet-review': { local: true, lane: 'chat', inputChars: 60000, outputTokens: 2000, where: 'Duet review, PR webhook', when: 'user starts a review or a webhook fires' },
+  'duet-review': { lane: 'chat', inputChars: 60000, outputTokens: 2000, where: 'Duet review, PR webhook', when: 'user starts a review or a webhook fires' },
   'provider-test': { lane: 'rows', inputChars: 200, outputTokens: 16, where: 'Settings > Providers > Test, Auto-pick ping', when: 'user presses Test or Auto-pick' },
   'model-autopick': { lane: 'rows', inputChars: 20000, outputTokens: 1500, where: 'Settings > Orchestrator > Auto-pick', when: 'user presses Auto-pick (DeepSeek key only)' },
   'fim-complete': { lane: 'rows', inputChars: 8000, outputTokens: 128, where: 'IDE ghost text (FIM endpoint)', when: 'while typing, when a FIM model is configured' },
   'swoopdive-note': { lane: 'cheap', inputChars: 24000, outputTokens: 200, where: 'a chat that works with SwoopDive', when: 'after a job on the screen that you corrected, or that followed another one within 15 minutes; not with Memory off' },
-  'chat-once': { local: true, lane: 'chat', inputChars: 120000, outputTokens: 4000, where: 'any other one-shot call', when: 'on request' },
+  'chat-once': { lane: 'chat', inputChars: 120000, outputTokens: 4000, where: 'any other one-shot call', when: 'on request' },
 };
 
 function spec(feature) { return FEATURES[feature] || FEATURES['chat-once']; }
@@ -271,7 +272,7 @@ async function run(opts = {}) {
     // instruction and tool set, about 20,000 tokens per call).
     fastTurn: !withTools,
     leanTurn: !withTools && process.env.AKRON_DISABLE_LEAN_TURNS !== '1',
-    ...(s.local ? {} : { localModel: false }),
+    localModel: false, // never Akron Tiny (its server)
     signal: opts.signal,
     maxTokens,
     ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),

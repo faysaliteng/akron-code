@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { recapFacts, factsBlock, groundSummary, dropEchoes, tidyChip } from '../../utils/recapFacts.js';
+import { recapFacts, recapTexts, appWrote, groundSummary, dropEchoes, tidyChip } from '../../utils/recapFacts.js';
 
 // Settings → Appearance → "Prompt suggestions" (Claude-app parity, off by
 // default because it costs a small extra model call): after a reply finishes,
@@ -17,7 +17,8 @@ function parseSuggestions(text) {
 }
 
 export function PromptSuggestions({ messages, enabled, withSummary = false, busy, provider, onPick }) {
-  const last = Array.isArray(messages) && messages.length ? messages[messages.length - 1] : null;
+  const newest = Array.isArray(messages) && messages.length ? messages[messages.length - 1] : null;
+  const last = newest && appWrote(newest) ? null : newest; // /diff, /help, a shortened chat: no reply, nothing to sum up
   // No extra model call after a short reply with no work in it (a greeting, a
   // one-line answer): there is nothing to summarise and no next step to suggest.
   // Tools count only when they did something: a short refusal from a host action (best-of-N in
@@ -44,18 +45,15 @@ export function PromptSuggestions({ messages, enabled, withSummary = false, busy
     // Only the last exchange: with four messages the small local model recapped
     // an earlier request in the same chat instead of the reply just given.
     const facts = recapFacts(last);
-    let from = messages.length - 1;
-    while (from > 0 && messages[from].role !== 'user') from -= 1;
-    const recent = messages.slice(Math.max(0, from)).slice(-3).map((m) => `${m.role === 'user' ? 'USER' : 'ASSISTANT'}: ${String(m.content || '').slice(0, 2500)}`).join('\n\n') + factsBlock(facts);
+    const { recent, recentBrief, ownComputer, userAsked } = recapTexts(messages, facts);
     // A reply that is only a host action's report is summed up by that report, word for word.
     const grounded = (s) => (facts.hostSummary ? facts.hostSummary : groundSummary(s, facts, last && last.content));
     // A chip that only repeats the request just done is no next step (item 38b).
-    const userAsked = from >= 0 && messages[from] && messages[from].role === 'user' ? String(messages[from].content || '') : '';
     const fresh = (list) => dropEchoes((Array.isArray(list) ? list : []).map(tidyChip).filter(Boolean), userAsked, facts.ran).slice(0, 3);
-    // Akron Tiny writes the recap on this computer when it is installed (no tokens);
-    // otherwise the selected model does, as before.
+    // Akron Tiny (on Akron's server) writes the recap when it is reachable (no tokens);
+    // otherwise the selected model does.
     const viaTiny = window.autobot.replyRecap
-      ? window.autobot.replyRecap({ recent, withSummary }).catch(() => null)
+      ? window.autobot.replyRecap({ recent: recentBrief, withSummary, provider, ownComputer }).catch(() => null)
       : Promise.resolve(null);
     viaTiny.then((local) => {
       if (local && local.ok) {
@@ -85,7 +83,7 @@ export function PromptSuggestions({ messages, enabled, withSummary = false, busy
       if (alive) setData(next);
       // A cloud model wrote this recap: an example for Akron Tiny to learn from
       // (saved only when collecting is switched on in Settings).
-      try { if (list.length >= 2 && window.autobot.tinySample) window.autobot.tinySample({ kind: 'recap', recent, summary, prompts: list }).catch(() => {}); } catch (_) {}
+      try { if (list.length >= 2 && !ownComputer && window.autobot.tinySample) window.autobot.tinySample({ kind: 'recap', recent: recentBrief, summary, prompts: list, provider }).catch(() => {}); } catch (_) {}
       }); // chatOnce
     }).catch(() => {});
     return () => { alive = false; };

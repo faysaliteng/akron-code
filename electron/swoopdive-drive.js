@@ -174,6 +174,18 @@ function usageOf(used, model, provider) {
   return { prompt_tokens: prompt, completion_tokens: completion, total_tokens: total, calls, model, provider, cache_read_tokens: row.cacheRead, cache_write_tokens: row.cacheWrite, byModel: { [`${model}|${provider}`]: row } };
 }
 
+/** Where to sign in: the engine names the page of SwoopDive's own app, which Akron Code does not have. */
+const inAkron = (text) => String(text).replace(/Press “Sign in” on the page AI\b[^\n]*$/, 'Sign in to it in Settings → Models & Accounts, or in a terminal, then try again.');
+/** Why a press was held back, for the row in the chat: what the hands say of it is meant for the AI (swoopdive/src/sending.js, HELD…). Every other reason stays as it is. */
+function forPeople(why) {
+  const t = String(why).replace(/\s+/g, ' ').replace(/^Step \d+ of \d+[^:]*: /, '').replace(/^Not done(?: yet)?: /, '').trim();
+  if (/^The user (?:wants to be asked before anything is|has said yes to)/.test(t)) return 'it waits for your yes.';
+  if (/^The (?:user\u2019s own words call this a draft|text was to stay open)/.test(t)) return 'it is left open and not sent.';
+  if (/^The user\u2019s own words may mean/.test(t)) return 'it looks once more whether the text is to go out now.';
+  if (/^The user\u2019s words ask for a change in the text/.test(t)) return 'the change you asked for comes first.';
+  return String(why);
+}
+
 /**
  * One job the quick way. → `{ status, message, actions, ms, used }`, or null: this way cannot take it, and nothing was done.
  * @param {object} o.way       from wayFor
@@ -212,10 +224,10 @@ async function drive({ way, tools, task, context = '', emit = () => {}, tell = n
       if (mind.understood && mind.understood(e)) return;
       // A word to the user while it goes on: a sentence of the answer, between what was done before it and after it.
       if (e.kind === 'say' && String(e.text || '').trim()) { row(); const text = hide(String(e.text).trim()); told.push(text); emit({ type: 'delta', text: `${text}\n\n`, said: true }); return; }
-      if (e.kind !== 'action') return; steps.push(e.command); if (e.ok === false) failed = String(e.why || 'it did not work').slice(0, 300);
+      if (e.kind !== 'action') return; steps.push(e.command); if (e.ok === false) failed = forPeople(e.why || 'it did not work').slice(0, 300);
       if (e.ms != null || e.ok === false) row();
     } });
-    row(); out.message = hide(out.message || ''); if (told.length) out.told = told;
+    row(); out.message = hide(inAkron(out.message || '')); if (told.length) out.told = told;
     if (['failed', 'asked'].includes(out.status) && !out.code && /[?？؟]["”’»)\s]*$/.test(out.message)) out.status = 'done'; // it needs something only the user knows, and asks for it: that is no job that went wrong
     if (pause && typeof pause.resume === 'function' && (out.unheard || []).length) pause.resume(out.unheard.join('\n\n')); // written too late for this job: the next one has it
     // It could not even be asked (no such way at this service, an old Claude Code): the agent loop tries it, and says what is wrong in Akron's words.
@@ -235,4 +247,4 @@ function steer(text) { try { return !!(kept && kept.driver.busy() && kept.driver
 function warm() { try { if (kept && typeof kept.driver.warm === 'function') kept.driver.warm(); } catch (_) {} }
 function close() { const k = kept; kept = null; if (k) { try { k.driver.close(); } catch (_) {} } }
 
-module.exports = { wayFor, wayOf, refused, agentName, guarded, hooksFor, orStopped, STOPPED, jobOf, drive, stop, steer, warm, close, usageOf, _with: (x) => { const was = make; make = { ...make, ...x }; close(); return () => { close(); make = was; }; } };
+module.exports = { forPeople, inAkron, wayFor, wayOf, refused, agentName, guarded, hooksFor, orStopped, STOPPED, jobOf, drive, stop, steer, warm, close, usageOf, _with: (x) => { const was = make; make = { ...make, ...x }; close(); return () => { close(); make = was; }; } };

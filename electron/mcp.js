@@ -420,7 +420,7 @@ class MCPClient {
     if (customId && this.servers.has(customId)) this.disconnect(customId);
     const serverId = customId || this._idFromName(cfg.name);
     const parts = require('./parts');
-    await parts.needAll(parts.idsIn(require('path').basename(String(command || ''))));
+    await parts.needAll(parts.idsOf(command));
     let proc;
     try {
       const childEnv = { ...minimalEnv(process.env), ...env }; // never the app's whole environment (API keys, tokens)

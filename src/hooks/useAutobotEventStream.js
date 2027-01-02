@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { appText } from '../utils/ownWords.js';
 import { looksLikeEnvError } from '../utils/doctorReport.js';
 import { persistArchive } from '../utils/chatArchive.js';
 import { summarizeChangedFiles } from '../components/LiveProgress.jsx';
@@ -527,7 +528,11 @@ export function useAutobotEventStream({
             model: evt.model || l.model || '',
             autoRouted: evt.autoRouted || l.autoRouted || null,
             modelsUsed: Array.isArray(evt.modelsUsed) && evt.modelsUsed.length ? evt.modelsUsed : l.modelsUsed,
+            localModel: evt.ownComputer === true || l.localModel, // part of this reply was written by a model on this computer
           } : l));
+          break;
+        case 'own-computer': // before the first word of a model on this computer: a reply that is stopped has its mark, too
+          patchLive((l) => (l && !l.localModel ? { ...l, localModel: true } : l));
           break;
         case 'prompt-breakdown': // what the context is made of (llm.js promptBreakdown)
           if (evt.parts && !evt.subagent) patchLive((l) => (l ? { ...l, promptBreakdown: evt.parts } : l));
@@ -936,7 +941,7 @@ export function useAutobotEventStream({
             newChat();
             const q = link.q;
             if (q) setNotice(`Prompt loaded — press Enter to send: ${q}`);
-            setTimeout(() => { const el = inputRef.current; if (el) { el.value = q; el.dispatchEvent(new Event('input', { bubbles: true })); el.focus(); } }, 60);
+            setTimeout(() => { const el = inputRef.current; if (el) { el.value = appText(q); el.dispatchEvent(new Event('input', { bubbles: true })); el.focus(); } }, 60);
           }
           break;
         }

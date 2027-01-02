@@ -22,7 +22,7 @@ const fs = require('fs');
  *  whatever the CLI names it (Antigravity: CommandLine, TargetFile, AbsolutePath…). The same keys as
  *  toolArgText in src/utils/agentTerminals.js (item 82 F41). */
 // Item 82 F42: the same refusal wording as declinedResult in src/utils/agentTerminals.js.
-const DECLINED_RE = /\buser (?:declined|denied|rejected)\b|declined in Akron|doesn't want to proceed|tool use was rejected|rejected by (?:the )?user|blocked by (?:the )?(?:user|settings|policy|your rules)|skipped the question/i;
+const DECLINED_RE = /\buser (?:declined|denied|rejected)\b|declined in Akron|doesn't want to proceed|tool use was rejected|rejected by (?:the )?user|blocked by (?:the )?(?:user|settings|policy|your rules)|permission not granted for |skipped the question/i;
 // Item 95: a question as the phone draws it (the gate's normalized questions, trimmed).
 function phoneQuestions(list) {
   return (Array.isArray(list) ? list : []).slice(0, 4).map((q, i) => ({
@@ -627,6 +627,7 @@ function createPhoneLink({ siteUrl = 'https://akroncode.dev', requestRenderer = 
     let opened = false;
     try { sock = legacy ? makeWs(relayUrl(siteUrl, s.roomId, room.auth)) : makeWs(relayUrl(siteUrl, s.roomId, room.auth, { header: true }), relayProtocols(room.auth)); } catch (e) { lastError = e.message; scheduleRetry(); return; }
     ws = sock;
+    require('./line-watch').watchLine(sock, { timers }); // a line that died without a word is ended, and made again
     // Bug 4: a frame queued before stop(), reset() or the kill switch is dropped when its turn comes. (Deliberately
     // shadows the outer handler: only this socket's frames pass, and only while the link is wanted.)
     const handle = (msg) => (ws === sock && wantOn ? handleRequest(msg) : false);
@@ -722,7 +723,7 @@ function createPhoneLink({ siteUrl = 'https://akroncode.dev', requestRenderer = 
     if (evt.type !== 'delta') flushConv(convId);
     switch (evt.type) {
       case 'turnStart': { // hand test of item 82, 4 Dec 06:52: a message typed on the computer showed on the phone only when its answer ended
-        const text = evt.text != null ? String(evt.text) : lastUserText(evt.messages);
+        const text = require('./user-words').userWordsOnly(evt.text != null ? String(evt.text) : lastUserText(evt.messages)); // without the note for the AI in front of them
         if (text.trim()) sendToPhones({ ev: 'user', convId, text: text.slice(0, 4000) });
         return;
       }
@@ -759,7 +760,11 @@ function createPhoneLink({ siteUrl = 'https://akroncode.dev', requestRenderer = 
         sendToPhones({ ev: 'done', convId, cancelled: evt.type === 'cancelled' });
         return;
       case 'error':
+        // An error is the end of a turn, and nothing comes after it: without a "done" the phone went on with "Akron is working…".
+        if (flushTimer) { timers.clearTimeout(flushTimer); flushDeltas(); }
+        turnEnded.add(convId);
         sendToPhones({ ev: 'error', convId, message: String(evt.message || 'error').slice(0, 400) });
+        sendToPhones({ ev: 'done', convId, failed: true });
         return;
       default:
     }

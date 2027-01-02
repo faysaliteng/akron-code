@@ -124,6 +124,7 @@ function showTextDocWindow(title, file) {
 // Settings → About "Open license / trademarks" (hunt 43): the files live inside app.asar, which shell.openPath
 // cannot open (it returned ok:true and did nothing), so they open in the read-only text window; the result is real.
 function openLegalDoc(which) {
+  if (which === 'licenses') return openLicences();
   const file = which === 'trademarks' ? 'TRADEMARKS.md' : 'LICENSE.md';
   const p = path.join(__dirname, '..', '..', file);
   if (!fs.existsSync(p)) return { ok: false, error: `${file} not found` };
@@ -133,6 +134,19 @@ function openLegalDoc(which) {
   } catch (err) {
     return { ok: false, error: (err && err.message) || 'the window could not be opened' };
   }
+}
+
+// Settings → About "Open-source licences": the folder beside the app's resources (scripts/licenses.js writes it into every
+// package). The system's own file manager opens it; when that fails, its index is shown in the read-only text window.
+// A Microsoft Store copy lies in a folder that Windows does not let people open, so there a copy of it in the data folder is shown.
+async function openLicences() {
+  const dir = path.join(process.resourcesPath || '', 'licenses'); const index = path.join(dir, 'README.txt');
+  if (!process.resourcesPath || !fs.existsSync(index)) return { ok: false, error: 'This copy of Akron Code has no licenses folder. Only an installed app has one.' };
+  let shown = dir;
+  if (process.windowsStore) try { shown = path.join(process.env.AUTOBOT_HOME || path.join(require('os').homedir(), '.autobot'), 'licenses'); fs.rmSync(shown, { recursive: true, force: true }); fs.cpSync(dir, shown, { recursive: true }); } catch (_) { shown = dir; }
+  const failed = await shell.openPath(shown);
+  if (!failed) return { ok: true, path: shown };
+  try { return { ok: true, windowId: showTextDocWindow('Open-source licences', index).id }; } catch (_) { return { ok: false, error: failed }; }
 }
 
 // Quick Entry window (menu-bar + global-hotkey): a floating prompt that routes
@@ -176,7 +190,7 @@ function artifactDocument({ name, language, content, edits }) {
   const resolved = canvas ? (edits !== undefined ? edits : artifactstore.get(key)) : undefined;
   const doc = artifactcanvas.canvasHtml(lang, name, content, resolved, { key });
   // Frame type manifests carry an emoji favicon (🎨 Design / 📽️ Slides) — put it
-  // in the document head so the artifact window's tab strip matches Desktop.
+  // in the document head so the artifact window's tab strip shows it.
   const favicon = artifacttypes.faviconDataUri(lang);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   // The canvas builders derive a title from the parsed content; resolve that and
@@ -201,6 +215,9 @@ function artifactDocument({ name, language, content, edits }) {
 // reports whether "Save to Drive" can work right now), and the local profile.
 function artifactTypeContext(extra) {
   const settings = store.getSettings() || {};
+  // Switches saved under their names up to 1.9.0 are saved under the new ones, once.
+  const renamed = artifacttypes.renameFlags(settings.flags);
+  if (renamed) { settings.flags = renamed; try { store.setSettings({ flags: renamed }); } catch (_) { /* tried again next time */ } }
   const installed = [];
   try {
     for (const [id, entry] of mcp.servers) {
@@ -326,11 +343,11 @@ function broadcastArtifactSaved(key, skipId) {
   }
 }
 
-// ---------- Hosted Chrome extensions (Claude Desktop extension-host parity) ----------
+// ---------- Hosted Chrome extensions ----------
 //
-// Three moving parts, mirroring Desktop:
+// Three moving parts:
 //   1. `ExtensionHost` (electron/extensionhost.js) answers the 11
-//      `extension-host:*` channels for any guest page.
+//      `akron-ext:*` channels for any guest page.
 //   2. `helio-extension://` serves shipped files when Electron refuses to load
 //      the extension natively (see the preload shim for that case).
 //   3. `session.loadExtension` gives a genuine `chrome-extension://` origin and
@@ -627,8 +644,8 @@ ipcMain.handle('autobot:artifactPrint', async (e, { key } = {}) => {
   }
 });
 
-// "Save to Drive" from the Slides deck. Desktop reaches Google Drive through a
-// connected MCP server; when none is connected the deck gets one human line
+// "Save to Drive" from the Slides deck. It goes through a connected Google Drive
+// MCP server; when none is connected the deck gets one human line
 // instead of a raw JSON-RPC body.
 async function slidesUpload(payload) {
   const { name, html } = payload || {};
@@ -721,7 +738,7 @@ ipcMain.handle('autobot:slidesExportPptx', async (e, payload) => {
   }
 });
 
-// ---- Link unfurl (Desktop `og` / `twitter` / `xlink` parity) ----
+// ---- Link unfurl (preview cards) ----
 // The renderer never fetches a link itself: the model or the user can put an
 // arbitrary URL in a message, so the fetch happens here behind the SSRF guard
 // and only sanitized metadata goes back.
@@ -729,9 +746,9 @@ ipcMain.handle('autobot:unfurl', async (e, url) => (require('../net-policy').all
 // Hunt 53 fix: the same "Link previews" switch as autobot:unfurl (it was skipped here, so a page fetched links anyway).
 ipcMain.handle('autobot:unfurlMany', async (e, urls) => (require('../net-policy').allowed('linkPreviews') ? unfurlMod.unfurlMany(urls, { limit: 6 }) : []));
 
-// ---- Organization compliance (Desktop `taint:*` capability namespace) ----
-// The profile lives on this machine (`~/.autobot/compliance.json`); every gate is
-// derived with Desktop's own arithmetic so the UI can say exactly what is blocked.
+// ---- Organization compliance (electron/compliance.js) ----
+// The profile lives on this machine (`~/.autobot/compliance.json`); the answer
+// says for every gate whether it is open, and why not.
 ipcMain.handle('autobot:complianceGet', () => compliance.snapshot());
 ipcMain.handle('autobot:complianceSet', (e, patch) => {
   compliance.setProfile(patch || {});
@@ -757,8 +774,8 @@ ipcMain.handle('autobot:complianceDeleteCheck', (e, meta) => {
 });
 ipcMain.handle('autobot:complianceAudit', (e, limit) => compliance.readAudit(limit));
 
-// ---- Computer Use (Desktop `computer:*` consent + `cu:*` capture) ----
-// The 3 consent channels and the 14 `cu:*` channels go through one dispatcher so
+// ---- Computer Use (consent + pictures of the screen) ----
+// The 17 requests (`screen:*`) go through one dispatcher so
 // the renderer and the floating panel share exactly one code path.
 ipcMain.handle('autobot:cu', async (e, channel, payload) => computeruse.invoke(channel, payload || {}));
 ipcMain.handle('autobot:computerUseStatus', () => Object.assign(
@@ -826,7 +843,7 @@ function createComputerPanel(payload = {}) {
   return { ok: true, windowId: computerPanelWin.id };
 }
 
-// ---- Hosted Chrome extensions (Desktop `extension-host` parity) ----
+// ---- Hosted Chrome extensions ----
 // The 11 channel handlers, plus the app-facing helpers the Plugins/Extensions
 // views use. `registerIpc` attaches a sink per calling webContents, so events
 // reach any window holding an extension page.

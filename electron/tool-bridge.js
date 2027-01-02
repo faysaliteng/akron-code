@@ -132,7 +132,7 @@ const ALLOW = (name, defs = null) => {
   if (remoteTurn().isRemoteTool(n)) return Boolean(remoteTurn().active());
   if (n === 'Swarm' && !swarmAllowed()) return false;
   if (n === 'mcp__computer__swoopdive' && !require('./swoopdive-tool').offered()) return false; // only where SwoopDive can run
-  if (require('./swoopdive-tool').isStep(n) && require('./swoopdive-tool').stepsUnavailable()) return false;
+  if (require('./swoopdive-tool').isStep(n) && require('./swoopdive-tool').stepsUnavailable({ quiet: true })) return false; // only a question: no card, no question of macOS
   // An explicitly grouped name (incl. aliases such as codebase_search), or any other defined tool.
   return Boolean(explicitGroupsOf(n)) || knownTool(n, defs) || isRegisteredCustomTool(n);
 };

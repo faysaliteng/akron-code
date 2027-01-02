@@ -808,7 +808,7 @@ async function main() {
     // and each idle conversation's queued messages flush independently
     assert.ok(/if \(!queued\.length\) return;/.test(src), 'flush effect must wait for queued items');
     assert.ok(/pickNextRunnableQueued\(queued,\s*queuePausedByConv,\s*streamingConvIds\)/.test(src), 'flush must check per-conversation streaming status');
-    assert.ok(/send\(next\.text, next\.atts, next\.convId\)/.test(src), 'flush must dispatch the queued message into its own conversation');
+    assert.ok(/send\(theirs\(next\.text, next\), next\.atts, next\.convId\)/.test(src), 'flush must dispatch the queued message into its own conversation');
     // arrow must stay available next to Stop while text is present
     assert.ok(/streaming && <button className="send stop"/.test(src), 'Stop button must render while streaming');
     assert.ok(/\(!streaming \|\| hasText\) &&/.test(src), 'send arrow must render while streaming when text exists');

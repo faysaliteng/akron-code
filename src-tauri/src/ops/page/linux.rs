@@ -177,8 +177,8 @@ fn chromium(e: &gtk::glib::Error) -> i32 {
 }
 
 /// WebKitGTK puts its guesses only into its own menu, so the dictionaries it uses are asked directly.
-pub fn misspelt(word: &str) -> Option<Vec<String>> {
-    spelling::guesses(word)
+pub fn misspelt(word: &str, tell: impl FnOnce(Option<Vec<String>>) + Send + 'static) {
+    tell(spelling::guesses(word));
 }
 mod spelling {
     use std::ffi::{c_char, c_int, c_void, CStr, CString};

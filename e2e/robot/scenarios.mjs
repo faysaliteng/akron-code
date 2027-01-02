@@ -115,7 +115,7 @@ export const scenarios = [
     async run(ctx) {
       await ctx.step('click New chat', async () => { await ctx.newChat(); });
       await ctx.step('greeting and empty composer are shown', async () => {
-        await ctx.waitForText(/How can I help you/);
+        await ctx.waitForText(/What can I do for you/);
         const box = ctx.find({ role: 'AXTextArea' }).matches[0];
         // Only the placeholder ("Ask anything…") may be there, no typed text.
         const typed = box.label.split(' | ').filter((p) => p && !/^Ask anything/.test(p));

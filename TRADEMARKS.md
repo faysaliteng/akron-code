@@ -1,6 +1,6 @@
-# AkronLogic Trademark Policy
+# Akron Logic Trademark Policy
 
-**Akron Code**, **Akron Browser Bot**, **AkronLogic**, **akronlogic.com**, and the Akron emerald sunburst symbiote logo and icon family (`build/icon.*`, `build/logo-mark.svg`, `resources/akron-browser-bot/icons/*`) are protected trademarks and brand assets of AkronLogic.
+**Akron Code**, **Akron Browser Bot**, **AkronLogic**, **akronlogic.com**, and the Akron emerald sunburst symbiote logo and icon family (`build/icon.*`, `build/logo-mark.svg`, `resources/akron-browser-bot/icons/*`) are protected trademarks and brand assets of Akron Logic.
 
 ## Permitted Use
 
@@ -11,4 +11,4 @@
 ## Prohibited Use
 
 - Rebranding, white-labeling, or shipping binary installers that alter or remove the **Akron Code**, **Akron Browser Bot**, **AkronLogic**, or **by Akronlogic.com** marks, About notices, or icon assets.
-- Using **Akron Code** or **AkronLogic** names or logos in domains, app stores, or package registries to mislead users into thinking an unofficial binary or service is an official AkronLogic release.
+- Using **Akron Code** or **AkronLogic** names or logos in domains, app stores, or package registries to mislead users into thinking an unofficial binary or service is an official Akron Logic release.

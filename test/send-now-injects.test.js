@@ -16,11 +16,11 @@ test('Send now adds the queued message to the running turn instead of cancelling
   assert.ok(start > 0 && fn.length > 200);
   assert.doesNotMatch(fn, /autobot\.cancel\(/, 'one click used to throw away a whole Swarm in progress');
   // No forceImmediate while a turn is streaming: Send now asks to steer, so the message goes into the turn (autobot.resume).
-  assert.match(fn, /if \(targetRun && targetRun\.streaming\) \{[\s\S]*sendRef\.current\(target\.text, \[\], cid, \{ steer: true \}\)/);
+  assert.match(fn, /if \(targetRun && targetRun\.streaming\) \{[\s\S]*sendRef\.current\(theirs\(target\.text, target\), \[\], cid, \{ steer: true \}\)/);
   assert.match(fn, /target\.atts && target\.atts\.length\) \{ setQueued\(\(q\) => \[target, \.\.\.q\]\)/, 'a message with files stays queued');
   // The inject path itself.
   // Item 59: when the turn ended before the hand-over, the message is queued instead of lost.
-  assert.match(app, /if \(steerRefused\(await window\.autobot\.resume\(targetRun\.runId, text, typed\)\)\) setQueued\(\(q\) => \[\.\.\.q, \{ id: uid\(\), text, atts: \[\], convId: targetConvId, paused: false \}\]\);/);
+  assert.match(app, /if \(steerRefused\(await window\.autobot\.resume\(targetRun\.runId, text, typed\)\)\) setQueued\(\(q\) => \[\.\.\.q, \{ id: uid\(\), text, atts: \[\], convId: targetConvId, paused: false, typed, own \}\]\);/);
 });
 
 test('a cancelled turn is not shown as a provider error', () => {

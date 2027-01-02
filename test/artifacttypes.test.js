@@ -1,12 +1,8 @@
 'use strict';
 require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
-// Tests for the frame artifact type manifests (electron/artifacttypes.js).
-//
-// The ground truth is `rea-claude/artifact-types.md` (Claude.app 7.x): two
-// document types, `design` and `slides`, each with schemaVersion 1, contract
-// 0.2.47, an emoji favicon, a named icon, a tint, a capability tree, a flag
-// list and a prod slug. These tests pin the mined values so a refactor cannot
-// silently drop a capability or a flag.
+// Tests for the two kinds of page artifact (electron/artifacttypes.js): `design`
+// and `slides`, each with a sign, an icon, a colour, its capabilities and its
+// switches, so that a refactor cannot silently drop one of them.
 
 const t = require('../electron/artifacttypes');
 
@@ -18,21 +14,20 @@ function ok(name, cond, detail) {
   else { failed++; failures.push(name + (detail ? ' — ' + detail : '')); console.log('  FAIL ' + name + (detail ? ' — ' + detail : '')); }
 }
 
-// ── identity: exact mined values ─────────────────────────────────────────────
+// ── identity ─────────────────────────────────────────────
 const design = t.manifest('design', {});
 ok('design schemaVersion 1', design.schemaVersion === 1);
 ok('design key', design.key === 'design');
 ok('design title', design.title === 'Design');
-ok('design contract 0.2.47', design.contract === '0.2.47');
+ok('design contract 1', design.contract === '1');
 ok('design favicon 🎨', design.favicon === '\u{1F3A8}');
 ok('design icon Palette', design.icon === 'Palette');
 ok('design tint violet', design.tint === 'violet');
-ok('design slug', design.artifact.prod.slug === 'bcd2878f-a88d-4094-a616-8e39d8a5fd8a');
-ok('design description mentions live artboards', /live artboards laid out on a canvas/.test(design.description));
-ok('design flags: 12 keys', design.capabilities.flags.keys.length === 12);
-ok('design flag design_theme_tab', design.capabilities.flags.keys.includes('design_theme_tab'));
+ok('design description says what it is', /side by side/.test(design.description));
+ok('design flags: 10 keys', design.capabilities.flags.keys.length === 10);
+ok('design flag design_themes', design.capabilities.flags.keys.includes('design_themes'));
 ok('design db rule write admin', design.capabilities.db.rules[0].write === 'admin');
-ok('design comments composer_only', design.capabilities.comments.composer_only === true);
+ok('design comments composerOnly', design.capabilities.comments.composerOnly === true);
 ok('design comments customAnchors', design.capabilities.comments.customAnchors === true);
 ok('design user scope profile', design.capabilities.user.scopes.includes('profile'));
 ok('design has no mcp capability', design.capabilities.mcp === undefined);
@@ -41,10 +36,9 @@ const slides = t.manifest('slides', {});
 ok('slides favicon 📽️', slides.favicon === '\u{1F4FD}\uFE0F');
 ok('slides icon Slides', slides.icon === 'Slides');
 ok('slides tint yellow', slides.tint === 'yellow');
-ok('slides slug', slides.artifact.prod.slug === '3e9dc3d6-8a10-4143-ac0b-5af4f2b03a61');
-ok('slides description 16:9 or 4:3', /16:9 or 4:3/.test(slides.description));
-ok('slides flags: 9 keys', slides.capabilities.flags.keys.length === 9);
-ok('slides flag send_to_google_slides', slides.capabilities.flags.keys.includes('slides_send_to_google_slides'));
+ok('slides description says what it is', /in slides, wide or 4:3/.test(slides.description));
+ok('slides flags: 8 keys', slides.capabilities.flags.keys.length === 8);
+ok('slides flag slides_to_google', slides.capabilities.flags.keys.includes('slides_to_google'));
 ok('slides db notes rule read admin', slides.capabilities.db.rules.some((r) => r.path === 'notes' && r.read === 'admin'));
 ok('slides mcp server Google Drive', slides.capabilities.mcp.servers[0].server === 'Google Drive');
 ok('slides mcp tools', slides.capabilities.mcp.servers[0].tools.join(',') === 'create_file,gdrive_upload');
@@ -63,12 +57,18 @@ ok('manifest for unknown → null', t.manifest('javascript', {}) === null);
 // ── flags: default on, local override off ────────────────────────────────────
 const f1 = t.resolveFlags('design', {});
 ok('flags default true', Object.values(f1).every((v) => v === true));
-const f2 = t.resolveFlags('design', { design_theme_tab: false });
-ok('flags override off', f2.design_theme_tab === false);
-ok('flags leave others on', f2.design_bright_quilt === true);
+const f2 = t.resolveFlags('design', { design_themes: false });
+ok('flags override off', f2.design_themes === false);
+ok('flags leave others on', f2.design_steady_fade === true);
 const f3 = t.resolveFlags('design', { not_a_flag: false });
 ok('unknown flags ignored', !('not_a_flag' in f3));
 ok('resolveFlags unknown type → {}', Object.keys(t.resolveFlags('nope', {})).length === 0);
+
+// ── a choice saved under a name of 1.9.0 or older is kept, once under its new name ──
+ok('nothing to rename → null', t.renameFlags({ design_themes: false }) === null && t.renameFlags(null) === null);
+ok('old names are renamed, other keys stay', JSON.stringify(t.renameFlags({ slides_theme_tab: false, mine: 1 })) === '{"mine":1,"slides_themes":false}');
+ok('a choice under the new name wins', JSON.stringify(t.renameFlags({ design_theme_tab: false, design_themes: true })) === '{"design_themes":true}');
+ok('an old choice counts before it is saved anew', t.resolveFlags('slides', { slides_theme_tab: false }).slides_themes === false);
 
 // ── capabilities: honest implemented verdicts ────────────────────────────────
 const rc = t.resolveCapabilities('design', {});
@@ -108,9 +108,9 @@ const ui = t.uiMeta('design', {});
 ok('uiMeta key', ui.key === 'design');
 ok('uiMeta favicon', ui.favicon === '\u{1F3A8}');
 ok('uiMeta tint colour', /^#[0-9a-f]{6}$/i.test(ui.tintColor));
-ok('uiMeta themeTab on', ui.themeTab === true);
-const uiOff = t.uiMeta('design', { flags: { design_theme_tab: false } });
-ok('uiMeta themeTab off', uiOff.themeTab === false);
+ok('uiMeta themes on', ui.themes === true);
+const uiOff = t.uiMeta('design', { flags: { design_themes: false } });
+ok('uiMeta themes off', uiOff.themes === false);
 ok('uiMeta null for html', t.uiMeta('html', {}) === null);
 
 // ── window title + favicon data URL ────────────────────────────────────────
@@ -134,7 +134,7 @@ ok('documentTitle is type-name safe for unknown types', t.documentTitle('html', 
 const all = t.list();
 ok('list has 2 types', all.length === 2);
 ok('list titles', all.map((x) => x.title).sort().join(',') === 'Design,Slides');
-ok('list keeps favicon', all.every((x) => x.favicon && x.contract === '0.2.47'));
+ok('list keeps favicon', all.every((x) => x.favicon && x.contract === '1'));
 
 // ── purity: mutating a returned manifest must not poison the registry ───────
 const m1 = t.manifest('design', {});

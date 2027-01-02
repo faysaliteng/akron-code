@@ -40,9 +40,11 @@ test('a summary naming a file nobody touched is dropped; a stopped run gets a pl
 
 test('the recap card uses the facts on both paths (Akron Tiny and the selected model)', () => {
   const src = fs.readFileSync(path.join(ROOT, 'src', 'components', 'chat', 'PromptSuggestions.jsx'), 'utf8');
-  assert.match(src, /factsBlock\(facts\)/);
+  const texts = fs.readFileSync(path.join(ROOT, 'src', 'utils', 'recapFacts.js'), 'utf8');
+  assert.match(src, /recapTexts\(messages, facts\)/);
+  assert.match(texts, /factsBlock\(facts\)/);
   // Only the last exchange goes in: with four messages the local model recapped an earlier request.
-  assert.match(src, /while \(from > 0 && messages\[from\]\.role !== 'user'\) from -= 1;/);
+  assert.match(texts, /while \(from > 0 && messages\[from\]\.role !== 'user'\) from -= 1;/);
   assert.match(src, /summary: withSummary \? grounded\(local\.summary\) : ''/);
   assert.match(src, /withSummary \? grounded\(m \? m\[1\]\.trim\(\) : ''\) : ''/);
   assert.match(fs.readFileSync(path.join(ROOT, 'electron', 'akron-tiny.js'), 'utf8'), /String\(recentText \|\| ''\)\.slice\(-6000\)/);

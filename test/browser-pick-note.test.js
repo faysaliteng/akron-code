@@ -20,7 +20,7 @@ test('the picked-element card has an instruction box that sends at once', () => 
 test('the window sends the instruction with the element, or waits for one in the message box', () => {
   const app = fs.readFileSync(path.join(ROOT, 'src', 'App.jsx'), 'utf8');
   assert.match(app, /onAttachInspect=\{\(items, kind, instruction\) => \{/);
-  assert.match(app, /if \(instruction && kind === 'inspect'\) \{ send\(String\(instruction\), items, null\);/);
+  assert.match(app, /if \(instruction && kind === 'inspect'\) \{ send\(theirs\(instruction\), items, null\);/);
   assert.match(app, /setAttachments\(\(a\) => \[\.\.\.a, \.\.\.items\]\);/, 'without a note: attached, composer focused');
 });
 

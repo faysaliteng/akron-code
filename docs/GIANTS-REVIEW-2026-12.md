@@ -11,7 +11,7 @@ Akron numbers were measured on this Mac. The others are described by what they s
 | Uses the subscriptions you already pay for | Runs the official Claude Code / Codex / agy CLIs, so plan usage counts instead of API bills | Each app bills its own plan |
 | Teams of agents | Swarm, teammates, Duet review, Mission Control | Claude Code has subagents; Cursor has background agents; none have a named, visible team |
 | Your own machines | This Mac, SSH hosts, Akron Desktop VMs, dev containers, WSL | Mostly local plus the vendor's own cloud |
-| Privacy controls | Every network feature has its own switch (Network & Privacy); crash reports need consent; keys only in Keychain | Mostly all-or-nothing telemetry settings |
+| Privacy controls | Each optional connection has its own switch (Network & Privacy); crash reports need consent; keys only in Keychain | Mostly all-or-nothing telemetry settings |
 | Team admin | SAML, SCIM, org policy enforced on every request (tested 92/92) | Cursor, Copilot and Claude have this on business plans |
 | Cursor feature match | 74 of 77 rows Done (docs/CURSOR-PARITY.md) | — |
 | All-day sessions | 1,000,000-token window on Opus 5.5, Fable 5.2 and Sonnet 5.5 (confirmed by the bundled Claude Code); auto-compact at 60%, background summary from 50%, every compacted turn saved word for word | Claude Code and Codex compact on their own, later and without a saved copy the agent can read back |

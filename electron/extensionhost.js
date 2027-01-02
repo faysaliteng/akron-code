@@ -1,17 +1,16 @@
 'use strict';
-// Chrome extension host — Akron Code parity with Desktop's `extension-host`
-// namespace (11 IPC channels).
+// Chrome extension host: unpacked Chrome extensions run in windows of Akron
+// Code, and this module answers what they ask of the browser.
 //
-// Two halves, exactly like the shipping app:
+// Two halves:
 //
 //   1. HOST PROTOCOL (this module, main process)
-//      invoke · servesPage · listen · event · event-ack · installed ·
-//      report-again · port-to-host · port-to-context · agentic-call ·
-//      agentic-reply
+//      The 11 channels of CHANNELS below, between an extension's page
+//      (extension-preload.js) and the main process.
 //
 //      `invoke(api, args)` takes a `chrome.*` path ("tabs.query",
-//      "storage.local.get", "cookies.getAll") and answers it. Namespaces Helio
-//      Bot can serve itself are answered natively (tabs, windows, storage,
+//      "storage.local.get", "cookies.getAll") and answers it. Namespaces Akron
+//      Code can serve itself are answered natively (tabs, windows, storage,
 //      cookies, notifications, action, alarms, i18n, runtime, permissions,
 //      management, commands, contextMenus, debugger). Everything else is
 //      forwarded to a connected Chrome extension over the bridge.
@@ -22,10 +21,13 @@
 //      and Chrome-only namespaces work) or pushes `event` frames that become
 //      `chrome.runtime.onMessage` deliveries in the hosted page.
 //
-// The channel semantics deliberately mirror the Desktop preload: replies are
-// `{ok:true,value}` / `{ok:false,message}`, page lookups respect
-// `web_accessible_resources`, and traversal is rejected before the filesystem
-// is touched.
+// Every answer is `{ok:true,value}` or `{ok:false,message}`. A page gets only
+// the files that `web_accessible_resources` lets it have, and a path that
+// leaves the extension's folder is refused before the disk is touched.
+//
+// The names of the `chrome.*` namespaces, methods, events and permissions, and
+// the error texts that extensions look for ("Receiving end does not exist"),
+// are Chrome's own: an extension written for Chrome runs only with them.
 
 const fs = require('fs');
 const path = require('path');
@@ -37,20 +39,21 @@ let electron = null;
 try { electron = require('electron'); } catch (_) { electron = null; }
 
 // ---------------------------------------------------------------------------
-// 1. Channel table (verbatim names from the Desktop preload)
+// 1. Channel table. The other ends are extension-preload.js and, in the Rust
+//    version, src-tauri/sidecar/electron-shim/links.js.
 // ---------------------------------------------------------------------------
 const CHANNELS = Object.freeze({
-  invoke: 'extension-host:invoke',
-  servesPage: 'extension-host:serves-page',
-  listen: 'extension-host:listen',
-  event: 'extension-host:event',
-  eventAck: 'extension-host:event-ack',
-  installed: 'extension-host:installed',
-  reportAgain: 'extension-host:report-again',
-  portToHost: 'extension-host:port-to-host',
-  portToContext: 'extension-host:port-to-context',
-  agenticCall: 'extension-host:agentic-call',
-  agenticReply: 'extension-host:agentic-reply',
+  call: 'akron-ext:call',                // page -> host: one chrome.* call
+  page: 'akron-ext:page',                // page -> host: a file of an extension
+  hear: 'akron-ext:hear',                // page -> host: wants to hear an event
+  news: 'akron-ext:news',                // both ways: an event
+  heard: 'akron-ext:heard',              // page -> host: the event has arrived
+  about: 'akron-ext:about',              // both ways: what is known about an extension
+  greet: 'akron-ext:greet',              // page -> host: send chrome.runtime.onInstalled once more
+  portOpen: 'akron-ext:port-open',       // both ways: a port was opened
+  portSay: 'akron-ext:port-say',         // both ways: a message in a port, or its end
+  agentAsk: 'akron-ext:agent-ask',       // page -> host: an agent operation
+  agentAnswer: 'akron-ext:agent-answer', // page -> host: its result
 });
 
 // Short name -> canonical channel, so callers may use either form.
@@ -59,7 +62,7 @@ const CHANNEL_ALIASES = (() => {
   for (const [short, full] of Object.entries(CHANNELS)) {
     m.set(short, full);
     m.set(full, full);
-    m.set(full.replace(/^extension-host:/, '').replace(/-([a-z])/g, (_, c) => c.toUpperCase()), full);
+    m.set(full.replace(/^akron-ext:/, '').replace(/-([a-z])/g, (_, c) => c.toUpperCase()), full);
   }
   return m;
 })();
@@ -70,22 +73,26 @@ function canonicalChannel(name) {
 }
 
 // ---------------------------------------------------------------------------
-// 2. Permission copy (identical wording to the Desktop prompt strings)
+// 2. What a permission means for the person, one sentence each. `warning`
+//    stands for what reaches the person's own data, `plain` for the rest. The
+//    keys are Chrome's names of the permissions.
 // ---------------------------------------------------------------------------
 const PERMISSIONS = Object.freeze(new Map(Object.entries({
-  clipboardRead: { warning: 'Read data you copy and paste' },
-  contextMenus: { plain: 'Add items to right-click menus' },
-  cookies: { plain: 'Read and change cookies on the sites it can reach' },
-  gcm: { plain: 'Use Google’s messaging service' },
-  identity: { plain: 'Ask you to sign in through the browser' },
-  nativeMessaging: { warning: 'Communicate with cooperating native applications' },
-  notifications: { warning: 'Display notifications' },
-  privacy: { warning: 'Change your privacy-related settings' },
-  tabs: { warning: 'Read your browsing history' },
-  webNavigation: { warning: 'Read your browsing history' },
+  clipboardRead: { warning: 'See everything you copy' },
+  contextMenus: { plain: 'Put its own entries into the right-click menu' },
+  cookies: { plain: 'See and set cookies, only for the sites it may open' },
+  gcm: { plain: 'Receive push messages through Google' },
+  identity: { plain: 'Open a sign-in window for you' },
+  nativeMessaging: { warning: 'Talk to other programs on this computer' },
+  notifications: { warning: 'Show you notices on the desktop' },
+  privacy: { warning: 'Switch the browser’s privacy options on and off' },
+  tabs: { warning: 'See which pages you open' },
+  webNavigation: { warning: 'See which pages you open' },
 })));
 
-// The one extension the agentic surface is allowed to drive (Claude in Chrome).
+// The one extension that may drive the agent operations: Claude in Chrome. Its
+// public id in Chrome's store and the names of the three operations are what
+// that extension knows them by.
 const AGENT_EXTENSION_IDS = Object.freeze(['gejiddohjgogedgjnonbofjigllpkmbf']);
 const AGENTIC_OPS = Object.freeze([
   'agenticMode.enable',
@@ -97,7 +104,7 @@ function isAgenticOp(op) {
 }
 
 // ---------------------------------------------------------------------------
-// 3. Limits (Desktop: 4 MiB arguments, depth 32, 64 MiB port message)
+// 3. Limits
 // ---------------------------------------------------------------------------
 const MAX_ARGS_BYTES = 4 * 1024 * 1024;
 const MAX_DEPTH = 32;
@@ -116,8 +123,8 @@ const SAFE_PATH_RE = /^[A-Za-z0-9._\-/]+$/;
 // 4. Namespace registry
 //
 // `native` namespaces are answered by Akron Code itself. The rest exist so the
-// hosted page sees the full `chrome` object and so `installed` can report
-// "not permitted" / "no native namespace" exactly like Desktop.
+// hosted page sees the full `chrome` object and gets a clear answer when the
+// permission is missing or only a real Chrome can do it.
 // ---------------------------------------------------------------------------
 function ns(namespace, opts = {}) {
   return {
@@ -192,7 +199,7 @@ function parseApi(api) {
 }
 
 // ---------------------------------------------------------------------------
-// 5. Argument validation — same guard rails as the Desktop preload
+// 5. Argument check: plain data only, not too deep and not too big
 // ---------------------------------------------------------------------------
 function assertArgs(args, budget = MAX_ARGS_BYTES) {
   let bytes = 0;
@@ -202,16 +209,16 @@ function assertArgs(args, budget = MAX_ARGS_BYTES) {
     if (t === 'string') { bytes += v.length + 2; }
     else if (t === 'number' || t === 'boolean') { bytes += 8; }
     else if (t === 'object') {
-      if (depth > MAX_DEPTH) throw new Error('Invalid invocation: arguments are nested too deeply.');
+      if (depth > MAX_DEPTH) throw new Error(`Extension call refused: its data goes more than ${MAX_DEPTH} levels deep.`);
       if (Array.isArray(v)) {
         for (const item of v) walk(item, depth + 1);
       } else {
         for (const k of Object.keys(v)) { bytes += k.length + 2; walk(v[k], depth + 1); }
       }
     } else {
-      throw new Error('Invalid invocation: arguments cannot include functions, symbols or BigInt values.');
+      throw new Error(`Extension call refused: a ${t} cannot be sent, only plain data.`);
     }
-    if (bytes > budget) throw new Error(`Invalid invocation: arguments are larger than ${Math.floor(budget / (1024 * 1024))} MiB.`);
+    if (bytes > budget) throw new Error(`Extension call refused: its data is over ${Math.floor(budget / (1024 * 1024))} MiB.`);
     return v;
   };
   walk(args, 0);
@@ -943,7 +950,7 @@ const BUILTINS = Object.freeze({
     if (op === 'setOptions') { Object.assign(st, args[0] || {}); ctx.host.saveState(); return undefined; }
     if (op === 'getOptions') return { ...st };
     if (op === 'setPanelBehavior') return undefined;
-    if (op === 'open') { ctx.host.emitToSinks(CHANNELS.event, { eventName: 'sidePanel.open', listenerId: '*', args: [args[0] || {}] }); return undefined; }
+    if (op === 'open') { ctx.host.emitToSinks(CHANNELS.news, { eventName: 'sidePanel.open', listenerId: '*', args: [args[0] || {}] }); return undefined; }
     throw new Error(`sidePanel.${op} is not supported`);
   },
 
@@ -1167,7 +1174,7 @@ class ExtensionHost {
     };
   }
 
-  // -- channel: installed ------------------------------------------------
+  // -- channel: about ------------------------------------------------
   installed(extensionId) {
     this.scan();
     const id = normalizeExtensionId(extensionId);
@@ -1200,9 +1207,9 @@ class ExtensionHost {
     };
   }
 
-  // -- channel: report-again ---------------------------------------------
-  // Re-delivers chrome.runtime.onInstalled to the extension's pages. This is
-  // what Desktop's "report again" does when a page attaches after the fact.
+  // -- channel: greet ---------------------------------------------
+  // Re-delivers chrome.runtime.onInstalled to the extension's pages: for a page
+  // that attached after the event had gone out.
   reportAgain(extensionId, reason = 'install') {
     const id = normalizeExtensionId(extensionId);
     if (!id) return { ok: false, error: 'Invalid extension id' };
@@ -1230,7 +1237,7 @@ class ExtensionHost {
     return out;
   }
 
-  // -- channel: serve-page -----------------------------------------------
+  // -- channel: page -----------------------------------------------
   servePage(input) {
     const req = (typeof input === 'string' ? { url: input } : input) || {};
     let extensionId = normalizeExtensionId(req.extensionId);
@@ -1279,7 +1286,7 @@ class ExtensionHost {
     }
   }
 
-  // -- channel: invoke ---------------------------------------------------
+  // -- channel: call ---------------------------------------------------
   async invoke(api, args, opts = {}) {
     const started = Date.now();
     try {
@@ -1305,7 +1312,7 @@ class ExtensionHost {
       }
 
       // No native implementation: this namespace only exists if a real Chrome
-      // extension is bridged in (Desktop behaves the same way).
+      // extension is bridged in.
       if (!this.bridge || !this.bridge.ready) {
         return { ok: false, message: `chrome.${parsed.namespace} is not available: connect a Chrome extension to use it` };
       }
@@ -1316,7 +1323,7 @@ class ExtensionHost {
     }
   }
 
-  // -- channel: listen ---------------------------------------------------
+  // -- channel: hear ---------------------------------------------------
   listen(extensionId, eventName) {
     const id = normalizeExtensionId(extensionId);
     const name = String(eventName || '');
@@ -1334,7 +1341,7 @@ class ExtensionHost {
     return { ok: had };
   }
 
-  // -- channel: event / event-ack ---------------------------------------
+  // -- channel: news / heard ---------------------------------------
   // Hunt 57: a sink leaves the set when its webContents is destroyed (the Set used to keep every closed
   // window's webContents for the life of the app), and emits are routed per extension (below).
   attachSink(sink) {
@@ -1378,7 +1385,7 @@ class ExtensionHost {
       const timer = setTimeout(() => { this.asked.delete(id); resolve(undefined); }, MESSAGE_MS); if (timer.unref) timer.unref();
       this.asked.set(id, { waiting, done: (v) => { clearTimeout(timer); this.asked.delete(id); resolve(v); } });
     }) : null;
-    this.emitToSinks(CHANNELS.event, frame, { except: senderId });
+    this.emitToSinks(CHANNELS.news, frame, { except: senderId });
     if (!answer) throw new Error('Could not establish connection. Receiving end does not exist.');
     return answer;
   }
@@ -1436,9 +1443,8 @@ class ExtensionHost {
     return this.sinks.size;
   }
 
-  // Push an event into every attached page, mirroring Desktop's buffered
-  // dispatch: the frame carries an ackId the renderer answers on
-  // `event-ack` with either null or an error-class string.
+  // Push an event into every attached page. The frame carries an ackId; the
+  // page answers it on CHANNELS.heard with null or an error-class string.
   deliverEvent(eventName, args, opts = {}) {
     const ackId = this.nextId('a');
     const frame = {
@@ -1449,7 +1455,7 @@ class ExtensionHost {
       args: Array.isArray(args) ? args : [args],
       at: Date.now(),
     };
-    const receivers = this.emitToSinks(CHANNELS.event, frame, { receivers: true });
+    const receivers = this.emitToSinks(CHANNELS.news, frame, { receivers: true });
     // Hunt 57: remember which webContents got the frame, so only one of them can ack it (bounded).
     this.ackOwners = this.ackOwners || new Map();
     this.ackOwners.set(ackId, receivers);
@@ -1499,7 +1505,7 @@ class ExtensionHost {
     return receivers ? got : sent;
   }
 
-  // -- channel: port-to-host / port-to-context ---------------------------
+  // -- channel: port-open / port-say ---------------------------
   // Hunt 57: a port remembers the webContents that opened it (ownerId); messages over IPC from any other
   // webContents are refused (port ids are sequential, so a page could otherwise post into another's port).
   portToHost(extensionId, portName, contextId, { ownerId = null } = {}) {
@@ -1507,7 +1513,7 @@ class ExtensionHost {
     const portId = this.nextId('p');
     const port = { portId, extensionId: id, portName: String(portName || 'port'), contextId: contextId || null, at: Date.now() };
     this.ports.set(portId, { ...port, ownerId });
-    this.emitToSinks(CHANNELS.portToHost, port);
+    this.emitToSinks(CHANNELS.portOpen, port);
     return { ok: true, portId, portName: port.portName, extensionId: id };
   }
 
@@ -1523,18 +1529,18 @@ class ExtensionHost {
     }
     const encoded = JSON.stringify(message == null ? null : message);
     if (Buffer.byteLength(encoded, 'utf8') > MAX_PORT_MESSAGE) return { ok: false, error: 'Port message is too large' };
-    this.emitToSinks(CHANNELS.portToContext, { portId: id, extensionId: port.extensionId || null, message: message == null ? null : message, by: senderId == null ? null : senderId === port.guestId ? 'guest' : 'owner' }); // each end leaves out what it wrote itself
+    this.emitToSinks(CHANNELS.portSay, { portId: id, extensionId: port.extensionId || null, message: message == null ? null : message, by: senderId == null ? null : senderId === port.guestId ? 'guest' : 'owner' }); // each end leaves out what it wrote itself
     return { ok: true };
   }
 
   closePort(portId, { senderId = null } = {}) {
     const id = String(portId == null ? '' : portId); const port = this.ports.get(id);
     if (senderId != null && port && senderId !== port.ownerId && senderId !== port.guestId) return { ok: false };
-    if (port) this.emitToSinks(CHANNELS.portToContext, { portId: id, extensionId: port.extensionId || null, closed: true }, { except: senderId });
+    if (port) this.emitToSinks(CHANNELS.portSay, { portId: id, extensionId: port.extensionId || null, closed: true }, { except: senderId });
     return { ok: this.ports.delete(id) };
   }
 
-  // -- channel: agentic-call / agentic-reply ----------------------------
+  // -- channel: agent-ask / agent-answer ----------------------------
   async agenticCall(op, payload, opts = {}) {
     if (!isAgenticOp(op)) return { ok: false, reason: 'op', message: `Unknown agentic operation "${String(op).slice(0, 60)}"` };
     const extensionId = normalizeExtensionId(opts.extensionId);
@@ -1671,7 +1677,7 @@ class ExtensionHost {
     }
 
     if (frame.type === 'hello') {
-      this.emitToSinks(CHANNELS.installed, { extensionId: frame.extensionId ? normalizeExtensionId(frame.extensionId) : null, bridge: true });
+      this.emitToSinks(CHANNELS.about, { extensionId: frame.extensionId ? normalizeExtensionId(frame.extensionId) : null, bridge: true });
     }
   }
 
@@ -1692,50 +1698,50 @@ function registerIpc(ipcMain, host) {
   // The webContents id of an IPC event (null for calls made inside the main process).
   const senderIdOf = (event) => (event && event.sender && event.sender.id != null ? event.sender.id : null);
 
-  ipcMain.handle(CHANNELS.invoke, async (event, api, args, opts) => {
+  ipcMain.handle(CHANNELS.call, async (event, api, args, opts) => {
     host.attachSink(event.sender);
     return host.invoke(api, args, { ...(opts || {}), senderId: senderIdOf(event) });
   });
 
-  ipcMain.handle(CHANNELS.servesPage, async (event, input) => {
+  ipcMain.handle(CHANNELS.page, async (event, input) => {
     host.attachSink(event.sender);
     return host.servePage(input);
   });
 
-  ipcMain.handle(CHANNELS.listen, async (event, extensionId, eventName) => {
+  ipcMain.handle(CHANNELS.hear, async (event, extensionId, eventName) => {
     host.attachSink(event.sender);
     return host.listen(extensionId, eventName);
   });
 
-  ipcMain.handle(CHANNELS.event, async (event, eventName, args, opts) => {
+  ipcMain.handle(CHANNELS.news, async (event, eventName, args, opts) => {
     host.attachSink(event.sender);
     return { ok: true, ackId: host.deliverEvent(eventName, args, opts || {}) };
   });
 
-  ipcMain.on(CHANNELS.eventAck, (event, ackId, errorClass) => {
+  ipcMain.on(CHANNELS.heard, (event, ackId, errorClass) => {
     host.ack(ackId, errorClass, { senderId: senderIdOf(event) });
   });
 
-  ipcMain.handle(CHANNELS.installed, async (event, extensionId) => {
+  ipcMain.handle(CHANNELS.about, async (event, extensionId) => {
     host.attachSink(event.sender);
     return host.installed(extensionId);
   });
 
-  ipcMain.handle(CHANNELS.reportAgain, async (event, extensionId, reason) => {
+  ipcMain.handle(CHANNELS.greet, async (event, extensionId, reason) => {
     host.attachSink(event.sender);
     return host.reportAgain(extensionId, reason);
   });
 
-  ipcMain.handle(CHANNELS.portToHost, async (event, extensionId, portName, contextId) => {
+  ipcMain.handle(CHANNELS.portOpen, async (event, extensionId, portName, contextId) => {
     host.attachSink(event.sender);
     return host.portToHost(extensionId, portName, contextId, { ownerId: senderIdOf(event) });
   });
 
-  ipcMain.on(CHANNELS.portToContext, (event, portId, message) => {
+  ipcMain.on(CHANNELS.portSay, (event, portId, message) => {
     host.portToContext(portId, message, { senderId: senderIdOf(event) });
   });
 
-  ipcMain.handle(CHANNELS.agenticCall, async (event, op, payload, opts) => {
+  ipcMain.handle(CHANNELS.agentAsk, async (event, op, payload, opts) => {
     host.attachSink(event.sender);
     // The extension id comes from the calling webContents, not from the argument the page sent.
     // The call id is made here too: a page-chosen id could collide with another pending call.
@@ -1744,7 +1750,7 @@ function registerIpc(ipcMain, host) {
     return host.agenticCall(op, payload, { extensionId });
   });
 
-  ipcMain.on(CHANNELS.agenticReply, (event, callId, result) => {
+  ipcMain.on(CHANNELS.agentAnswer, (event, callId, result) => {
     // Hunt 57: agentic calls are answered by the agent extension (over the bridge, or its own page); a reply
     // from any other webContents is dropped, otherwise a page could resolve another call with its own value.
     const ext = host.senderExtensionId(event && event.sender);
